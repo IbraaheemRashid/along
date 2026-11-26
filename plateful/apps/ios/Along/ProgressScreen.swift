@@ -33,14 +33,10 @@ struct ProgressScreen: View {
                 if peptides.isEmpty {
                     empty
                 } else {
+                    peptideFilter
                     adherenceCards
-                    if let selected = selectedPeptide.flatMap(store.peptide) {
-                        PeptideReferenceChart(name: selected.name)
-                    } else if peptides.count == 1, let only = peptides.first {
-                        PeptideReferenceChart(name: only.name)
-                    }
+                    siteInsightSection
                     batchSection
-                    siteMapSection
                     calendar
                     history
                     if showsWeight { weightSection }
@@ -64,10 +60,24 @@ struct ProgressScreen: View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Nothing to chart yet").font(.headline).foregroundStyle(SetupTheme.ink)
-                Text("Once you log doses, adherence and notes show up here. Unlogged days stay blank — never marked as missed.")
+                Text("Log doses on Today. Adherence, calendar and pin-site patterns show up here.")
                     .font(.subheadline).foregroundStyle(SetupTheme.muted)
             }
         }
+    }
+
+    private var peptideFilter: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                FilterChip(title: "All", selected: selectedPeptide == nil) { selectedPeptide = nil }
+                ForEach(peptides) { peptide in
+                    FilterChip(title: peptide.name, selected: selectedPeptide == peptide.id) {
+                        selectedPeptide = selectedPeptide == peptide.id ? nil : peptide.id
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("progress.filter")
     }
 
     private var adherenceCards: some View {
@@ -76,6 +86,46 @@ struct ProgressScreen: View {
             AdherenceCard(title: "30 days", adherence: month)
         }
         .accessibilityIdentifier("progress.adherence")
+    }
+
+    private var siteInsightSection: some View {
+        let insight = SiteRotationInsight.build(logs: logs, peptideID: selectedPeptide)
+        return VStack(alignment: .leading, spacing: 12) {
+            AppSectionTitle(title: "Pin sites")
+            AppCard(padding: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(insight.headline)
+                        .font(.headline)
+                        .foregroundStyle(SetupTheme.ink)
+                    Text(insight.detail)
+                        .font(.subheadline)
+                        .foregroundStyle(SetupTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !insight.regionCounts.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array(insight.regionCounts.prefix(4))) { row in
+                                HStack {
+                                    Text(row.region).font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.ink)
+                                    Spacer()
+                                    Text("\(row.count)")
+                                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(SetupTheme.muted)
+                                }
+                                GeometryReader { proxy in
+                                    let maxCount = max(insight.regionCounts.first?.count ?? 1, 1)
+                                    Capsule()
+                                        .fill(SetupTheme.ink.opacity(0.85))
+                                        .frame(width: max(8, proxy.size.width * CGFloat(row.count) / CGFloat(maxCount)), height: 6)
+                                }
+                                .frame(height: 6)
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
+                }
+            }
+            .accessibilityIdentifier("progress.sites")
+        }
     }
 
     private var calendar: some View {
@@ -189,44 +239,9 @@ struct ProgressScreen: View {
         return SetupTheme.muted
     }
 
-    private var siteMapSection: some View {
-        let heat = ProtocolSchedule.spotHeat(logs: logs, peptideID: selectedPeptide)
-        return Group {
-            if !heat.counts.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    AppSectionTitle(title: "Pin sites")
-                    Text("The same 3D map you use when logging. Cooler spots are ones you’ve used less lately — rotate however you prefer.")
-                        .font(.caption).foregroundStyle(SetupTheme.muted)
-                    InjectionSitePicker(
-                        peptideName: selectedPeptide.flatMap(store.peptide)?.name ?? "All peptides",
-                        heat: heat,
-                        lastSpot: nil,
-                        initial: nil,
-                        isDemo: true,
-                        onFinish: { _ in },
-                        onCancel: {}
-                    )
-                    .frame(minHeight: 420)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
-                .accessibilityIdentifier("progress.sites")
-            }
-        }
-    }
-
     private var history: some View {
         VStack(alignment: .leading, spacing: 12) {
             AppSectionTitle(title: "Notes with doses")
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    FilterChip(title: "All", selected: selectedPeptide == nil) { selectedPeptide = nil }
-                    ForEach(peptides) { peptide in
-                        FilterChip(title: peptide.name, selected: selectedPeptide == peptide.id) {
-                            selectedPeptide = selectedPeptide == peptide.id ? nil : peptide.id
-                        }
-                    }
-                }
-            }
             if noted.isEmpty {
                 AppCard {
                     Text("Notes you add when logging a dose appear here.")

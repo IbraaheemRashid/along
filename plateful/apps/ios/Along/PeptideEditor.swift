@@ -67,7 +67,6 @@ struct PeptideEditor: View {
                     if editing == nil { namePicker } else { nameField }
                     if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         colorPicker
-                        PeptideReferenceChart(name: name)
                     }
                     amountField
                     scheduleKind
