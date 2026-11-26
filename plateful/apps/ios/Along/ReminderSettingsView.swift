@@ -16,13 +16,10 @@ struct ReminderSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Along can remind you at each dose time and before a batch expiry you set. Notifications show the peptide name and amount only — never notes, sites, or dosing advice.")
-                .font(.subheadline).foregroundStyle(SetupTheme.muted)
-
             Toggle(isOn: $draft.enabled) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Dose & batch reminders").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    Text("Uses schedules and batch dates in your protocol.").font(.caption).foregroundStyle(SetupTheme.muted)
+                    Text("Name and amount only — never notes or sites.").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
             }
             .tint(SetupTheme.ink)
@@ -31,7 +28,7 @@ struct ReminderSettingsView: View {
 
             if draft.enabled {
                 if sources.isEmpty && batches.isEmpty {
-                    Text("Add an active peptide in Protocol to choose reminder times.")
+                    Text("Add a peptide to choose reminder times.")
                         .font(.caption).foregroundStyle(SetupTheme.muted)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
@@ -60,9 +57,6 @@ struct ReminderSettingsView: View {
                     .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
             }
-
-            Text("Times follow your device’s local time. Focus and notification settings may quiet or delay delivery.")
-                .font(.caption).foregroundStyle(SetupTheme.muted)
 
             Label(reminders.statusText, systemImage: reminders.isScheduled ? "bell.badge" : "bell")
                 .font(.subheadline).foregroundStyle(SetupTheme.ink)

@@ -13,9 +13,13 @@ struct SettingsView: View {
     @State private var showSignIn = false
     @State private var confirmDelete = false
 
+    private var tracksWeight: Bool {
+        store.journal.showWeight || store.journal.setupProfile?.tracksWeightGoal == true
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 22) {
                 Text("Settings")
                     .font(.system(size: 30, weight: .bold))
                     .tracking(-0.6)
@@ -24,13 +28,15 @@ struct SettingsView: View {
                     .padding(.top, 8)
 
                 account
-                membership
                 protocolSection
-                preferences
                 remindersSection
+                if tracksWeight { preferences }
                 data
                 about
-                disclaimer
+                Text("Along tracks your protocol. It never recommends peptides, doses or sites.")
+                    .font(.caption)
+                    .foregroundStyle(SetupTheme.muted)
+                    .padding(.top, 2)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
@@ -47,7 +53,7 @@ struct SettingsView: View {
         .confirmationDialog("Delete all data on this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
         } message: {
-            Text("This clears your protocol, dose history, weight records and setup on this device. Export a backup first if you want to keep them. Your App Store subscription is unchanged.")
+            Text("Clears protocol and history on this device. Export a backup first if you want to keep it. App Store subscriptions stay unchanged.")
         }
     }
 
@@ -66,30 +72,26 @@ struct SettingsView: View {
             } else {
                 SettingsRow(
                     title: "Sign in",
-                    detail: auth.isConfigured ? "Sync your protocol across devices" : "Accounts aren’t configured in this build",
+                    detail: "Sync across devices",
                     symbol: "person.crop.circle"
                 ) { showSignIn = true }
             }
+            SettingsDivider()
+            SettingsRow(
+                title: "Membership",
+                detail: billing.isEntitled ? "Active" : (store.journal.isDesignPreview == true ? "Preview unlock" : "Manage plan"),
+                symbol: "creditcard"
+            ) { showPaywall = true }
         }
     }
 
     private var cloudSyncDetail: String {
         if cloudSync.isSyncing { return "Syncing…" }
         if let synced = cloudSync.lastSyncedAt {
-            return "Last synced \(synced.formatted(date: .abbreviated, time: .shortened))"
+            return "Synced \(synced.formatted(date: .abbreviated, time: .shortened))"
         }
         if let message = cloudSync.message ?? auth.message { return message }
-        return auth.isConfigured ? "Cloud backup on" : "Saved on this iPhone"
-    }
-
-    private var membership: some View {
-        SettingsGroup(title: "Membership") {
-            SettingsRow(
-                title: billing.isEntitled ? "Along Membership" : "Manage membership",
-                detail: billing.isEntitled ? "Active on this Apple ID" : "Yearly or monthly · no free trial",
-                symbol: "creditcard"
-            ) { showPaywall = true }
-        }
+        return auth.isConfigured ? "Cloud backup on" : "On this iPhone"
     }
 
     private var protocolSection: some View {
@@ -97,7 +99,7 @@ struct SettingsView: View {
             SettingsRow(
                 title: "Your peptides",
                 detail: store.journal.protocolPeptides.isEmpty
-                    ? "Add the schedules you follow"
+                    ? "Add schedules"
                     : "\(store.journal.protocolPeptides.count) tracked",
                 symbol: "list.bullet.rectangle.portrait"
             ) { showPeptides = true }
@@ -105,13 +107,9 @@ struct SettingsView: View {
     }
 
     private var preferences: some View {
-        SettingsGroup(title: "Preferences") {
+        SettingsGroup(title: "Weight") {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Weight unit").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    Text(store.journal.weightUnit == .kg ? "Kilograms" : "Pounds")
-                        .font(.caption).foregroundStyle(SetupTheme.muted)
-                }
+                Text("Unit").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
                 Spacer()
                 SetupUnitToggle(
                     left: "kg",
@@ -132,10 +130,7 @@ struct SettingsView: View {
                 get: { store.journal.showWeight },
                 set: { value in store.updateJournal { $0.showWeight = value } }
             )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show weight in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    Text("Hiding weight keeps existing records.").font(.caption).foregroundStyle(SetupTheme.muted)
-                }
+                Text("Show in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
             }
             .tint(SetupTheme.ink)
             .frame(minHeight: 52)
@@ -148,17 +143,17 @@ struct SettingsView: View {
     }
 
     private var data: some View {
-        SettingsGroup(title: "Your data") {
-            SettingsRow(title: "Privacy & your data", symbol: "lock") { showPrivacy = true }
+        SettingsGroup(title: "Data") {
+            SettingsRow(title: "Privacy", symbol: "lock") { showPrivacy = true }
             SettingsDivider()
             SettingsRow(title: "Backup & restore", symbol: "externaldrive") { showBackup = true }
             SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
-                SettingsRowLabel(title: "Export a readable copy", symbol: "square.and.arrow.up")
+                SettingsRowLabel(title: "Export", symbol: "square.and.arrow.up")
             }
             .buttonStyle(.plain)
             SettingsDivider()
-            SettingsRow(title: "Delete all local data", symbol: "trash", destructive: true) {
+            SettingsRow(title: "Delete local data", symbol: "trash", destructive: true) {
                 confirmDelete = true
             }
         }
@@ -174,7 +169,7 @@ struct SettingsView: View {
             if let config = billing.configuration.value {
                 SettingsDivider()
                 Link(destination: config.termsURL) {
-                    SettingsRowLabel(title: "Terms of use", symbol: "doc.text")
+                    SettingsRowLabel(title: "Terms", symbol: "doc.text")
                 }
                 SettingsDivider()
                 Link(destination: config.privacyURL) {
@@ -182,18 +177,11 @@ struct SettingsView: View {
                 }
             } else {
                 SettingsDivider()
-                SettingsRow(title: "Terms of use", symbol: "doc.text") { showPrivacy = true }
+                SettingsRow(title: "Terms", symbol: "doc.text") { showPrivacy = true }
                 SettingsDivider()
                 SettingsRow(title: "Privacy policy", symbol: "hand.raised") { showPrivacy = true }
             }
         }
-    }
-
-    private var disclaimer: some View {
-        Text("Along is a peptide protocol tracker for adults. It never recommends peptides, doses or schedules, and it is not medical advice. Records stay on this iPhone, with optional cloud backup when you’re signed in.")
-            .font(.caption)
-            .foregroundStyle(SetupTheme.muted)
-            .padding(.top, 4)
     }
 
     private func deleteLocalData() {
@@ -304,41 +292,39 @@ struct PrivacyView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
                     privacyBlock(
-                        title: "Your protocol stays with you",
-                        body: "Your peptides, dose logs, notes, optional weight records and setup answers are stored in this app’s private device storage, protected by iOS file protection. When you’re signed in, Along can also keep a cloud backup under your account so you can restore on another device."
+                        title: "On this iPhone",
+                        body: "Peptides, dose logs, notes, weight and setup answers stay in the app’s private storage."
                     )
                     privacyBlock(
-                        title: "Copies you choose to save",
-                        body: "A readable export and a restorable backup contain the records you created. Backup files are unencrypted. Review the destination before sharing. Delete all local data clears this iPhone only — it does not cancel an App Store subscription or remove a cloud backup until you sign in and overwrite it."
+                        title: "Cloud backup",
+                        body: "When you’re signed in, Along can sync a backup under your account for restore on another device."
                     )
                     privacyBlock(
-                        title: "Reminders & membership",
-                        body: billing.isConfigured
-                            ? "Reminders are optional local notifications. They show the peptide name and amount you set, never notes or injection sites. Apple processes subscriptions. Superwall supports membership purchases when configured."
-                            : "Reminders are optional local notifications with no health notes. Membership purchases are not configured in this build."
+                        title: "Exports",
+                        body: "Backups you share are unencrypted. Delete local data clears this iPhone only — not App Store billing."
                     )
                     if let config = billing.configuration.value {
-                        Link("Read the full privacy policy", destination: config.privacyURL)
+                        Link("Full privacy policy", destination: config.privacyURL)
                             .font(.subheadline.weight(.semibold))
                     }
                 }
                 .padding(22)
             }
             .background(SetupTheme.tile)
-            .navigationTitle("Privacy & your data")
+            .navigationTitle("Privacy")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }
 
     private func privacyBlock(title: String, body: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline).foregroundStyle(SetupTheme.ink)
             Text(body).font(.subheadline).foregroundStyle(SetupTheme.muted)
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
