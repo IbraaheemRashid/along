@@ -24,6 +24,7 @@ struct HomeView: View {
                 if isToday, let next = ProtocolSchedule.nextDose(after: store.referenceDate, peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs) {
                     nextDose(next.slot, at: next.at)
                 }
+                if isToday { progressBridge }
                 doses
             }
             .padding(.horizontal, 20).padding(.bottom, 96)
@@ -154,10 +155,54 @@ struct HomeView: View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Your protocol is empty").font(.headline).foregroundStyle(SetupTheme.ink)
-                Text("Add each peptide with the schedule you’ve chosen. Along keeps track of every dose from there.")
+                Text("Add the peptides you follow. Logging on Today feeds Progress — adherence, calendar and pin-site patterns.")
                     .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
                 SetupPrimaryButton(title: "Add a peptide", symbol: "plus", identifier: "today.add-peptide") { showPeptides = true }
             }
+        }
+    }
+
+    /// Light bridge into Progress so Today isn’t a dead-end tracker.
+    @ViewBuilder private var progressBridge: some View {
+        let insight = SiteRotationInsight.build(logs: store.journal.protocolLogs)
+        let weekStart = ProtocolSchedule.key(today, adding: -6) ?? today
+        let week = ProtocolSchedule.adherence(
+            from: weekStart, to: today,
+            peptides: store.journal.protocolPeptides,
+            logs: store.journal.protocolLogs,
+            now: store.referenceDate
+        )
+        if store.journal.protocolPeptides.isEmpty { EmptyView() }
+        else {
+            Button { store.selectedTab = 1 } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: insight.hasEnoughData ? "mappin.and.ellipse" : "chart.bar.xaxis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(SetupTheme.ink)
+                        .frame(width: 36, height: 36)
+                        .background(SetupTheme.surface, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(insight.hasEnoughData ? insight.headline : "Your Progress")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SetupTheme.ink)
+                        Text(insight.hasEnoughData
+                             ? "Open Progress for pin sites and the full week."
+                             : week.fraction.map { "\(Int(($0 * 100).rounded()))% logged this week · open Progress" }
+                                ?? "Adherence and pin sites build as you log.")
+                            .font(.caption)
+                            .foregroundStyle(SetupTheme.muted)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SetupTheme.muted)
+                }
+                .padding(12)
+                .background(SetupTheme.iconTile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityIdentifier("today.progress-bridge")
         }
     }
 
