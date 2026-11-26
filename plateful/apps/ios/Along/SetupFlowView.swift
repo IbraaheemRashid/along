@@ -390,12 +390,14 @@ struct SetupFlowView: View {
     }
 
     private var sourceScreen: some View {
-        SetupQuestionPage(title: "Where did you hear about us?") {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(HeardFrom.allCases) { source in
-                    SetupGridOption(title: source.title, symbol: source.symbol, selected: draft.heardFrom == source,
-                                    identifier: "setup.source.\(source.rawValue)") { store.setup.heardFrom = source }
-                }
+        SetupQuestionPage(title: "Where did you hear about us?", subtitle: "Pick one — same layout as the other setup questions.") {
+            ForEach(HeardFrom.allCases) { source in
+                SetupOptionRow(
+                    title: source.title,
+                    icon: .symbol(source.symbol),
+                    selected: draft.heardFrom == source,
+                    identifier: "setup.source.\(source.rawValue)"
+                ) { store.setup.heardFrom = source }
             }
         }
     }
@@ -408,8 +410,8 @@ struct SetupFlowView: View {
 
     private var pinMapScreen: some View {
         SetupQuestionPage(
-            title: "Rotate pin sites with a body map",
-            subtitle: "When you log a dose you’ll open this 3D map. Tap a region, then a spot. Heat builds from your history — Along never chooses a site for you."
+            title: "Pin sites, remembered",
+            subtitle: "Mark a spot when you log. Progress shows your own pattern over time — Along never picks a site for you."
         ) {
             InjectionSitePicker(
                 peptideName: "Your dose",
