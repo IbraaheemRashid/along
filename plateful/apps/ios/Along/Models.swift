@@ -83,6 +83,8 @@ struct Journal: Codable, Equatable {
     var onboardingPreferences: OnboardingDraft?
     var setupProfile: SetupDraft?
     var isDesignPreview: Bool?
+    /// First-run coach marks after setup. Absent journals are treated as incomplete.
+    var hasCompletedAppTutorial: Bool?
     // Optional for compatibility with journals saved before Pip's story chats.
     // These are fictional pet preferences, separate from health/journal records.
     var companionDiscoveries: [String: String]?

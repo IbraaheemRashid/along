@@ -75,13 +75,24 @@ struct RootView: View {
         #endif
         return nil
     }
-    private var previewAccess: Bool {
-        #if DEBUG
-        store.journal.isDesignPreview == true
-        #else
-        false
-        #endif
+    private var previewAccess: Bool { store.journal.isDesignPreview == true }
+    @State private var tutorialStep: AppTutorialStep = .today
+
+    private var needsTutorial: Bool {
+        store.journal.hasOnboarded
+            && (billing.isEntitled || previewAccess)
+            && store.journal.hasCompletedAppTutorial != true
     }
+
+    private func advanceTutorial() {
+        if let next = AppTutorialStep(rawValue: tutorialStep.rawValue + 1) {
+            tutorialStep = next
+            store.selectedTab = next.tab
+        } else {
+            _ = store.completeAppTutorial()
+        }
+    }
+
     var body: some View {
         @Bindable var store = store
         Group {
@@ -94,10 +105,26 @@ struct RootView: View {
                     SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
                 }
                 .tint(SetupTheme.ink)
+                .overlay {
+                    if needsTutorial {
+                        AppTutorialOverlay(
+                            step: tutorialStep,
+                            onNext: advanceTutorial,
+                            onSkip: { _ = store.completeAppTutorial() }
+                        )
+                        .transition(.opacity)
+                    }
+                }
             } else if store.journal.hasOnboarded { MembershipView(canClose: false) }
             else { SetupFlowView() }
         }
         .preferredColorScheme(colorScheme)
+        .onChange(of: needsTutorial) { _, active in
+            if active {
+                tutorialStep = .today
+                store.selectedTab = AppTutorialStep.today.tab
+            }
+        }
         .task(id: ObjectIdentifier(billing)) { await billing.start() }
         .task(id: store.journal.hasOnboarded) {
             if store.journal.hasOnboarded {

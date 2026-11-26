@@ -355,26 +355,31 @@ private struct OnboardingArchive: Codable {
     }
     @discardableResult func finishSetup(now: Date = .now, calendar: Calendar = .current) -> Bool {
         guard var candidate = journalAfterSetup(now: now, calendar: calendar) else { return false }
-        candidate.hasOnboarded = true; candidate.isDesignPreview = false
+        candidate.hasOnboarded = true
+        candidate.isDesignPreview = false
+        candidate.hasCompletedAppTutorial = false
         candidate.reconcileProgress(now: now)
         guard persist(candidate) else { return false }
         journal = candidate
         _ = saveSetup()
         return true
     }
+    /// Temporary unlock while StoreKit / Superwall aren’t wired. Still a local
+    /// preview flag — not an App Store entitlement.
     @discardableResult func finishSetupPreview(now: Date = .now) -> Bool {
-        #if DEBUG
         guard var candidate = journalAfterSetup(now: now) else { return false }
-        candidate.hasOnboarded = true; candidate.isDesignPreview = true
+        candidate.hasOnboarded = true
+        candidate.isDesignPreview = true
+        candidate.hasCompletedAppTutorial = false
         candidate.reconcileProgress(now: now)
         guard persist(candidate) else { return false }
         journal = candidate
         _ = saveSetup()
         return true
-        #else
-        error = "Design preview access is only available in a development build. No subscription has been activated."
-        return false
-        #endif
+    }
+
+    @discardableResult func completeAppTutorial() -> Bool {
+        updateJournal { $0.hasCompletedAppTutorial = true }
     }
     @discardableResult func finishOnboardingPreview() -> Bool {
         #if DEBUG
