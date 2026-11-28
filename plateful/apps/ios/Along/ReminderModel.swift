@@ -72,6 +72,8 @@ struct DoseReminderSource: Equatable {
     var amountText: String?
     var cadence: Cadence
     var times: [Time]
+    var answeredMinutes: [String: Set<Int>] = [:]
+    var startKey: String? = nil
 }
 
 /// One tracked batch expiry. Fires a few one-shot reminders before the day —
@@ -103,6 +105,38 @@ struct ReminderSchedule: Equatable, Identifiable {
         components.hour = hour
         components.minute = minute
         self.dateComponents = components
+    }
+}
+
+/// Only identifiers issued for an owned journal may open a dose.
+struct ReminderDestination: Equatable {
+    let profile: String
+    let peptideID: UUID
+    let minutes: Int
+    let dayKey: String
+
+    init?(identifier: String, deliveredAt: Date, calendar: Calendar = .current) {
+        guard identifier.hasPrefix(ReminderPlanner.idPrefix) else { return nil }
+        let parts = identifier.dropFirst(ReminderPlanner.idPrefix.count).split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        let owner = parts[0].split(separator: "_")
+        guard owner.count == 2, let id = UUID(uuidString: String(owner[1])),
+              let minutes = Int(parts[2]), (0..<1440).contains(minutes) else { return nil }
+        self.profile = String(owner[0])
+        self.peptideID = id
+        self.minutes = minutes
+        let components: DateComponents
+        if parts[1].first == "i" {
+            let fields = parts[1].dropFirst().split(separator: "-")
+            guard fields.count == 3, let y = Int(fields[0]), let m = Int(fields[1]), let d = Int(fields[2]),
+                  (1900...9999).contains(y), (1...12).contains(m), (1...31).contains(d) else { return nil }
+            components = DateComponents(year: y, month: m, day: d)
+        } else {
+            guard parts[1] == "daily" || (1...7).contains(where: { parts[1] == "w\($0)" }) else { return nil }
+            components = calendar.dateComponents([.year, .month, .day], from: deliveredAt)
+        }
+        guard let year = components.year, let month = components.month, let day = components.day else { return nil }
+        dayKey = String(format: "%04d-%02d-%02d", year, month, day)
     }
 }
 
@@ -142,6 +176,23 @@ enum ReminderPlanner {
         var result: [ReminderSchedule] = []
         for source in sources {
             let copy = Self.copy(for: source)
+            let today = calendar.startOfDay(for: now)
+            let start = source.startKey.flatMap { date(for: $0, calendar: calendar) }
+            let futureAnswer = source.answeredMinutes.contains { key, minutes in
+                guard let day = date(for: key, calendar: calendar) else { return false }
+                return minutes.contains { value in
+                    calendar.date(bySettingHour: value / 60, minute: value % 60, second: 0, of: day).map { $0 > now } ?? false
+                }
+            }
+            if start.map({ $0 > today }) == true || futureAnswer {
+                let anchor: Date
+                if case .interval(_, let key) = source.cadence {
+                    guard let intervalStart = date(for: key, calendar: calendar) else { continue }
+                    anchor = intervalStart
+                } else { anchor = start ?? today }
+                result += datedSchedules(for: source, from: anchor, now: now, calendar: calendar)
+                continue
+            }
             switch source.cadence {
             case .daily:
                 for time in source.times where (0...23).contains(time.hour) && (0...59).contains(time.minute) {
@@ -158,14 +209,24 @@ enum ReminderPlanner {
                     }
                 }
             case .interval(let days, let startKey):
-                result.append(contentsOf: intervalSchedules(source: source, copy: copy, days: days, startKey: startKey, now: now, calendar: calendar))
+                guard (2...30).contains(days), let start = date(for: startKey, calendar: calendar) else { continue }
+                result += datedSchedules(for: source, from: start, now: now, calendar: calendar)
             }
-            if result.count >= maximumSchedules { break }
         }
-        if result.count < maximumSchedules {
-            result.append(contentsOf: batchSchedules(batchExpiries, now: now, calendar: calendar, room: maximumSchedules - result.count))
+        result += batchSchedules(batchExpiries, now: now, calendar: calendar, room: .max)
+        if result.count > maximumSchedules {
+            var ordered: [(schedule: ReminderSchedule, date: Date)] = result.map { schedule in
+                let next = schedule.repeats
+                    ? calendar.nextDate(after: now, matching: schedule.dateComponents, matchingPolicy: .nextTime)
+                    : calendar.date(from: schedule.dateComponents)
+                return (schedule, next ?? .distantFuture)
+            }
+            ordered.sort { lhs, rhs in
+                if lhs.date == rhs.date { return lhs.schedule.id < rhs.schedule.id }
+                return lhs.date < rhs.date
+            }
+            return ordered.prefix(maximumSchedules).map { $0.schedule }
         }
-        if result.count > maximumSchedules { return Array(result.prefix(maximumSchedules)) }
         return result
     }
 
@@ -190,30 +251,41 @@ enum ReminderPlanner {
         return result
     }
 
-    private static func intervalSchedules(source: DoseReminderSource, copy: (title: String, body: String),
-                                          days: Int, startKey: String, now: Date, calendar: Calendar) -> [ReminderSchedule] {
-        guard days >= 2, days <= 30, let start = date(for: startKey, calendar: calendar) else { return [] }
+    /// A repeating calendar trigger has no start boundary. Queue dated occurrences
+    /// until the app next opens, when an active daily or weekly rule can repeat.
+    private static func datedSchedules(for source: DoseReminderSource, from start: Date,
+                                       now: Date, calendar: Calendar) -> [ReminderSchedule] {
+        let times = source.times.filter { (0...23).contains($0.hour) && (0...59).contains($0.minute) }
+            .sorted { $0.minutes < $1.minutes }
+        guard !times.isEmpty else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let firstDay = max(start, today)
+        let offset = calendar.dateComponents([.day], from: start, to: firstDay).day ?? 0
+        let copy = Self.copy(for: source)
         var result: [ReminderSchedule] = []
-        // Walk forward from the start key in UTC civil days, then fire local wall-clock times.
-        var cursor = start
-        var safety = 0
-        while result.count < intervalHorizon && safety < 400 {
-            safety += 1
-            let offset = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: cursor)).day ?? 0
-            if offset >= 0 && offset % days == 0 {
-                for time in source.times {
-                    guard let moment = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: cursor),
-                          moment > now else { continue }
-                    let parts = calendar.dateComponents([.year, .month, .day], from: moment)
-                    result.append(ReminderSchedule(id: "\(idPrefix)\(source.id).i\(parts.year!)-\(parts.month!)-\(parts.day!).\(time.minutes)",
-                                                   title: copy.title, body: copy.body,
-                                                   year: parts.year, month: parts.month, day: parts.day,
-                                                   hour: time.hour, minute: time.minute, repeats: false))
-                    if result.count >= intervalHorizon { break }
-                }
+        // Even the longest supported interval yields the full horizon here.
+        for delta in 0...(30 * intervalHorizon) {
+            guard let day = calendar.date(byAdding: .day, value: delta, to: firstDay) else { break }
+            switch source.cadence {
+            case .daily: break
+            case .weekdays(let days):
+                guard days.contains(calendar.component(.weekday, from: day)) else { continue }
+            case .interval(let days, _):
+                guard (2...30).contains(days), (offset + delta).isMultiple(of: days) else { continue }
             }
-            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
-            cursor = next
+            for time in times {
+                guard let moment = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day),
+                      moment > now, calendar.isDate(moment, inSameDayAs: day) else { continue }
+                let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: moment)
+                guard let year = parts.year, let month = parts.month, let date = parts.day,
+                      let hour = parts.hour, let minute = parts.minute else { continue }
+                let key = String(format: "%04d-%02d-%02d", year, month, date)
+                guard source.answeredMinutes[key]?.contains(time.minutes) != true else { continue }
+                result.append(ReminderSchedule(id: "\(idPrefix)\(source.id).i\(year)-\(month)-\(date).\(time.minutes)",
+                                               title: copy.title, body: copy.body, year: year, month: month,
+                                               day: date, hour: hour, minute: minute, repeats: false))
+                if result.count == intervalHorizon { return result }
+            }
         }
         return result
     }

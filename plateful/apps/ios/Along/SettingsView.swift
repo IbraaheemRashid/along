@@ -50,7 +50,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showSignIn) {
             SetupSignInSheet(restoreBackup: { showSignIn = false; showBackup = true })
         }
-        .confirmationDialog("Delete all data on this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete this journal from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
         } message: {
             Text("Clears protocol and history on this device. Export a backup first if you want to keep it. App Store subscriptions stay unchanged.")
@@ -65,6 +65,13 @@ struct SettingsView: View {
                     detail: cloudSyncDetail,
                     symbol: "person.crop.circle.fill"
                 )
+                SettingsDivider()
+                if cloudSync.conflict != nil {
+                    AccountBackupChoice()
+                } else if cloudSync.message != nil {
+                    SettingsRow(title: "Retry backup", symbol: "arrow.clockwise") { Task { await cloudSync.prepare() } }
+                }
+                AccountDeletionControl()
                 SettingsDivider()
                 SettingsRow(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right", destructive: true, showsChevron: false) {
                     auth.signOut()
@@ -87,11 +94,11 @@ struct SettingsView: View {
 
     private var cloudSyncDetail: String {
         if cloudSync.isSyncing { return "Syncing…" }
+        if let message = cloudSync.message ?? auth.message { return message }
         if let synced = cloudSync.lastSyncedAt {
             return "Synced \(synced.formatted(date: .abbreviated, time: .shortened))"
         }
-        if let message = cloudSync.message ?? auth.message { return message }
-        return auth.isConfigured ? "Cloud backup on" : "On this iPhone"
+        return auth.isConfigured ? "Cloud backup on" : "Saved on this iPhone"
     }
 
     private var protocolSection: some View {
@@ -153,7 +160,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             SettingsDivider()
-            SettingsRow(title: "Delete local data", symbol: "trash", destructive: true) {
+            SettingsRow(title: store.accountID == nil ? "Delete on-device journal" : "Delete this account’s local data", symbol: "trash", destructive: true) {
                 confirmDelete = true
             }
         }
@@ -192,6 +199,23 @@ struct SettingsView: View {
             }
             store.clearJournal()
         }
+    }
+}
+
+struct AccountBackupChoice: View {
+    @Environment(CloudSync.self) private var sync
+    @State private var choose = false
+
+    var body: some View {
+        Button("Choose which journal to keep") { choose = true }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .confirmationDialog("Which journal should Along keep?", isPresented: $choose) {
+                Button("Use account backup", role: .destructive) { sync.resolveConflict(useAccount: true) }
+                Button("Use this iPhone’s journal", role: .destructive) { sync.resolveConflict(useAccount: false) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The version you choose will replace the other copy. You can export this iPhone’s journal from Backup & restore first.")
+            }
     }
 }
 
@@ -327,5 +351,60 @@ struct PrivacyView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+struct AccountDeletionControl: View {
+    @State private var showing = false
+    var body: some View {
+        Button("Delete account", role: .destructive) { showing = true }
+            .frame(minHeight: 44)
+            .sheet(isPresented: $showing) { AccountDeletionView() }
+    }
+}
+
+struct AccountDeletionView: View {
+    @Environment(AuthStore.self) private var auth
+    @Environment(ReminderStore.self) private var reminders
+    @Environment(\.dismiss) private var dismiss
+    @State private var password = ""
+    private var pending: Bool { auth.journals?.deletionPending == true }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(pending
+                         ? "Your deletion request is saved. Confirm your identity to finish removing this account."
+                         : "This permanently removes your Along account, cloud backup and this account’s journal on this iPhone. You can export a copy before continuing.")
+                    Text("Manage any active subscription separately in your Apple Account.")
+                    if let email = auth.user?.email { Text(email).font(.headline) }
+                    if auth.user?.provider == "password" {
+                        SecureField("Account password", text: $password).textContentType(.password)
+                            .accessibilityIdentifier("account.delete.password")
+                    }
+                    if auth.isBusy { ProgressView("Deleting account…") }
+                    else {
+                        Button(pending ? "Finish deleting account" : "Permanently delete account", role: .destructive) {
+                            let entered = password
+                            password = ""
+                            Task { await auth.deleteAccount(password: entered, reminders: reminders) }
+                        }
+                        .disabled(auth.user?.provider == "password" && password.isEmpty)
+                        .accessibilityIdentifier("account.delete.confirm")
+                    }
+                    if let message = auth.message { Text(message).font(.footnote) }
+                }
+            }
+            .navigationTitle("Delete account")
+            .toolbar {
+                if !pending {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(auth.isBusy) }
+                } else if !auth.isBusy {
+                    ToolbarItem(placement: .cancellationAction) { Button("Sign out") { auth.signOut() } }
+                }
+            }
+            .interactiveDismissDisabled(auth.isBusy)
+        }
     }
 }

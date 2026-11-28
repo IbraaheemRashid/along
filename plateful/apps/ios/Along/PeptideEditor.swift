@@ -22,8 +22,8 @@ struct PeptideEditor: View {
     @State private var search = ""
     @State private var amountText = ""
     @State private var unit: DoseUnit = .mg
-    @State private var kind: DoseSchedule.Kind = .daily
-    @State private var weekdays: Set<Int> = [2, 4, 6]
+    @State private var kind: DoseSchedule.Kind = .unscheduled
+    @State private var weekdays: Set<Int> = []
     @State private var intervalDays = 2
     @State private var times: [DoseTime] = [DoseTime(hour: 8, minute: 0)]
     @State private var startDate = Date.now
@@ -31,6 +31,7 @@ struct PeptideEditor: View {
     @State private var batchExpiryDate = Date.now
     @State private var note = ""
     @State private var isPaused = false
+    @State private var allowsReminders = true
     /// Nil until the person taps a swatch, so the peptide keeps following its
     /// category default (and a renamed new peptide follows its new name).
     @State private var pickedColor: PeptideColor?
@@ -49,8 +50,16 @@ struct PeptideEditor: View {
             || (amount.map { $0.isFinite && $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false)
     }
     private var schedule: DoseSchedule {
-        DoseSchedule(kind: kind, weekdays: kind == .weekdays ? weekdays : [], intervalDays: intervalDays, times: times)
+        kind == .unscheduled ? .unscheduled : DoseSchedule(kind: kind, weekdays: kind == .weekdays ? weekdays : [], intervalDays: intervalDays, times: times)
     }
+    @State private var effectiveDate = Date.now
+    private var effectiveRange: ClosedRange<Date> {
+        let today = Calendar.current.startOfDay(for: .now)
+        let key = editing?.previousSchedules?.last?.until ?? editing?.startKey
+        let first = key.flatMap { DayIdentity.date(for: $0) }.map(Calendar.current.startOfDay(for:)) ?? today
+        return min(first, today)...Date.now
+    }
+
     private var startKey: String { DayIdentity.key(for: startDate) ?? store.todayKey }
     private var canSave: Bool {
         SetupDraft.validCompound(name.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -72,8 +81,21 @@ struct PeptideEditor: View {
                     scheduleKind
                     if kind == .weekdays { weekdayPicker }
                     if kind == .interval { intervalPicker }
-                    timesPicker
-                    startPicker
+                    if kind != .unscheduled {
+                        timesPicker
+                        startPicker
+                        Toggle(isOn: $allowsReminders) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Remind me about this peptide")
+                                Text("Uses your dose reminder settings.").font(.caption).foregroundStyle(SetupTheme.muted)
+                            }
+                        }
+                        .accessibilityIdentifier("peptide.reminders")
+                    }
+                    if let editing, editing.schedule != schedule || editing.isPaused != isPaused || editing.startKey != startKey {
+                        DatePicker("Change applies from", selection: $effectiveDate, in: effectiveRange, displayedComponents: .date)
+                            .accessibilityIdentifier("peptide.effective-date")
+                    }
                     batchExpiryField
                     noteField
                     if editing != nil {
@@ -249,7 +271,7 @@ struct PeptideEditor: View {
             HStack(spacing: 0) {
                 ForEach(DoseSchedule.Kind.allCases) { value in
                     Button { kind = value } label: {
-                        Text(value.title).font(.system(.caption, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(value == .unscheduled ? "Set later" : value.title).font(.system(.caption, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                             .foregroundStyle(kind == value ? SetupTheme.inverseInk : SetupTheme.ink)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .background(kind == value ? SetupTheme.ink : .clear, in: Capsule())
@@ -269,26 +291,7 @@ struct PeptideEditor: View {
     private var weekdayPicker: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("Days")
-            let symbols = Calendar.current.veryShortWeekdaySymbols
-            // Monday-first: indices 2...7 then 1.
-            let order = [2, 3, 4, 5, 6, 7, 1]
-            HStack(spacing: 6) {
-                ForEach(order, id: \.self) { day in
-                    Button {
-                        if weekdays.contains(day) { if weekdays.count > 1 { weekdays.remove(day) } }
-                        else { weekdays.insert(day) }
-                    } label: {
-                        Text(symbols[day - 1]).font(.system(.subheadline, weight: .semibold))
-                            .foregroundStyle(weekdays.contains(day) ? SetupTheme.inverseInk : SetupTheme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(weekdays.contains(day) ? SetupTheme.ink : SetupTheme.tile, in: Circle())
-                    }
-                    .buttonStyle(SetupPressStyle())
-                    .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
-                    .accessibilityAddTraits(weekdays.contains(day) ? .isSelected : [])
-                    .accessibilityIdentifier("peptide.weekday.\(day)")
-                }
-            }
+            WeekdayPicker(selection: $weekdays, identifier: "peptide.weekday")
         }
     }
 
@@ -429,9 +432,9 @@ struct PeptideEditor: View {
         amountText = peptide.amount.map { $0.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) } ?? ""
         unit = peptide.unit
         kind = peptide.schedule.kind
-        weekdays = peptide.schedule.weekdays.isEmpty ? [2, 4, 6] : peptide.schedule.weekdays
+        weekdays = peptide.schedule.weekdays
         intervalDays = peptide.schedule.intervalDays
-        times = peptide.schedule.sortedTimes
+        times = peptide.schedule.sortedTimes.isEmpty ? [DoseTime(hour: 8, minute: 0)] : peptide.schedule.sortedTimes
         startDate = DayIdentity.date(for: peptide.startKey) ?? .now
         if let key = peptide.batchExpiryKey, let date = DayIdentity.date(for: key) {
             tracksBatchExpiry = true
@@ -442,6 +445,7 @@ struct PeptideEditor: View {
         }
         note = peptide.note
         isPaused = peptide.isPaused
+        allowsReminders = peptide.doseRemindersEnabled != false
         pickedColor = peptide.color
     }
 
@@ -456,8 +460,9 @@ struct PeptideEditor: View {
         peptide.batchExpiryKey = tracksBatchExpiry ? DayIdentity.key(for: batchExpiryDate) : nil
         peptide.note = note
         peptide.isPaused = isPaused
+        peptide.doseRemindersEnabled = allowsReminders ? nil : false
         peptide.color = pickedColor
-        if store.savePeptide(peptide) {
+        if store.savePeptide(peptide, effectiveFrom: DayIdentity.key(for: effectiveDate)) {
             store.showToast(editing == nil ? "\(trimmed) added" : "Saved")
             dismiss()
         }

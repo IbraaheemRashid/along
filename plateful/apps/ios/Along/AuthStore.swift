@@ -5,6 +5,9 @@ import SwiftUI
 #if canImport(FirebaseAuth)
 import FirebaseAuth
 #endif
+#if canImport(FirebaseFirestore)
+import FirebaseFirestore
+#endif
 #if canImport(FirebaseCore)
 import FirebaseCore
 #endif
@@ -22,7 +25,19 @@ struct AlongUser: Equatable {
 /// Firebase Auth for Apple, Google and email. No-ops until GoogleService-Info.plist
 /// is present and FirebaseAuth is linked. Does not change sign-in chrome.
 @MainActor @Observable final class AuthStore {
-    var user: AlongUser?
+    let journals: AccountJournals?
+    init(journals: AccountJournals? = nil) { self.journals = journals }
+
+    private(set) var user: AlongUser? {
+        didSet {
+            guard user?.id != oldValue?.id else { return }
+            journals?.select(user?.id)
+            emailDraft = ""
+            passwordDraft = ""
+            showsEmailForm = false
+            message = nil
+        }
+    }
     var isBusy = false
     var message: String?
     var emailDraft = ""
@@ -33,20 +48,27 @@ struct AlongUser: Equatable {
     private var appleSignInDelegate: AppleSignInCoordinator?
 
     var isConfigured: Bool {
-        Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
+        #if DEBUG
+        guard journals != nil else { return false }
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return FirebaseBootstrap.usesAccountEmulators }
+        #endif
+        return Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
     }
 
     var isSignedIn: Bool { user != nil }
 
     func start() {
+        guard isConfigured else { return }
         FirebaseBootstrap.configureIfNeeded()
         #if canImport(FirebaseAuth)
         if let current = Auth.auth().currentUser {
             user = map(current)
         }
-        _ = Auth.auth().addStateDidChangeListener { [weak self] _, firebaseUser in
+        _ = Auth.auth().addStateDidChangeListener { [weak self] _, _ in
             Task { @MainActor in
-                self?.user = firebaseUser.map { self?.map($0) ?? AlongUser(id: $0.uid, email: $0.email, displayName: $0.displayName, provider: "firebase") }
+                guard let self else { return }
+                // A previously queued callback may arrive after a sign-out or a second sign-in.
+                self.user = Auth.auth().currentUser.map(self.map)
             }
         }
         #endif
@@ -59,10 +81,11 @@ struct AlongUser: Equatable {
         #endif
     }
 
-    func signInWithApple() async {
+    @discardableResult func signInWithApple() async -> String? {
+        guard !isBusy else { return nil }
         guard isConfigured else {
             message = "Add GoogleService-Info.plist from Firebase to enable accounts."
-            return
+            return nil
         }
         #if canImport(FirebaseAuth)
         isBusy = true
@@ -84,13 +107,15 @@ struct AlongUser: Equatable {
                   let idToken = String(data: tokenData, encoding: .utf8),
                   let appleNonce else {
                 message = "Apple Sign In didn’t return a token. Please try again."
-                return
+                return nil
             }
             let oauth = OAuthProvider.appleCredential(withIDToken: idToken, rawNonce: appleNonce, fullName: credential.fullName)
             let result = try await Auth.auth().signIn(with: oauth)
+            guard Auth.auth().currentUser?.uid == result.user.uid else { return nil }
             user = map(result.user)
             message = nil
             showsEmailForm = false
+            return result.user.uid
         } catch {
             appleSignInDelegate = nil
             message = friendly(error)
@@ -98,12 +123,14 @@ struct AlongUser: Equatable {
         #else
         message = "Firebase Auth isn’t linked in this build."
         #endif
+        return nil
     }
 
-    func signInWithGoogle() async {
+    @discardableResult func signInWithGoogle() async -> String? {
+        guard !isBusy else { return nil }
         guard isConfigured else {
             message = "Add GoogleService-Info.plist from Firebase to enable accounts."
-            return
+            return nil
         }
         #if canImport(FirebaseAuth) && canImport(GoogleSignIn)
         isBusy = true
@@ -111,30 +138,54 @@ struct AlongUser: Equatable {
         defer { isBusy = false }
         guard let presenter = topViewController() else {
             message = "Couldn’t open Google Sign In from this screen."
-            return
+            return nil
         }
         do {
             let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
             guard let idToken = result.user.idToken?.tokenString else {
                 message = "Google Sign In didn’t return a token. Please try again."
-                return
+                return nil
             }
             let credential = GoogleAuthProvider.credential(withIDToken: idToken, accessToken: result.user.accessToken.tokenString)
             let authResult = try await Auth.auth().signIn(with: credential)
+            guard Auth.auth().currentUser?.uid == authResult.user.uid else { return nil }
             user = map(authResult.user)
             message = nil
             showsEmailForm = false
+            return authResult.user.uid
         } catch {
             message = friendly(error)
         }
         #else
         message = "Google Sign In isn’t linked in this build."
         #endif
+        return nil
     }
 
     func beginEmailSignIn() {
         showsEmailForm = true
         message = nil
+    }
+
+    func requestPasswordReset(email: String) async {
+        guard !isBusy, isConfigured else { return }
+        let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SetupDraft.validEmail(address) else {
+            message = "Enter your account email to request a reset link."
+            return
+        }
+        #if canImport(FirebaseAuth)
+        isBusy = true
+        defer { isBusy = false }
+        message = nil
+        let sent = "If this email has a password account, check your inbox for a reset link."
+        do {
+            try await Auth.auth().sendPasswordReset(withEmail: address)
+            message = sent
+        } catch {
+            message = (error as NSError).code == AuthErrorCode.userNotFound.rawValue ? sent : "Couldn’t request a reset link. Please try again."
+        }
+        #endif
     }
 
     /// Stash onboarding credentials; Firebase create/sign-in happens after purchase.
@@ -148,31 +199,31 @@ struct AlongUser: Equatable {
     /// session, or create/sign-in from credentials staged during the account step.
     /// Never blocks app access when Auth isn’t configured.
     @discardableResult
-    func ensureSignedInAfterPurchase(email: String? = nil) async -> Bool {
-        if isSignedIn { return true }
-        if !isConfigured { return true }
+    func ensureSignedInAfterPurchase(email: String? = nil) async -> String? {
+        if let user { return user.id }
+        if !isConfigured { return nil }
         if let email {
             let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { emailDraft = trimmed }
         }
         guard emailDraft.contains("@"), passwordDraft.count >= 6 else {
             message = "Your email and password from setup are needed to create the account. Go back one step and enter them again."
-            return false
+            return nil
         }
-        await submitEmailSignIn(clearPasswordOnSuccess: true)
-        return isSignedIn
+        return await submitEmailSignIn(allowAccountCreation: true)
     }
 
-    func submitEmailSignIn(clearPasswordOnSuccess: Bool = true) async {
+    @discardableResult func submitEmailSignIn(allowAccountCreation: Bool = false) async -> String? {
+        guard !isBusy else { return nil }
         let email = emailDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let password = passwordDraft
         guard isConfigured else {
             message = "Add GoogleService-Info.plist from Firebase to enable accounts."
-            return
+            return nil
         }
         guard email.contains("@"), password.count >= 6 else {
             message = "Use a valid email and a password of at least 6 characters."
-            return
+            return nil
         }
         #if canImport(FirebaseAuth)
         isBusy = true
@@ -180,21 +231,25 @@ struct AlongUser: Equatable {
         defer { isBusy = false }
         do {
             let result = try await Auth.auth().signIn(withEmail: email, password: password)
+            guard Auth.auth().currentUser?.uid == result.user.uid else { return nil }
             user = map(result.user)
-            if clearPasswordOnSuccess { passwordDraft = "" }
+            passwordDraft = ""
             showsEmailForm = false
+            return result.user.uid
         } catch {
             let ns = error as NSError
             let missingUser = ns.code == AuthErrorCode.userNotFound.rawValue
                 || ns.code == AuthErrorCode.invalidCredential.rawValue
                 || ns.code == AuthErrorCode.wrongPassword.rawValue
-            if missingUser {
+            if allowAccountCreation && missingUser {
                 do {
                     let created = try await Auth.auth().createUser(withEmail: email, password: password)
+                    guard Auth.auth().currentUser?.uid == created.user.uid else { return nil }
                     user = map(created.user)
-                    if clearPasswordOnSuccess { passwordDraft = "" }
+                    passwordDraft = ""
                     showsEmailForm = false
                     message = nil
+                    return created.user.uid
                 } catch {
                     message = friendly(error)
                 }
@@ -204,6 +259,76 @@ struct AlongUser: Equatable {
         }
         #else
         message = "Firebase Auth isn’t linked in this build."
+        #endif
+        return nil
+    }
+
+    /// Reauthenticate the same user before removing any journal data.
+    func deleteAccount(password: String, reminders: ReminderStore) async {
+        guard !isBusy, let journals, let uid = user?.id, journals.active.accountID == uid else { return }
+        #if canImport(FirebaseAuth)
+        guard isConfigured, let current = Auth.auth().currentUser, current.uid == uid else { return }
+        isBusy = true
+        message = nil
+        defer { isBusy = false }
+        do {
+            let provider = user?.provider
+            let credential: AuthCredential
+            var appleCode: String?
+            switch provider {
+            case "apple.com":
+                let nonce = randomNonce()
+                let request = ASAuthorizationAppleIDProvider().createRequest()
+                request.nonce = sha256(nonce)
+                let coordinator = AppleSignInCoordinator()
+                appleSignInDelegate = coordinator
+                defer { appleSignInDelegate = nil }
+                let authorization = try await coordinator.perform(request)
+                guard let apple = authorization.credential as? ASAuthorizationAppleIDCredential,
+                      let data = apple.identityToken, let token = String(data: data, encoding: .utf8),
+                      let codeData = apple.authorizationCode, let code = String(data: codeData, encoding: .utf8) else {
+                    message = "Apple could not confirm this account. Try again."
+                    return
+                }
+                credential = OAuthProvider.appleCredential(withIDToken: token, rawNonce: nonce, fullName: apple.fullName)
+                appleCode = code
+            case "google.com":
+                #if canImport(GoogleSignIn)
+                guard let presenter = topViewController() else { message = "Open this screen again to confirm with Google."; return }
+                let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
+                guard let token = result.user.idToken?.tokenString else { message = "Google could not confirm this account."; return }
+                credential = GoogleAuthProvider.credential(withIDToken: token, accessToken: result.user.accessToken.tokenString)
+                #else
+                message = "Google Sign In is unavailable in this build."
+                return
+                #endif
+            case "password":
+                guard let email = current.email, !password.isEmpty else { message = "Enter your password to confirm."; return }
+                credential = EmailAuthProvider.credential(withEmail: email, password: password)
+            default:
+                message = "Reopen the app and sign in again to confirm your account."
+                return
+            }
+            let verified = try await current.reauthenticate(with: credential)
+            guard verified.user.uid == uid, Auth.auth().currentUser?.uid == uid else { throw CocoaError(.userCancelled) }
+            try await journals.eraseAccount(uid) {
+                guard Auth.auth().currentUser?.uid == uid else { throw CocoaError(.userCancelled) }
+                if let appleCode { try await Auth.auth().revokeToken(withAuthorizationCode: appleCode) }
+                if reminders.deliveryEnabled, !(await reminders.reset()) { throw CocoaError(.fileWriteUnknown) }
+            } deleteIdentity: {
+                guard Auth.auth().currentUser?.uid == uid else { throw CocoaError(.userCancelled) }
+                try await current.delete()
+            }
+            if Auth.auth().currentUser == nil {
+                #if canImport(GoogleSignIn)
+                GIDSignIn.sharedInstance.signOut()
+                #endif
+                TokenVault.clear()
+                user = nil
+            }
+        } catch { message = error.localizedDescription }
+        #else
+        message = "Accounts are unavailable in this build."
         #endif
     }
 
@@ -227,7 +352,8 @@ struct AlongUser: Equatable {
 
     #if canImport(FirebaseAuth)
     private func map(_ user: User) -> AlongUser {
-        let provider = user.providerData.first?.providerID ?? "firebase"
+        let providers = user.providerData.map(\.providerID)
+        let provider = ["apple.com", "google.com", "password"].first(where: providers.contains) ?? "firebase"
         return AlongUser(id: user.uid, email: user.email, displayName: user.displayName, provider: provider)
     }
     #endif
@@ -273,7 +399,35 @@ struct AlongUser: Equatable {
 }
 
 enum FirebaseBootstrap {
+    static var usesAccountEmulators: Bool {
+        #if DEBUG && targetEnvironment(simulator) && canImport(FirebaseAuth) && canImport(FirebaseFirestore)
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--ui-testing") && arguments.contains("--local-account-test")
+        #else
+        return false
+        #endif
+    }
+
     static func configureIfNeeded() {
+        #if DEBUG && targetEnvironment(simulator) && canImport(FirebaseAuth) && canImport(FirebaseFirestore) && canImport(FirebaseCore)
+        if usesAccountEmulators {
+            guard FirebaseApp.app() == nil else { return }
+            let options = FirebaseOptions(googleAppID: "1:1234567890:ios:0123456789abcdef", gcmSenderID: "1234567890")
+            options.projectID = "demo-along-uitest"
+            // Firebase validates the shape even when Auth and Firestore use loopback.
+            options.apiKey = "A" + String(repeating: "0", count: 38)
+            FirebaseApp.configure(options: options)
+            Auth.auth().useEmulator(withHost: "127.0.0.1", port: 9099)
+            if ProcessInfo.processInfo.arguments.contains("--reset-demo") { try? Auth.auth().signOut() }
+            let database = Firestore.firestore()
+            let settings = database.settings
+            settings.host = "127.0.0.1:8080"
+            settings.isSSLEnabled = false
+            settings.cacheSettings = MemoryCacheSettings()
+            database.settings = settings
+            return
+        }
+        #endif
         guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else { return }
         #if canImport(FirebaseCore)
         if FirebaseApp.app() == nil {
