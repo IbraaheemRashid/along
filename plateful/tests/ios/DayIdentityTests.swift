@@ -88,7 +88,7 @@ import Foundation
             value["content"] = content
         }
         let importedLegacy = try JournalBackup.decode(legacyData, now: now)
-        expect(importedLegacy.schemaVersion == 2 && importedLegacy.content.checkIns.map(\.dayKey) == ["2026-11-01", "2026-11-02"], "Schema 1 source timezone is stamped before cross-timezone import")
+        expect(importedLegacy.schemaVersion == JournalBackup.currentSchema && importedLegacy.content.checkIns.map(\.dayKey) == ["2026-11-01", "2026-11-02"], "Schema 1 source timezone is stamped before cross-timezone import")
         expect(importedLegacy.content.pipProgress == oldLedger, "Legacy archive import preserves existing credits exactly")
         rejects("Ambiguous legacy duplicate days are reported, never silently merged") {
             var ambiguous = try JSONSerialization.jsonObject(with: legacyData) as! [String: Any]

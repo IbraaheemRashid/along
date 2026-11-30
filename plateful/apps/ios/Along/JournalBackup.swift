@@ -6,7 +6,7 @@ struct JournalBackup: Codable, Equatable {
     static let maximumBytes = 5 * 1024 * 1024
     static let maximumRecords = 10_000
     static let maximumCredits = 50_000
-    static let currentSchema = 2
+    static let currentSchema = 3
     private static let signature = "along-local-journal"
 
     let format: String
@@ -36,6 +36,10 @@ struct JournalBackup: Codable, Equatable {
         var routineDays: [RoutineDay]?
         var peptides: [TrackedPeptide]?
         var doseLogs: [DoseLog]?
+        // Schema 3. Optional so schema 1 and 2 archives import with an empty Vault.
+        var vaultVials: [VaultVial]?
+        var bacWaterBottles: [BacWaterBottle]?
+        var notes: [JournalNote]?
 
         init(_ journal: Journal) {
             journalVersion = journal.version
@@ -50,6 +54,8 @@ struct JournalBackup: Codable, Equatable {
             companionDiscoveries = journal.companionDiscoveries
             pipProgress = journal.pipProgress; routineDays = journal.routineDays
             peptides = journal.peptides; doseLogs = journal.doseLogs
+            vaultVials = journal.vaultVials; bacWaterBottles = journal.bacWaterBottles
+            notes = journal.notes
         }
     }
 
@@ -115,6 +121,8 @@ struct JournalBackup: Codable, Equatable {
         restored.companionDiscoveries = content.companionDiscoveries
         restored.pipProgress = content.pipProgress; restored.routineDays = content.routineDays
         restored.peptides = content.peptides; restored.doseLogs = content.doseLogs
+        restored.vaultVials = content.vaultVials; restored.bacWaterBottles = content.bacWaterBottles
+        restored.notes = content.notes
         restored.hasOnboarded = current.hasOnboarded
         restored.isDesignPreview = current.isDesignPreview
         restored.normalizeDayKeys(sourceTimeZone: TimeZone(identifier: timeZoneID)!)
@@ -144,7 +152,7 @@ struct JournalBackup: Codable, Equatable {
 
     private func validate(now: Date) throws {
         guard format == Self.signature else { throw Failure.invalidArchive }
-        guard [1, Self.currentSchema].contains(schemaVersion), content.journalVersion == 1 else { throw Failure.unsupportedVersion }
+        guard (1...Self.currentSchema).contains(schemaVersion), content.journalVersion == 1 else { throw Failure.unsupportedVersion }
         guard let timeZone = TimeZone(identifier: timeZoneID), timeZoneID.count <= 100 else { throw Failure.invalidArchive }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         // Earliest possible instant of the supported 1900-01-01 civil date.
@@ -204,9 +212,23 @@ struct JournalBackup: Codable, Equatable {
             }
         }
 
+        let vials = content.vaultVials ?? [], bottles = content.bacWaterBottles ?? [], notes = content.notes ?? []
+        guard vials.count <= VaultVial.limit, bottles.count <= BacWaterBottle.limit, notes.count <= JournalNote.limit else { throw Failure.invalidArchive }
+        for vial in vials {
+            guard unique(vial.id), vial.isValid(now: now), vial.remainingUpdatedAt.map(validDate) ?? true else { throw Failure.invalidArchive }
+        }
+        for bottle in bottles {
+            guard unique(bottle.id), bottle.isValid(now: now), bottle.remainingUpdatedAt.map(validDate) ?? true else { throw Failure.invalidArchive }
+        }
+        for note in notes {
+            // A note may outlive the peptide it mentions; the note is kept as written.
+            guard unique(note.id), note.isValid(now: now) else { throw Failure.invalidArchive }
+        }
+
         let containsSamples = content.checkIns.contains(where: \.isSample) || content.weights.contains(where: \.isSample)
             || content.milestones.contains(where: \.isSample) || (content.routineDays ?? []).contains(where: \.isSample)
             || peptides.contains(where: \.isSample) || doseLogs.contains(where: \.isSample)
+            || vials.contains(where: \.isSample) || bottles.contains(where: \.isSample) || notes.contains(where: \.isSample)
         guard !containsSamples || content.hasSampleData else { throw Failure.invalidArchive }
         guard Self.allowsSamples || (!content.hasSampleData && !containsSamples) else { throw Failure.sampleArchive }
 
@@ -250,7 +272,25 @@ struct JournalBackup: Codable, Equatable {
             guard let values = value as? [String], Set(values.map { lowercase ? $0.lowercased() : $0 }).count == values.count else { throw Failure.invalidArchive }
         }
         _ = try object(envelope, required: ["format", "schemaVersion", "exportedAt", "timeZoneID", "content"])
-        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: ["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs"])
+        let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes"]
+        let schema = envelope["schemaVersion"] as? Int ?? 0
+        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs"]).union(schema >= 3 ? vaultKeys : []))
+        for (key, required, optional, limit) in [
+            ("vaultVials", Set(["id", "peptideID", "peptideName", "labelAmount", "labelUnit", "state", "addedKey", "note", "isSample"]),
+             Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey"]), VaultVial.limit),
+            ("bacWaterBottles", Set(["id", "sizeML", "state", "addedKey", "note", "isSample"]),
+             Set(["openedKey", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey"]), BacWaterBottle.limit),
+            ("notes", Set(["id", "dateKey", "text", "isSample"]), Set(["peptideID"]), JournalNote.limit)
+        ] {
+            guard let raw = content[key] else { continue }
+            guard let entries = raw as? [Any], entries.count <= limit else { throw Failure.invalidArchive }
+            for entry in entries {
+                let record = try object(entry, required: required, optional: optional)
+                if let color = record["color"] {
+                    guard let value = color as? String, PeptideColor(rawValue: value) != nil else { throw Failure.invalidArchive }
+                }
+            }
+        }
         try strings(content["routines"]); try strings(content["unlockedAccessories"])
         for (key, fields) in [
             ("checkIns", Set(["id", "day", "mood", "appetite", "routines", "note", "isSample"])),

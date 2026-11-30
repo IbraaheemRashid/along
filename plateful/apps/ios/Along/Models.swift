@@ -91,6 +91,11 @@ struct Journal: Codable, Equatable {
     // Optional so journals saved before the protocol tracker decode unchanged.
     var peptides: [TrackedPeptide]?
     var doseLogs: [DoseLog]?
+    // Optional so journals and backups saved before the Vault decode unchanged.
+    var vaultVials: [VaultVial]?
+    var bacWaterBottles: [BacWaterBottle]?
+    /// Standalone Progress notes. Dose notes stay on their DoseLog.
+    var notes: [JournalNote]?
     // Local restore boundary; never included in exported backup content.
     var restoreGeneration: UUID?
 
