@@ -1176,4 +1176,119 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(todayCell.exists, "The day reads the peptides taken, in protocol order")
         capture("colour-progress-calendar")
     }
+
+    // MARK: Vault
+
+    private func vaultControl(prefix: String, suffix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", prefix, suffix)).firstMatch
+    }
+
+    private func replaceText(_ field: XCUIElement, with text: String) {
+        reveal(field); field.tap()
+        let current = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 2) + text)
+    }
+
+    /// Adds vials of the first protocol peptide and mixes one with 2 ml of bac water.
+    private func addAndMixVials(count: Int) {
+        navigationTab("Vault").tap()
+        tap("vault.add")
+        XCTAssertTrue(app.buttons["vault.add.save"].waitForExistence(timeout: 4))
+        tap("vault.add.peptide")
+        let choice = app.buttons["BPC-157"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 4)); choice.tap()
+        replaceText(app.textFields["vault.add.amount"], with: "10")
+        for _ in 1..<count { tap("vault.add.count.plus") }
+        XCTAssertTrue(element("vault.add.summary").label.contains("\(count) new"), element("vault.add.summary").label)
+        capture("vault-add-vials")
+        tap("vault.add.save")
+        XCTAssertTrue(app.buttons["vault.mix"].waitForExistence(timeout: 4), "Unmixed vials show a Mix one button")
+        tap("vault.mix")
+        replaceText(app.textFields["vault.mix.water"], with: "2")
+        capture("vault-mix")
+        tap("vault.mix.save")
+        XCTAssertTrue(vaultControl(prefix: "vault.vial.", suffix: ".update").waitForExistence(timeout: 4), "A mixed vial shows its card")
+    }
+
+    private func mixedCardLabel() -> String {
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'vault.vial.' AND NOT (identifier CONTAINS '.update') AND NOT (identifier CONTAINS '.finish')")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 4))
+        return card.label
+    }
+
+    func testVaultAddsMixesUpdatesAndFinishesAVial() {
+        launchSandbox(arguments: ["--setup-complete"])
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        navigationTab("Vault").tap()
+        XCTAssertTrue(element("vault.empty").waitForExistence(timeout: 4), "An empty Vault explains itself")
+        capture("vault-empty")
+        addAndMixVials(count: 3)
+        XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"), mixedCardLabel())
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "BPC-157, 2 unmixed vials")).firstMatch.exists, "The other two vials stay unmixed")
+        capture("vault-peptides")
+
+        vaultControl(prefix: "vault.vial.", suffix: ".update").tap()
+        let field = app.textFields["vault.amount.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        XCTAssertEqual(field.value as? String, "2", "The sheet starts at the last entry")
+        tap("vault.amount.minus")
+        XCTAssertEqual(field.value as? String, "1.9", "Minus steps by 0.1 ml")
+        replaceText(field, with: "3")
+        XCTAssertFalse(app.buttons["vault.amount.save"].isEnabled, "Amounts above the mixed total can't be saved")
+        replaceText(field, with: "1,2")
+        capture("vault-update-amount")
+        tap("vault.amount.save")
+        XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "The exact entry is shown: \(mixedCardLabel())")
+
+        app.terminate()
+        launchSandbox(reset: false)
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        navigationTab("Vault").tap()
+        XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "Vault amounts persist across launches")
+
+        vaultControl(prefix: "vault.vial.", suffix: ".finish").tap()
+        XCTAssertTrue(app.buttons["vault.used.vials"].waitForExistence(timeout: 4), "A finished vial moves to Used up")
+        XCTAssertFalse(vaultControl(prefix: "vault.vial.", suffix: ".update").exists)
+        tap("vault.used.vials")
+        let restore = vaultControl(prefix: "vault.used.", suffix: ".restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 4))
+        capture("vault-used-up")
+        restore.tap()
+        app.buttons["vault.used.done"].tap()
+        XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "Restoring brings back the last entry")
+    }
+
+    func testVaultAddsAndOpensBacWater() {
+        launchSandbox(arguments: ["--setup-complete"])
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        navigationTab("Vault").tap()
+        tap("vault.add")
+        tap("vault.add.kind.bac")
+        replaceText(app.textFields["vault.add.size"], with: "30")
+        tap("vault.add.count.plus")
+        capture("vault-add-bac")
+        tap("vault.add.save")
+        tap("vault.segment.bac")
+        let open = vaultControl(prefix: "vault.bottle.", suffix: ".open")
+        XCTAssertTrue(open.waitForExistence(timeout: 4), "Unopened bottles can be opened")
+        open.tap()
+        tap("vault.open.save")
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'vault.bottle.' AND label BEGINSWITH 'Bac water'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 4))
+        XCTAssertTrue(card.label.contains("30 millilitres left of 30"), card.label)
+        XCTAssertTrue(vaultControl(prefix: "vault.bottle.", suffix: ".open").exists, "The second bottle stays unopened")
+        capture("vault-bac-water")
+    }
+
+    func testLoggingADoseLeavesVaultAmountsUnchanged() {
+        launchSandbox(arguments: ["--setup-complete"])
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        addAndMixVials(count: 1)
+        XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"))
+        navigationTab("Home").tap()
+        tap("today.dose.BPC-157.toggle")
+        XCTAssertEqual(element("today.dose.BPC-157").value as? String, "Taken")
+        navigationTab("Vault").tap()
+        XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"), "Logging a dose never deducts from a vial: \(mixedCardLabel())")
+    }
 }

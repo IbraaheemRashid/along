@@ -1,0 +1,656 @@
+import SwiftUI
+
+enum VaultAmountTarget: Hashable {
+    case vial(UUID), bottle(UUID)
+    var id: String {
+        switch self { case .vial(let id): "vial.\(id)"; case .bottle(let id): "bottle.\(id)" }
+    }
+}
+
+// MARK: - Shared pieces
+
+private struct VaultSheetHeader: View {
+    var title: String
+    var cancel: () -> Void
+    var body: some View {
+        ZStack {
+            Text(title).font(.headline).foregroundStyle(SetupTheme.ink).lineLimit(1).padding(.horizontal, 96)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button("Cancel", action: cancel)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+                    .padding(.horizontal, 16).frame(minHeight: 36)
+                    .background(SetupTheme.tile, in: Capsule())
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("vault.sheet.cancel")
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
+    }
+}
+
+/// A grey form row: label on the left, control on the right. Stacks at
+/// accessibility text sizes so nothing truncates.
+private struct VaultRow<Control: View>: View {
+    var title: String
+    @ViewBuilder var control: Control
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) { label; control }
+            } else {
+                HStack(spacing: 12) { label; Spacer(minLength: 8); control }
+            }
+        }
+        .padding(.horizontal, 18).frame(minHeight: 56)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+    private var label: some View {
+        Text(title).font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+    }
+}
+
+/// "− 3 +" for whole counts.
+private struct VaultCountStepper: View {
+    @Binding var value: Int
+    var range: ClosedRange<Int>
+    var noun: String
+    var identifier: String
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { value = max(range.lowerBound, value - 1) } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
+                .disabled(value <= range.lowerBound)
+                .accessibilityLabel("Fewer \(noun)").accessibilityIdentifier("\(identifier).minus")
+            Text("\(value)").font(.system(.title3, weight: .semibold)).monospacedDigit().frame(minWidth: 28)
+                .accessibilityIdentifier("\(identifier).value")
+            Button { value = min(range.upperBound, value + 1) } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
+                .disabled(value >= range.upperBound)
+                .accessibilityLabel("More \(noun)").accessibilityIdentifier("\(identifier).plus")
+        }
+        .font(.system(size: 15, weight: .bold)).foregroundStyle(SetupTheme.ink)
+        .accessibilityElement(children: .contain)
+        .accessibilityValue("\(value)")
+    }
+}
+
+/// A decimal field that keeps what the person typed, comma or point.
+private struct VaultNumberField: View {
+    var placeholder: String
+    @Binding var text: String
+    var suffix: String?
+    var identifier: String
+    var body: some View {
+        HStack(spacing: 4) {
+            TextField(placeholder, text: $text)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .font(.system(.body, weight: .semibold))
+                .foregroundStyle(SetupTheme.ink)
+                .frame(minWidth: 60, maxWidth: 120)
+                .accessibilityIdentifier(identifier)
+            if let suffix { Text(suffix).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.muted) }
+        }
+    }
+}
+
+private func dayKey(_ date: Date) -> String { DayIdentity.key(for: date) ?? "" }
+
+// MARK: - Update amount
+
+/// Shared by vials and bottles. Shows exactly what the person enters and
+/// never subtracts doses.
+struct VaultAmountSheet: View {
+    var target: VaultAmountTarget
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var askFinish = false
+    @FocusState private var focused: Bool
+
+    private struct Info { var name: String; var total: Double; var last: Double; var lastDate: Date?; var tint: Color; var isVial: Bool }
+
+    private var info: Info? {
+        switch target {
+        case .vial(let id):
+            guard let vial = store.vial(id), let total = vial.bacWaterAddedML else { return nil }
+            return Info(name: vial.peptideName, total: total, last: vial.remainingML ?? 0, lastDate: vial.remainingUpdatedAt, tint: vial.displayColor.color, isVial: true)
+        case .bottle(let id):
+            guard let bottle = store.bottle(id) else { return nil }
+            return Info(name: "Bac water · \(Vault.ml(bottle.sizeML)) ml", total: bottle.sizeML, last: bottle.remainingML ?? 0, lastDate: bottle.remainingUpdatedAt, tint: VaultArt.bacLiquid, isVial: false)
+        }
+    }
+
+    private var value: Double? { Vault.parse(text) }
+
+    var body: some View {
+        if let info {
+            content(info)
+        } else {
+            VStack { Text("This item is no longer in your Vault.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
+                .padding(40)
+        }
+    }
+
+    private func content(_ info: Info) -> some View {
+        let inRange = value.map { $0 >= 0 && $0 <= info.total } ?? false
+        let shown = min(max(value ?? info.last, 0), info.total)
+        return VStack(spacing: 0) {
+            VaultSheetHeader(title: info.name) { dismiss() }
+            ScrollView {
+                VStack(spacing: 16) {
+                    Text(info.isVial ? "How much is left in this vial?" : "How much is left in this bottle?")
+                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    HStack(spacing: 18) {
+                        stepButton("minus", label: "Less", identifier: "vault.amount.minus") { step(-0.1, info) }
+                        HStack(alignment: .lastTextBaseline, spacing: 4) {
+                            TextField("0", text: $text)
+                                .keyboardType(.decimalPad)
+                                .focused($focused)
+                                .font(.system(size: 64, weight: .bold)).tracking(-2)
+                                .multilineTextAlignment(.center)
+                                .fixedSize()
+                                .foregroundStyle(SetupTheme.ink)
+                                .accessibilityLabel("Millilitres left")
+                                .accessibilityIdentifier("vault.amount.field")
+                            Text("ml").font(.system(size: 26, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                                .onTapGesture { focused = true }
+                                .accessibilityHidden(true)
+                        }
+                        stepButton("plus", label: "More", identifier: "vault.amount.plus") { step(0.1, info) }
+                    }
+                    Text(info.isVial ? "of \(Vault.ml(info.total)) ml when mixed" : "of a \(Vault.ml(info.total)) ml bottle")
+                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    if !inRange && !text.isEmpty {
+                        Text("Enter an amount from 0 to \(Vault.ml(info.total)) ml.")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Color.red.opacity(0.85))
+                            .accessibilityIdentifier("vault.amount.range")
+                    }
+                    Group {
+                        if info.isVial { VialDrawing(fraction: shown / info.total, tint: info.tint) }
+                        else { BacBottleDrawing(fraction: shown / info.total) }
+                    }
+                    .frame(height: 190)
+                    .animation(.easeOut(duration: 0.2), value: shown)
+                    Text("Tap the number to type it, or use − and + (0.1 ml)")
+                        .font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
+                    VaultRow(title: "Last entry") {
+                        HStack(spacing: 4) {
+                            Text("\(Vault.ml(info.last)) ml").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                            if let date = info.lastDate {
+                                Text("· \(date.formatted(.dateTime.month(.abbreviated).day()))").font(.subheadline).foregroundStyle(SetupTheme.muted)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .padding(.horizontal, 22).padding(.top, 8)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            VStack(spacing: 10) {
+                SetupPrimaryButton(title: "Save", enabled: inRange, identifier: "vault.amount.save") {
+                    guard let value, inRange else { return }
+                    if value == 0 { askFinish = true } else if save(value) { dismiss() }
+                }
+                Text("Along shows exactly what you enter. It doesn’t subtract doses for you.")
+                    .font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 22).padding(.vertical, 12)
+        }
+        .background(SetupTheme.surface)
+        .presentationDetents([.large])
+        .onAppear { if text.isEmpty { text = Vault.ml(info.last) } }
+        .confirmationDialog(info.isVial ? "Is this vial finished?" : "Is this bottle finished?", isPresented: $askFinish, titleVisibility: .visible) {
+            Button("Mark as finished") {
+                if save(0) && finish() { store.showToast("Moved to Used up"); dismiss() }
+            }
+            .accessibilityIdentifier("vault.amount.finish")
+            Button("Save 0 ml") { if save(0) { dismiss() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You entered 0 ml. You can move it to Used up, or keep it here at 0 ml.")
+        }
+    }
+
+    private func stepButton(_ symbol: String, label: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 20, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                .frame(width: 56, height: 56).background(SetupTheme.tile, in: Circle())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityLabel("\(label), 0.1 millilitres")
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func step(_ delta: Double, _ info: Info) {
+        let base = min(max(value ?? info.last, 0), info.total)
+        let next = min(max(((base + delta) * 10).rounded() / 10, 0), info.total)
+        text = Vault.ml(next)
+    }
+
+    private func save(_ ml: Double) -> Bool {
+        switch target {
+        case .vial(let id): store.updateRemaining(vialID: id, ml: ml)
+        case .bottle(let id): store.updateRemaining(bottleID: id, ml: ml)
+        }
+    }
+
+    private func finish() -> Bool {
+        switch target {
+        case .vial(let id): store.finishVial(id)
+        case .bottle(let id): store.finishBottle(id)
+        }
+    }
+}
+
+// MARK: - Mix a vial
+
+struct VaultMixSheet: View {
+    var vialID: UUID
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var labelText = ""
+    @State private var waterText = ""
+    @State private var mixedOn = Date.now
+    @State private var hasDiscard = false
+    @State private var discardBy = Date.now
+    @State private var note = ""
+
+    var body: some View {
+        if let vial = store.vial(vialID), vial.state == .unmixed {
+            content(vial)
+        } else {
+            VStack(spacing: 12) { Text("This vial is no longer waiting to be mixed.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
+                .padding(40)
+        }
+    }
+
+    private func content(_ vial: VaultVial) -> some View {
+        let group = VaultVialGroup.groups(store.journal.vault).first { $0.vials.contains { $0.id == vial.id } }
+        let count = group?.vials.count ?? 1
+        let label = Vault.parse(labelText)
+        let water = Vault.parse(waterText)
+        let ready = (label.map { $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false) && (water.map(Vault.validML) ?? false)
+        return VStack(spacing: 0) {
+            VaultSheetHeader(title: "Mix a vial") { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 14) {
+                        VialDrawing(fraction: nil, tint: vial.displayColor.color).frame(width: 28, height: 52)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                PeptideDot(color: vial.displayColor, size: 9)
+                                Text(vial.peptideName).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                            }
+                            Text("Takes 1 of your \(count) unmixed \(count == 1 ? "vial" : "vials")")
+                                .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .padding(.bottom, 4)
+                    VaultRow(title: "Amount on the label") {
+                        VaultNumberField(placeholder: "0", text: $labelText, suffix: vial.labelUnit.title, identifier: "vault.mix.label")
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        VaultRow(title: "Bac water you added") {
+                            VaultNumberField(placeholder: "Required", text: $waterText, suffix: "ml", identifier: "vault.mix.water")
+                        }
+                        Text("Recorded as you enter it. Along never suggests how much to add.")
+                            .font(.footnote).foregroundStyle(SetupTheme.muted).padding(.horizontal, 6)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    VaultRow(title: "Date mixed") {
+                        DatePicker("Date mixed", selection: $mixedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
+                    }
+                    VaultRow(title: "Discard by · you choose") {
+                        Toggle("Discard by", isOn: $hasDiscard.animation()).labelsHidden().accessibilityIdentifier("vault.mix.discard.toggle")
+                    }
+                    if hasDiscard {
+                        VaultRow(title: "Discard by") {
+                            DatePicker("Discard by", selection: $discardBy, in: mixedOn..., displayedComponents: .date).labelsHidden()
+                        }
+                    }
+                    VaultRow(title: "Note") {
+                        TextField("Optional", text: $note).multilineTextAlignment(.trailing).foregroundStyle(SetupTheme.ink)
+                            .accessibilityIdentifier("vault.mix.note")
+                    }
+                }
+                .padding(.horizontal, 22).padding(.top, 8)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            SetupPrimaryButton(title: "Mark as mixed", enabled: ready, identifier: "vault.mix.save") {
+                guard let label, let water else { return }
+                if store.mixVial(vial.id, bacWaterAddedML: water, mixedKey: dayKey(mixedOn),
+                                 discardByKey: hasDiscard ? dayKey(max(discardBy, mixedOn)) : nil,
+                                 note: note.isEmpty ? nil : String(note.prefix(VaultLimits.noteLimit)), labelAmount: label) {
+                    store.showToast("Vial marked as mixed")
+                    dismiss()
+                }
+            }
+            .padding(.horizontal, 22).padding(.vertical, 12)
+        }
+        .background(SetupTheme.surface)
+        .presentationDetents([.large])
+        .onAppear { if labelText.isEmpty { labelText = Vault.ml(vial.labelAmount) } }
+    }
+}
+
+// MARK: - Open a bottle
+
+struct VaultOpenBottleSheet: View {
+    var bottleID: UUID
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var openedOn = Date.now
+    @State private var hasDiscard = false
+    @State private var discardBy = Date.now
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VaultSheetHeader(title: "Open a bottle") { dismiss() }
+            if let bottle = store.bottle(bottleID), bottle.state == .unopened {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 14) {
+                            BacBottleDrawing(fraction: nil).frame(width: 34, height: 52)
+                            Text("Bac water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                        }
+                        .accessibilityElement(children: .combine)
+                        VaultRow(title: "Date opened") {
+                            DatePicker("Date opened", selection: $openedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
+                        }
+                        VaultRow(title: "Discard by · you choose") {
+                            Toggle("Discard by", isOn: $hasDiscard.animation()).labelsHidden()
+                        }
+                        if hasDiscard {
+                            VaultRow(title: "Discard by") {
+                                DatePicker("Discard by", selection: $discardBy, in: openedOn..., displayedComponents: .date).labelsHidden()
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 22).padding(.top, 8)
+                }
+                SetupPrimaryButton(title: "Mark as open", identifier: "vault.open.save") {
+                    if store.openBottle(bottle.id, openedKey: dayKey(openedOn), discardByKey: hasDiscard ? dayKey(max(discardBy, openedOn)) : nil) {
+                        store.showToast("Bottle marked as open")
+                        dismiss()
+                    }
+                }
+                .padding(.horizontal, 22).padding(.vertical, 12)
+            } else {
+                Text("This bottle is already open.").foregroundStyle(SetupTheme.muted).padding(40)
+                Spacer()
+            }
+        }
+        .background(SetupTheme.surface)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Add to Vault
+
+struct VaultAddSheet: View {
+    enum Kind: Hashable { case vials, bacWater }
+    var initialKind: Kind = .vials
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var kind: Kind?
+    @State private var peptideID: UUID?
+    @State private var count = 1
+    @State private var amountText = ""
+    @State private var unit: DoseUnit = .mg
+    @State private var addedOn = Date.now
+    @State private var note = ""
+    @State private var sizeText = ""
+    @State private var showPeptides = false
+
+    private var current: Kind { kind ?? initialKind }
+    private var peptides: [TrackedPeptide] { store.journal.protocolPeptides }
+    private var peptide: TrackedPeptide? { peptides.first { $0.id == peptideID } ?? peptides.first }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VaultSheetHeader(title: "Add to Vault") { dismiss() }
+            HStack(spacing: 10) {
+                kindButton("Peptide vials", .vials, identifier: "vault.add.kind.vials")
+                kindButton("Bac water", .bacWater, identifier: "vault.add.kind.bac")
+            }
+            .padding(.horizontal, 22).padding(.bottom, 8)
+            if current == .vials { vialsForm } else { bacForm }
+        }
+        .background(SetupTheme.surface)
+        .presentationDetents([.large])
+        .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
+        .onAppear { if peptideID == nil, let first = peptides.first { choose(first) } }
+        .onChange(of: peptides.map(\.id)) { _, ids in
+            if peptideID == nil || !ids.contains(peptideID!), let first = peptides.first { choose(first) }
+        }
+    }
+
+    private func kindButton(_ title: String, _ value: Kind, identifier: String) -> some View {
+        let active = current == value
+        return Button { kind = value; count = 1 } label: {
+            Text(title).font(.system(.subheadline, weight: .semibold))
+                .foregroundStyle(active ? SetupTheme.inverseInk : SetupTheme.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(active ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// Prefill from the person's own earlier vials of this peptide, if any.
+    private func choose(_ value: TrackedPeptide) {
+        peptideID = value.id
+        if let last = store.journal.vault.last(where: { $0.peptideID == value.id }) {
+            amountText = Vault.ml(last.labelAmount); unit = last.labelUnit
+        } else {
+            amountText = ""; unit = .mg
+        }
+    }
+
+    @ViewBuilder private var vialsForm: some View {
+        if let peptide {
+            let amount = Vault.parse(amountText)
+            let ready = amount.map { $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false
+            let existing = store.journal.vault.filter { $0.peptideID == peptide.id && $0.state == .unmixed }.count
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VaultRow(title: "Peptide") {
+                        Menu {
+                            ForEach(peptides) { option in
+                                Button(option.name) { choose(option) }
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                PeptideDot(color: peptide.displayColor, size: 9)
+                                Text(peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(SetupTheme.muted)
+                            }
+                        }
+                        .accessibilityIdentifier("vault.add.peptide")
+                    }
+                    VaultRow(title: "How many vials") {
+                        VaultCountStepper(value: $count, range: 1...VaultLimits.maximumBatch, noun: "vials", identifier: "vault.add.count")
+                    }
+                    VaultRow(title: "Amount per vial (on label)") {
+                        HStack(spacing: 6) {
+                            VaultNumberField(placeholder: "0", text: $amountText, suffix: nil, identifier: "vault.add.amount")
+                            Menu {
+                                ForEach(DoseUnit.allCases) { option in Button(option.title) { unit = option } }
+                            } label: {
+                                Text(unit.title).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.muted)
+                            }
+                            .accessibilityLabel("Unit, \(unit.title)")
+                            .accessibilityIdentifier("vault.add.unit")
+                        }
+                    }
+                    VaultRow(title: "State") {
+                        Text("Not mixed").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                    }
+                    .accessibilityElement(children: .combine)
+                    VaultRow(title: "Date added") {
+                        DatePicker("Date added", selection: $addedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
+                    }
+                    VaultRow(title: "Batch / note") {
+                        TextField("Optional", text: $note).multilineTextAlignment(.trailing).foregroundStyle(SetupTheme.ink)
+                            .accessibilityIdentifier("vault.add.note")
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("You’ll have \(existing + count) unmixed \(peptide.name) \(existing + count == 1 ? "vial" : "vials")")
+                            .font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                        Text("\(existing) already in your Vault + \(count) new").font(.footnote).foregroundStyle(SetupTheme.muted)
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("vault.add.summary")
+                }
+                .padding(.horizontal, 22).padding(.top, 4)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            SetupPrimaryButton(title: count == 1 ? "Add 1 vial" : "Add \(count) vials", enabled: ready, identifier: "vault.add.save") {
+                guard let amount else { return }
+                if store.addVials(peptideID: peptide.id, count: count, labelAmount: amount, unit: unit,
+                                  addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                    store.showToast(count == 1 ? "1 vial added" : "\(count) vials added")
+                    dismiss()
+                }
+            }
+            .padding(.horizontal, 22).padding(.vertical, 12)
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Add a peptide to your protocol first. Vials in your Vault belong to a peptide you track.")
+                    .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
+                AppCapsuleButton(title: "Add a peptide", primary: true, identifier: "vault.add.peptide-editor") { showPeptides = true }
+            }
+            .padding(22)
+            .accessibilityIdentifier("vault.add.no-peptides")
+            Spacer()
+        }
+    }
+
+    @ViewBuilder private var bacForm: some View {
+        let size = Vault.parse(sizeText)
+        let ready = size.map(Vault.validML) ?? false
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VaultRow(title: "How many bottles") {
+                    VaultCountStepper(value: $count, range: 1...VaultLimits.maximumBatch, noun: "bottles", identifier: "vault.add.count")
+                }
+                VaultRow(title: "Size") {
+                    VaultNumberField(placeholder: "0", text: $sizeText, suffix: "ml", identifier: "vault.add.size")
+                }
+                VaultRow(title: "Date added") {
+                    DatePicker("Date added", selection: $addedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
+                }
+                VaultRow(title: "Note") {
+                    TextField("Optional", text: $note).multilineTextAlignment(.trailing).foregroundStyle(SetupTheme.ink)
+                        .accessibilityIdentifier("vault.add.note")
+                }
+            }
+            .padding(.horizontal, 22).padding(.top, 4)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        SetupPrimaryButton(title: count == 1 ? "Add 1 bottle" : "Add \(count) bottles", enabled: ready, identifier: "vault.add.save") {
+            guard let size else { return }
+            if store.addBottles(count: count, sizeML: size, addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                store.showToast(count == 1 ? "1 bottle added" : "\(count) bottles added")
+                dismiss()
+            }
+        }
+        .padding(.horizontal, 22).padding(.vertical, 12)
+    }
+}
+
+// MARK: - Used up
+
+struct VaultUsedUpSheet: View {
+    var kind: VaultAddSheet.Kind
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var pendingRemoval: UUID?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    Text(kind == .vials ? "Vials you marked as finished. Restore one if you marked it by mistake." : "Bottles you marked as finished. Restore one if you marked it by mistake.")
+                        .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
+                    if kind == .vials {
+                        let items = store.journal.vault.filter { $0.state == .finished }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
+                        if items.isEmpty { emptyLine }
+                        ForEach(items) { vial in
+                            row(id: vial.id, title: vial.peptideName, color: vial.displayColor,
+                                detail: detail(finished: vial.finishedKey, last: vial.remainingML, of: vial.bacWaterAddedML,
+                                               fallback: "\(Vault.ml(vial.labelAmount)) \(vial.labelUnit.title) · not mixed")) {
+                                _ = store.restoreVial(vial.id)
+                            }
+                        }
+                    } else {
+                        let items = store.journal.bottles.filter { $0.state == .finished }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
+                        if items.isEmpty { emptyLine }
+                        ForEach(items) { bottle in
+                            row(id: bottle.id, title: "Bac water · \(Vault.ml(bottle.sizeML)) ml", color: nil,
+                                detail: detail(finished: bottle.finishedKey, last: bottle.remainingML, of: bottle.sizeML, fallback: "unopened")) {
+                                _ = store.restoreBottle(bottle.id)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(SetupTheme.tile)
+            .navigationTitle("Used up").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("vault.used.done") } }
+            .confirmationDialog(kind == .vials ? "Remove this vial?" : "Remove this bottle?",
+                                isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+                                titleVisibility: .visible) {
+                Button("Remove", role: .destructive) {
+                    if let id = pendingRemoval { _ = kind == .vials ? store.removeVial(id) : store.removeBottle(id) }
+                    pendingRemoval = nil
+                }
+                Button("Cancel", role: .cancel) { pendingRemoval = nil }
+            } message: { Text("It will be removed from your Vault and your backups. This can’t be undone.") }
+        }
+    }
+
+    private var emptyLine: some View {
+        Text("Nothing used up yet.").font(.subheadline).foregroundStyle(SetupTheme.muted)
+    }
+
+    private func detail(finished: String?, last: Double?, of total: Double?, fallback: String) -> String {
+        var parts: [String] = []
+        if let finished { parts.append("Used up \(VaultView.short(finished))") }
+        if let last, let total { parts.append("last entry \(Vault.ml(last)) of \(Vault.ml(total)) ml") } else { parts.append(fallback) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func row(id: UUID, title: String, color: PeptideColor?, detail: String, restore: @escaping () -> Void) -> some View {
+        AppCard(padding: 16) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if let color { PeptideDot(color: color, size: 9) }
+                        Text(title).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                    }
+                    Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                Button("Restore", action: restore)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                    .padding(.horizontal, 14).frame(minHeight: 40)
+                    .background(SetupTheme.tile, in: Capsule())
+                    .accessibilityIdentifier("vault.used.\(id.uuidString).restore")
+                Button { pendingRemoval = id } label: {
+                    Image(systemName: "trash").font(.subheadline).foregroundStyle(SetupTheme.muted).frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("Remove").accessibilityIdentifier("vault.used.\(id.uuidString).remove")
+            }
+        }
+    }
+}
