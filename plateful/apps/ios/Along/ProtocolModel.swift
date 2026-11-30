@@ -523,7 +523,12 @@ extension Journal {
         ]
         let notes = ["Slept well.", "A little tired today.", "Felt good after training."]
         var logs: [DoseLog] = [], counter = 0
-        var site = InjectionSite.abdomenLeft
+        // Exact spots, so the 3D heat map has history. A fixed cycle of
+        // fictional records — not a rotation recommendation.
+        let spots = ["abdomen.left.lower.1", "abdomen.right.lower.2", "thigh.left.1", "thigh.right.2", "abdomen.left.upper.3",
+                     "delt.left.1", "abdomen.right.upper.1", "thigh.left.3", "ventroglute.right.1", "abdomen.left.lower.2"]
+            .compactMap(InjectionSpot.init(id:))
+        var spotIndex = 0
         for offset in -20...0 {
             guard let key = ProtocolSchedule.key(today, adding: offset) else { continue }
             for slot in ProtocolSchedule.slots(on: key, peptides: samples, logs: []) {
@@ -531,14 +536,16 @@ extension Journal {
                 counter += 1
                 if counter % 7 == 0 { continue }
                 let skipped = counter % 13 == 0
+                let spot = skipped ? nil : spots[spotIndex % spots.count]
                 logs.append(DoseLog(peptideID: slot.peptide.id, dayKey: key, scheduledTime: time, status: skipped ? .skipped : .taken,
                                     takenAt: moment.addingTimeInterval(Double(counter % 4) * 420), amount: slot.peptide.amount, unit: slot.peptide.unit,
-                                    site: skipped ? nil : site, note: counter % 9 == 0 ? notes[counter % notes.count] : "", isSample: true))
-                if !skipped { site = ProtocolSchedule.suggestedSite(after: site) }
+                                    site: spot?.legacySite, spot: spot, note: counter % 9 == 0 ? notes[counter % notes.count] : "", isSample: true))
+                if !skipped { spotIndex += 1 }
             }
         }
         peptides = samples
         doseLogs = logs
         hasSampleData = true
+        addSampleVault(now: now, calendar: calendar)
     }
 }

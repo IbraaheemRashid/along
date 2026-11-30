@@ -238,6 +238,23 @@ import Foundation
             var list = content["vaultVials"] as! [[String: Any]]; list[0]["isSample"] = true; content["vaultVials"] = list
         }, now: now) }
 
+        // MARK: Sample data
+        let sample = Journal.sample(now: now)
+        expect(sample.vault.filter { $0.state == .mixed }.count == 2 && sample.vault.filter { $0.state == .unmixed }.count == 5
+               && sample.vault.filter { $0.state == .finished }.count == 4, "The sample has 2 mixed, 5 unmixed and 4 used-up vials")
+        expect(sample.bottles.filter { $0.state == .open }.count == 1 && sample.bottles.filter { $0.state == .unopened }.count == 2, "The sample has 1 open and 2 unopened bottles")
+        expect(!sample.journalNotes.isEmpty && sample.weights.count >= 2, "The sample has standalone notes and a weight trend")
+        expect(sample.vault.allSatisfy(\.isSample) && sample.bottles.allSatisfy(\.isSample) && sample.journalNotes.allSatisfy(\.isSample), "Every sample Vault record and note is labelled")
+        expect(sample.vault.allSatisfy { $0.isValid(now: now) } && sample.bottles.allSatisfy { $0.isValid(now: now) } && sample.journalNotes.allSatisfy { $0.isValid(now: now) }, "Sample Vault records are valid")
+        expect(sample.protocolLogs.filter { $0.status == .taken }.allSatisfy { $0.spot != nil && $0.site == $0.spot?.legacySite }, "Sample doses carry an exact spot for the 3D heat map")
+        _ = try JournalBackup.make(from: sample, now: now)
+        expect(sample.hasSampleData, "A journal with sample records is flagged")
+        let sampleDirectory = directory.appendingPathComponent("sample", isDirectory: true)
+        let sampleStore = JournalStore(directory: sampleDirectory, arguments: [], clearCredentials: {})
+        sampleStore.journal = sample
+        expect(sampleStore.persist() && sampleStore.clearJournal(), "A sample journal can be cleared")
+        expect(sampleStore.journal.vault.isEmpty && sampleStore.journal.bottles.isEmpty && sampleStore.journal.journalNotes.isEmpty, "Clearing sample data removes Vault records and notes too")
+
         print("PASS: \(checks) vault checks")
     }
 }

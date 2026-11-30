@@ -80,6 +80,9 @@ private enum DevScenario: String, CaseIterable, Identifiable {
                     let id = journal.protocolPeptides.first?.id
                     journal.doseLogs = journal.protocolLogs.filter { $0.peptideID == id }.suffix(3).map { $0 }
                     journal.weights = Array(journal.weights.suffix(1))
+                    journal.vaultVials = journal.vault.filter { $0.peptideID == id && $0.state == .mixed }
+                    journal.bacWaterBottles = Array(journal.bottles.prefix(1))
+                    journal.notes = []
                 }
             }
             store.journal = journal
@@ -102,15 +105,18 @@ private struct DevLaunch: Identifiable {
     let scenario: DevScenario
     let tab: Int
     let sheet: DevSheet?
+    let progressSegment: String?
     let store: JournalStore
 
-    @MainActor init(scenario: DevScenario, tab: Int = 0, sheet: DevSheet? = nil, restoreLast: Bool = false) {
+    @MainActor init(scenario: DevScenario, tab: Int = 0, sheet: DevSheet? = nil, progressSegment: String? = nil, restoreLast: Bool = false) {
         self.scenario = scenario
         self.tab = tab
         self.sheet = sheet
+        self.progressSegment = progressSegment
         if restoreLast, let directory = DevSession.lastDirectory { store = JournalStore(directory: directory, arguments: [], clearCredentials: {}) }
         else { store = scenario.makeStore() }
         store.selectedTab = tab
+        store.progressSegmentRequest = progressSegment
     }
 }
 
@@ -146,6 +152,10 @@ struct DevLabView: View {
                 Section("Jump to a feature · sample data") {
                     feature("Home", symbol: "house.fill", tab: 0)
                     feature("Progress", symbol: "chart.bar.xaxis", tab: 1)
+                    ForEach([("Weight", "weight", "scalemass"), ("History", "history", "calendar"), ("Sites", "sites", "figure.stand"), ("Notes", "notes", "note.text")], id: \.1) { title, segment, symbol in
+                        Button { launch = DevLaunch(scenario: .sample, tab: 1, progressSegment: segment) } label: { Label("Progress · \(title)", systemImage: symbol) }
+                            .accessibilityIdentifier("dev.feature.progress.\(segment)")
+                    }
                     feature("Vault", symbol: "cross.vial.fill", tab: 2)
                     feature("Settings", symbol: "gearshape", tab: 3)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
@@ -270,6 +280,7 @@ private struct DevSandboxView: View {
                     store.clearJournal()
                     store = launch.scenario.makeStore(directory: directory)
                     store.selectedTab = launch.tab
+                    store.progressSegmentRequest = launch.progressSegment
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Only the edits in this test scenario are replaced. Your normal data is untouched.") }
