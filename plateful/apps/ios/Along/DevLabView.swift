@@ -96,7 +96,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
 }
 
 private enum DevSheet: String, Identifiable {
-    case membership, data, weight
+    case membership, data, weight, syringe
     var id: String { rawValue }
 }
 
@@ -159,6 +159,7 @@ struct DevLabView: View {
                     feature("Vault", symbol: "cross.vial.fill", tab: 2)
                     feature("Settings", symbol: "gearshape", tab: 3)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
+                    feature("Syringe prototype", symbol: "syringe", sheet: .syringe)
                     feature("Log weight", symbol: "scalemass", sheet: .weight)
                 }
                 Section("Preview settings") {
@@ -293,6 +294,7 @@ private struct DevSandboxView: View {
         switch item {
         case .membership: MembershipView(canClose: true)
         case .weight: WeightLogSheet()
+        case .syringe: SyringePrototypeView()
         case .data: DevJournalInspector(journal: store.journal, draft: store.onboardingDraft, setup: store.setup)
         }
     }

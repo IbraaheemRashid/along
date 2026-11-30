@@ -512,6 +512,12 @@ import Foundation
         expect(!protocolStore.savePeptide(invalid) && protocolStore.peptide(firstPeptide.id)?.amount == 250, "An invalid edit leaves the protocol unchanged")
         let custom = TrackedPeptide(name: "  My blend ", schedule: .every(3, at: DoseTime(hour: 9, minute: 0)), startKey: "2026-11-01")
         expect(protocolStore.savePeptide(custom) && protocolStore.peptide(custom.id)?.name == "My blend", "Custom peptides can be added")
+        let requestStore = JournalStore(directory: testRoot.appendingPathComponent("peptide-requests"), arguments: [], clearCredentials: {})
+        expect(requestStore.requestPeptide("  Unknown blend  ") && requestStore.requestPeptide("unknown BLEND"), "Unknown requests are trimmed and deduplicated")
+        expect(!requestStore.requestPeptide("BPC-157") && !requestStore.requestPeptide(" "), "Empty and catalogue searches cannot create requests")
+        expect(requestStore.journal.requestedPeptides == ["Unknown blend"] && requestStore.journal.protocolPeptides.isEmpty, "A request does not create a tracked peptide")
+        let reopenedRequests = JournalStore(directory: requestStore.storageDirectory, arguments: [], clearCredentials: {})
+        expect(reopenedRequests.hasRequestedPeptide("Unknown blend"), "Requests persist when the store reopens")
 
         let todaySlots = protocolStore.slots(on: "2026-11-01")
         let morningSlot = todaySlots.first { $0.peptide.id == firstPeptide.id && $0.time == DoseTime(hour: 8, minute: 0) }!

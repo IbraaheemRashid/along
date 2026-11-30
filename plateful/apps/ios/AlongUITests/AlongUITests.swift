@@ -847,6 +847,9 @@ final class AlongUITests: XCTestCase {
                       "A searched peptide joins the selection")
         search.tap()
         search.typeText("My blend")
+        tap("peptide.request")
+        XCTAssertEqual(element("peptide.request.status").label, "Request saved on this device.")
+        XCTAssertFalse(app.buttons["peptide.request"].isEnabled)
         tap("setup.compounds.add")
         let custom = app.buttons["setup.compound.My blend"]
         XCTAssertTrue(custom.waitForExistence(timeout: 5) && custom.isSelected, "A custom peptide can be added from search")
@@ -1126,6 +1129,23 @@ final class AlongUITests: XCTestCase {
         launchSandbox(reset: false)
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
         XCTAssertTrue(element("today.summary").label.contains("1"), "Logs persist across launches")
+    }
+
+    func testSyringePrototypeConvertsSampleAndRespondsToDrag() {
+        launchSandbox()
+        tap("dev.open")
+        tap("dev.feature.syringe")
+        let amount = app.textFields["syringe.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        amount.tap()
+        amount.typeText("0.5")
+        XCTAssertEqual(element("syringe.readout").label, "10 units")
+        tap("Done typing")
+        let scale = element("syringe.plunger")
+        let centre = scale.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        scale.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.1, thenDragTo: centre)
+        XCTAssertEqual(element("syringe.readout").label, "25 units")
+        XCTAssertEqual(amount.value as? String, "1.25")
     }
 
     func testProtocolAddsAndEditsPeptide() {

@@ -169,17 +169,21 @@ struct PeptideEditor: View {
                 .padding(.horizontal, 16).frame(minHeight: 50)
                 .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                SetupFlowLayout {
-                    ForEach(matches) { peptide in
-                        SetupChip(title: peptide.name, detail: peptide.category, selected: false,
-                                  identifier: "peptide.pick.\(peptide.name)") {
-                            name = peptide.name; search = ""; focused = nil
+                let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !query.isEmpty && matches.isEmpty {
+                    MissingPeptideActions(query: query, customIdentifier: "peptide.pick.custom", addCustom: addCustomName)
+                } else {
+                    SetupFlowLayout {
+                        ForEach(matches) { peptide in
+                            SetupChip(title: peptide.name, detail: peptide.category, selected: false,
+                                      identifier: "peptide.pick.\(peptide.name)") {
+                                name = peptide.name; search = ""; focused = nil
+                            }
                         }
-                    }
-                    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !query.isEmpty && !Peptide.library.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame })
-                        && SetupDraft.validCompound(query) {
-                        SetupChip(title: "Add “\(query)”", selected: false, identifier: "peptide.pick.custom") { addCustomName() }
+                        if !query.isEmpty && !Peptide.library.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame })
+                            && SetupDraft.validCompound(query) {
+                            SetupChip(title: "Add “\(query)”", selected: false, identifier: "peptide.pick.custom") { addCustomName() }
+                        }
                     }
                 }
             } else {

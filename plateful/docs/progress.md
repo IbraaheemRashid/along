@@ -2,6 +2,10 @@
 
 Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
 
+## Peptide search requests and syringe prototype, 30 November 2026
+
+Dev Lab → Syringe prototype opens a fictional U-100 vial for typing, unit changes and dragging. Leaving it discards the inputs. Both peptide searches can save a missing catalogue name on this device. Adding a custom peptide stays a separate action.
+
 ## Native design polish and component guide, 28 November 2026
 
 The [native component guide](native-components.html) documents 23 components across the three-tab app. The guide includes dated iPhone captures, full-screen context, before-and-after control examples and a shortlist of interactions to test. The updated examples are HTML illustrations of the SwiftUI values.
