@@ -1365,6 +1365,17 @@ final class AlongUITests: XCTestCase {
         tap("today.add-another-peptide")
         XCTAssertTrue(app.textFields["peptide.search"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["peptide.pick.Semaglutide"].exists, "The added peptide is now in the protocol")
+        let second = app.buttons["peptide.pick.Ipamorelin"]
+        reveal(second); second.tap()
+        capture("home-add-peptide-chosen")
+        tap("peptide.save")
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 4))
+        capture("home-after-adding-peptides")
+        tap("today.set-schedule")
+        for name in ["BPC-157", "Tirzepatide", "Semaglutide", "Ipamorelin"] {
+            XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 4), "\(name) is in the protocol")
+        }
+        capture("home-peptide-list-four")
     }
 
     // MARK: Vault and Progress review screenshots
