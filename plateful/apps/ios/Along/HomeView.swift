@@ -59,14 +59,15 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
-            HStack(spacing: 8) {
-                Image(systemName: "leaf.fill").font(.system(size: 18, weight: .semibold))
-                Text("Along").font(.system(size: 26, weight: .bold)).tracking(-0.5)
-                    .accessibilityIdentifier("today.title")
-            }.foregroundStyle(SetupTheme.ink).accessibilityAddTraits(.isHeader)
-            Spacer()
+        VStack(alignment: .leading, spacing: 2) {
+            Text(DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).day().month(.wide)))
+                .font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.muted)
+                .accessibilityIdentifier("today.date")
+            Text("Home").font(.system(size: 30, weight: .bold)).tracking(-0.6).foregroundStyle(SetupTheme.ink)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("today.title")
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
     }
 

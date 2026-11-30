@@ -21,9 +21,9 @@ private struct OnboardingArchive: Codable {
     var setup = SetupDraft() {
         didSet { if !loadingDraft && setup != oldValue { saveSetup() } }
     }
-    /// 0 Today · 1 Progress · 2 Settings
+    /// 0 Home · 1 Progress · 2 Vault · 3 Settings
     var selectedTab = 0 {
-        didSet { if !(0...2).contains(selectedTab) { selectedTab = 0 } }
+        didSet { if !(0...3).contains(selectedTab) { selectedTab = 0 } }
     }
     var referenceDate = Date.now
     var toast: String?

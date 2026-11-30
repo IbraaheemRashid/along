@@ -144,9 +144,10 @@ struct DevLabView: View {
                     ForEach([DevScenario.empty, .sample, .sparse]) { scenario in scenarioButton(scenario) }
                 }
                 Section("Jump to a feature · sample data") {
-                    feature("Today", symbol: "house.fill", tab: 0)
+                    feature("Home", symbol: "house.fill", tab: 0)
                     feature("Progress", symbol: "chart.bar.xaxis", tab: 1)
-                    feature("Settings", symbol: "gearshape", tab: 2)
+                    feature("Vault", symbol: "cross.vial.fill", tab: 2)
+                    feature("Settings", symbol: "gearshape", tab: 3)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
                     feature("Log weight", symbol: "scalemass", sheet: .weight)
                 }
