@@ -1346,4 +1346,86 @@ final class AlongUITests: XCTestCase {
         tap("progress.segment.history")
         XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 4))
     }
+
+    func testHomeAddsAnotherPeptideFromTheFullLibrary() {
+        launchSandbox(arguments: ["--setup-complete"])
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        tap("today.add-another-peptide")
+        XCTAssertTrue(app.textFields["peptide.search"].waitForExistence(timeout: 4), "Home opens the add screen")
+        XCTAssertFalse(app.buttons["peptide.pick.BPC-157"].exists, "Peptides already tracked aren't offered again")
+        let semaglutide = app.buttons["peptide.pick.Semaglutide"]
+        let ipamorelin = app.buttons["peptide.pick.Ipamorelin"]
+        XCTAssertTrue(semaglutide.exists, "The library is offered without searching")
+        reveal(ipamorelin)
+        XCTAssertTrue(ipamorelin.exists, "The whole library is offered, not only the popular ones")
+        capture("home-add-peptide-library")
+        reveal(semaglutide); semaglutide.tap()
+        tap("peptide.save")
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 4))
+        tap("today.add-another-peptide")
+        XCTAssertTrue(app.textFields["peptide.search"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["peptide.pick.Semaglutide"].exists, "The added peptide is now in the protocol")
+    }
+
+    // MARK: Vault and Progress review screenshots
+
+    /// Walks every new screen with the labelled sample scenario and captures
+    /// it as "review-<mode>-<mockup number>-<screen>".
+    private func captureVaultReview(_ mode: String, arguments: [String] = []) {
+        launchSandbox(arguments: arguments)
+        tap("dev.open")
+        tap("dev.feature.tab0")
+        XCTAssertTrue(element("today.title").waitForExistence(timeout: 8))
+        capture("review-\(mode)-02-home")
+
+        navigationTab("Vault").tap()
+        XCTAssertTrue(app.buttons["vault.segment.peptides"].waitForExistence(timeout: 4))
+        capture("review-\(mode)-03-vault-peptides")
+        let update = vaultControl(prefix: "vault.vial.", suffix: ".update")
+        reveal(update); update.tap()
+        XCTAssertTrue(app.textFields["vault.amount.field"].waitForExistence(timeout: 4))
+        capture("review-\(mode)-04-vault-update-amount")
+        app.buttons["vault.sheet.cancel"].tap()
+        tap("vault.segment.bac")
+        XCTAssertTrue(vaultControl(prefix: "vault.bottle.", suffix: ".update").waitForExistence(timeout: 4))
+        capture("review-\(mode)-05-vault-bac-water")
+        tap("vault.segment.peptides")
+        tap("vault.add")
+        XCTAssertTrue(app.buttons["vault.add.save"].waitForExistence(timeout: 4))
+        capture("review-\(mode)-06-vault-add")
+        app.buttons["vault.sheet.cancel"].tap()
+        tap("vault.mix")
+        XCTAssertTrue(app.buttons["vault.mix.save"].waitForExistence(timeout: 4))
+        capture("review-\(mode)-06b-vault-mix")
+        app.buttons["vault.sheet.cancel"].tap()
+        reveal(app.buttons["vault.used.vials"]); app.buttons["vault.used.vials"].tap()
+        XCTAssertTrue(app.buttons["vault.used.done"].waitForExistence(timeout: 4))
+        capture("review-\(mode)-06c-vault-used-up")
+        app.buttons["vault.used.done"].tap()
+
+        navigationTab("Progress").tap()
+        tap("progress.segment.weight")
+        XCTAssertTrue(element("progress.weight.chart").waitForExistence(timeout: 4))
+        capture("review-\(mode)-07-progress-weight")
+        tap("progress.segment.history")
+        XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 4))
+        capture("review-\(mode)-08-progress-history")
+        tap("progress.segment.sites")
+        XCTAssertTrue(element("site.body").waitForExistence(timeout: 6))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+        capture("review-\(mode)-09-progress-sites")
+        tap("progress.segment.notes")
+        XCTAssertTrue(app.buttons["progress.notes.new"].waitForExistence(timeout: 4))
+        capture("review-\(mode)-10-progress-notes")
+
+        navigationTab("Settings").tap()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+        capture("review-\(mode)-11-settings")
+    }
+
+    func testVaultReviewScreensLight() { captureVaultReview("light") }
+    func testVaultReviewScreensDark() { captureVaultReview("dark", arguments: ["--dark-review"]) }
+    func testVaultReviewScreensLargestText() {
+        captureVaultReview("xxxl", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    }
 }

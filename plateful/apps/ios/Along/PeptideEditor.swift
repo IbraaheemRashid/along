@@ -65,7 +65,13 @@ struct PeptideEditor: View {
         SetupDraft.validCompound(name.trimmingCharacters(in: .whitespacesAndNewlines))
             && amountIsValid && schedule.isValid && note.count <= TrackedPeptide.noteLimit
     }
-    private var matches: [Peptide] { Peptide.matches(search) }
+    /// The whole library when the search is empty, otherwise the matches.
+    /// Peptides already in the protocol are left out.
+    private var matches: [Peptide] {
+        let tracked = store.journal.protocolPeptides
+        let source = search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Peptide.library : Peptide.matches(search)
+        return source.filter { option in !tracked.contains { $0.name.caseInsensitiveCompare(option.name) == .orderedSame } }
+    }
     private var displayColor: PeptideColor { pickedColor ?? .default(for: Peptide.category(for: name)) }
 
     var body: some View {
