@@ -60,6 +60,9 @@ struct AlongUser: Equatable {
     func start() {
         guard isConfigured else { return }
         FirebaseBootstrap.configureIfNeeded()
+        #if canImport(FirebaseCore)
+        guard FirebaseApp.app() != nil else { return }
+        #endif
         #if canImport(FirebaseAuth)
         if let current = Auth.auth().currentUser {
             user = map(current)
