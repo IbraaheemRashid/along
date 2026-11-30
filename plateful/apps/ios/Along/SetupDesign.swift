@@ -16,7 +16,6 @@ enum SetupTheme {
     static let disabled = dynamic(UIColor(red: 0.77, green: 0.77, blue: 0.79, alpha: 1), UIColor(red: 0.27, green: 0.27, blue: 0.29, alpha: 1))
     static let highlight = Color(red: 0.88, green: 0.58, blue: 0.40)
     static let success = Color(red: 0.16, green: 0.66, blue: 0.40)
-    static let loader = LinearGradient(colors: [Color(red: 0.93, green: 0.48, blue: 0.53), Color(red: 0.66, green: 0.55, blue: 0.78), Color(red: 0.42, green: 0.62, blue: 0.93)], startPoint: .leading, endPoint: .trailing)
 }
 
 private struct SetupTitleFont: ViewModifier {
@@ -131,7 +130,7 @@ struct SetupGridOption: View {
             HStack(spacing: 10) {
                 SetupIconTile(icon: .symbol(symbol), size: 36)
                 Text(title).font(.system(.subheadline, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    .lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.leading)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
@@ -165,7 +164,9 @@ struct SetupPrimaryButton: View {
             HStack(spacing: 8) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 16, weight: .semibold)) }
                 Text(title).font(.system(.body, weight: .semibold))
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .foregroundStyle(enabled ? SetupTheme.inverseInk : Color.white)
             .frame(maxWidth: .infinity, minHeight: 60)
             .background(enabled ? SetupTheme.ink : SetupTheme.disabled, in: Capsule())
@@ -336,6 +337,7 @@ struct SetupFlowLayout: Layout {
 }
 
 struct SetupChip: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     var title: String
     var detail: String?
     var selected: Bool
@@ -355,8 +357,8 @@ struct SetupChip: View {
                 } else {
                     Image(systemName: selected ? "checkmark" : (leading ?? "plus")).font(.system(size: 12, weight: .bold))
                 }
-                Text(title).font(.system(.subheadline, weight: .medium)).lineLimit(1).layoutPriority(1)
-                if let detail { Text(detail).font(.caption).foregroundStyle(selected ? SetupTheme.inverseInk.opacity(0.7) : SetupTheme.muted).lineLimit(1) }
+                Text(title).font(.system(.subheadline, weight: .medium)).lineLimit(typeSize.isAccessibilitySize ? nil : 1).layoutPriority(1)
+                if let detail { Text(detail).font(.caption).foregroundStyle(selected ? SetupTheme.inverseInk.opacity(0.7) : SetupTheme.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
             }
             .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
             .padding(.horizontal, 14).frame(minHeight: 40)
@@ -510,31 +512,45 @@ struct SetupSignInSheet: View {
 }
 
 struct WeekdayPicker: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var dayWidth: CGFloat = 44
     @Binding var selection: Set<Int>
     var single = false
     var identifier: String
 
     var body: some View {
-        let calendar = Calendar.current
-        HStack(spacing: 4) {
-            ForEach(DayIdentity.weekdays(in: calendar), id: \.self) { day in
-                let selected = selection.contains(day)
-                Button {
-                    if selected { selection.remove(day) }
-                    else if single { selection = [day] }
-                    else { selection.insert(day) }
-                } label: {
-                    Text(calendar.veryShortWeekdaySymbols[day - 1])
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(selected ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
-                }
-                .buttonStyle(SetupPressStyle())
-                .accessibilityLabel(calendar.weekdaySymbols[day - 1])
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("\(identifier).\(day)")
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 4) { dayButtons }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) { dayButtons }.fixedSize(horizontal: true, vertical: false)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) { dayButtons }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var dayButtons: some View {
+        let calendar = Calendar.current
+        return ForEach(DayIdentity.weekdays(in: calendar), id: \.self) { day in
+            let selected = selection.contains(day)
+            let title = typeSize.isAccessibilitySize ? calendar.weekdaySymbols[day - 1] : calendar.shortWeekdaySymbols[day - 1]
+            Button {
+                if selected { selection.remove(day) }
+                else if single { selection = [day] }
+                else { selection.insert(day) }
+            } label: {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
+                    .frame(minWidth: max(44, dayWidth), maxWidth: .infinity, minHeight: 44)
+                    .background(selected ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityLabel(calendar.weekdaySymbols[day - 1])
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("\(identifier).\(day)")
         }
     }
 }

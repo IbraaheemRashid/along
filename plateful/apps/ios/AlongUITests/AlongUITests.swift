@@ -104,6 +104,7 @@ final class AlongUITests: XCTestCase {
     /// and the date picker keep their valid defaults.
     private func answerAndContinue(_ step: String) {
         switch step {
+        case "welcome": tap("setup.guided"); return
         case "experience": selectIfPresent("setup.experience.planning")
         case "goals": selectIfPresent("setup.goal.weightLoss"); selectIfPresent("setup.goal.recovery")
         case "source": selectIfPresent("setup.source.tiktok")
@@ -121,7 +122,7 @@ final class AlongUITests: XCTestCase {
     private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "pinMap", "birthday", "weight", "target",
                               "commitment", "compounds", "frequency", "doseTime", "obstacles", "trust", "reminders", "referral", "ready"]
 
-    /// Walks the real flow from welcome through the loader and plan reveal.
+    /// Walks the guided route from welcome through the real schedule preview.
     private func advanceThroughSetup(until last: String = "paywall") {
         for step in setupOrder {
             if step == last { assertSetupStep(step); return }
@@ -130,7 +131,6 @@ final class AlongUITests: XCTestCase {
             answerAndContinue(step)
         }
         guard last != "ready" else { return }
-        XCTAssertTrue(app.descendants(matching: .any)["setup.screen.building"].waitForExistence(timeout: 5))
         assertSetupStep("plan")
         if last == "plan" { return }
         capture("setup-plan")
@@ -489,6 +489,19 @@ final class AlongUITests: XCTestCase {
         }
     }
 
+    func testSetupHeadingGrowsBeyondFirstAccessibilitySize() {
+        func headingHeight(at category: String) -> CGFloat {
+            launchSandbox(arguments: ["--setup-step", "goals", "-UIPreferredContentSizeCategoryName", category])
+            let heading = app.staticTexts["What are your peptides for?"].firstMatch
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            return heading.frame.height
+        }
+        let first = headingHeight(at: "UICTContentSizeCategoryAccessibilityM")
+        app.terminate()
+        let largest = headingHeight(at: "UICTContentSizeCategoryAccessibilityXXXL")
+        XCTAssertGreaterThan(largest, first, "Setup headings must keep growing past the first accessibility size")
+    }
+
     func testSetupSupportsDarkModeAndLargestAccessibilityText() {
         for (index, step) in ["goals", "compounds", "paywall"].enumerated() {
             if index > 0 { app.terminate() }
@@ -516,6 +529,66 @@ final class AlongUITests: XCTestCase {
             else { XCTAssertTrue(cta.isEnabled, "The primary action must remain usable with large text") }
             XCTAssertFalse(navigationTab("Today").exists, "Review fixtures must remain outside the app")
         }
+    }
+
+    func testQuickSetupReviewsAWeeklyScheduleBeforeAccount() {
+        launchSandbox()
+        assertSetupStep("welcome")
+        capture("setup-quick-welcome")
+        tap("setup.continue")
+        assertSetupStep("birthday")
+        XCTAssertEqual(app.buttons["setup.continue"].label, "I’m 18 or older")
+        capture("setup-quick-age")
+        tap("setup.continue")
+        assertSetupStep("compounds")
+        tap("setup.compound.BPC-157")
+        tap("setup.continue")
+        tap("setup.frequency.weekly")
+        tap("setup.continue")
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
+        tap("setup.weekday.2")
+        XCTAssertTrue(app.buttons["setup.weekday.2"].isSelected)
+        capture("setup-quick-days")
+        tap("setup.continue")
+        assertSetupStep("reminders")
+        capture("setup-quick-reminders")
+        tap("setup.reminders.skip")
+        assertSetupStep("ready")
+        tap("setup.continue")
+        assertSetupStep("plan")
+        XCTAssertTrue(element("setup.next.BPC-157").waitForExistence(timeout: 5))
+        capture("setup-quick-plan")
+        tap("setup.edit-schedule")
+        tap("setup.frequency.later")
+        tap("setup.continue")
+        assertSetupStep("plan")
+        XCTAssertFalse(element("setup.next.BPC-157").exists)
+        XCTAssertTrue(app.staticTexts["BPC-157 · No schedule yet"].exists)
+        app.terminate()
+        launchSandbox(reset: false)
+        assertSetupStep("plan")
+        tap("setup.continue")
+        fillAccountAndContinue()
+        assertSetupStep("paywall")
+    }
+
+    func testQuickSetupCanDeferAddingAPeptide() {
+        launchSandbox(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "--dark-review"])
+        tap("setup.continue")
+        assertSetupStep("birthday")
+        tap("setup.continue")
+        assertSetupStep("compounds")
+        XCTAssertEqual(app.buttons["setup.continue"].label, "Add a peptide later")
+        tap("setup.continue")
+        assertSetupStep("plan")
+        tap("setup.back")
+        assertSetupStep("compounds")
+        tap("setup.continue")
+        assertSetupStep("plan")
+        tap("setup.continue")
+        assertSetupStep("account")
+        fillAccountAndContinue()
+        assertSetupStep("paywall")
     }
 
     func testFullSetupStopsAtPaywallAndCanOpenExplicitDesignPreview() {
