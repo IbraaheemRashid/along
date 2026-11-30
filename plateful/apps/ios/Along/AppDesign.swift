@@ -82,6 +82,74 @@ struct DoseRing<Center: View>: View {
     }
 }
 
+/// Full-width segmented control in the same style as `SetupUnitToggle`, for
+/// any number of segments, with an identifier on each.
+struct AppSegmentedPicker<Value: Hashable>: View {
+    var options: [(value: Value, title: String, identifier: String)]
+    @Binding var selection: Value
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let active = option.value == selection
+                Button { selection = option.value } label: {
+                    Text(option.title).font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(active ? SetupTheme.ink : SetupTheme.muted)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(active ? SetupTheme.surface : .clear, in: Capsule())
+                        .overlay(Capsule().strokeBorder(active ? SetupTheme.border : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier(option.identifier)
+            }
+        }
+        .padding(3).background(SetupTheme.border.opacity(0.6), in: Capsule())
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+/// A small count tile: muted caption above a large number.
+struct AppCountTile: View {
+    var title: String
+    var count: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(SetupTheme.muted).lineLimit(2).minimumScaleFactor(0.8)
+            Text("\(count)").font(.system(.title2, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(SetupTheme.border))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(count)")
+    }
+}
+
+/// Dark or light capsule action used on cards ("Update amount", "Finished").
+struct AppCapsuleButton: View {
+    var title: String
+    var primary = false
+    var identifier: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(.subheadline, weight: .semibold))
+                .foregroundStyle(primary ? SetupTheme.inverseInk : SetupTheme.ink)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(primary ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 /// Reserved for internal sandboxes only — shipping screens no longer show preview chrome.
 struct PreviewBadge: View {
     var body: some View { EmptyView() }

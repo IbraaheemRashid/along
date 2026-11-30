@@ -642,7 +642,14 @@ struct SetupFlowView: View {
     }
 
     private var frequencyScreen: some View {
-        SetupQuestionPage(title: "What’s your schedule?", subtitle: draft.compounds.joined(separator: " · ")) {
+        SetupQuestionPage(
+            title: draft.quickSetup
+                ? "What’s your schedule?"
+                : (draft.experience == .planning ? "How often will you dose?" : "How often do you dose?"),
+            subtitle: draft.quickSetup
+                ? draft.compounds.joined(separator: " · ")
+                : "Choose the frequency in your own protocol. You’ll set each peptide’s days and times in the app."
+        ) {
             ForEach(DoseFrequency.allCases) { option in
                 SetupOptionRow(title: option.title, detail: option.detail, icon: .symbol(option.symbol), selected: draft.frequency == option,
                                identifier: "setup.frequency.\(option.rawValue)") {

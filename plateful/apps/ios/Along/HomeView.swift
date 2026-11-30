@@ -7,6 +7,7 @@ struct HomeView: View {
     @State private var feedback = 0
     @State private var sheet: DoseSheet.Mode?
     @State private var showPeptides = false
+    @State private var addPeptide: PeptideEditor.Mode?
 
     private var today: String { store.todayKey }
     private var day: String { selectedDay ?? today }
@@ -57,18 +58,35 @@ struct HomeView: View {
         }
         .sheet(item: $sheet) { DoseSheet(mode: $0) }
         .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
+        .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }
         .sensoryFeedback(.success, trigger: feedback)
         .onChange(of: store.todayKey) { _, _ in selectedDay = nil }
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
-            HStack(spacing: 8) {
-                Image(systemName: "leaf.fill").font(.system(size: 18, weight: .semibold))
-                Text("Along").font(.system(size: 26, weight: .bold)).tracking(-0.5)
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).day().month(.wide)))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.muted)
+                    .accessibilityIdentifier("today.date")
+                Text("Home").font(.system(size: 30, weight: .bold)).tracking(-0.6).foregroundStyle(SetupTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("today.title")
-            }.foregroundStyle(SetupTheme.ink).accessibilityAddTraits(.isHeader)
-            Spacer()
+            }
+            Spacer(minLength: 12)
+            if !store.journal.protocolPeptides.isEmpty && store.journal.protocolPeptides.count < TrackedPeptide.limit {
+                Button { addPeptide = .add } label: {
+                    Label("Peptide", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(SetupTheme.ink)
+                        .padding(.horizontal, 14).frame(minHeight: 40)
+                        .background(SetupTheme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(SetupTheme.border))
+                }
+                .buttonStyle(SetupPressStyle())
+                .accessibilityLabel("Add a peptide")
+                .accessibilityIdentifier("today.add-another-peptide")
+                .padding(.bottom, 2)
+            }
         }
         .padding(.top, 8)
     }

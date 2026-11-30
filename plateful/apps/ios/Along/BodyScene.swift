@@ -104,6 +104,8 @@ final class BodySceneModel {
     private(set) var isAnimating = false
     /// Current body rotation in radians. 0 = front.
     private(set) var yaw: Double = 0
+    /// Bumps when the SceneKit view resizes, so overlays re-project.
+    private(set) var layoutRevision = 0
     var reduceMotion = false
 
     let scene = SCNScene()
@@ -316,6 +318,24 @@ final class BodySceneModel {
         SCNTransaction.commit()
     }
 
+    func viewDidResize() {
+        layoutRevision += 1
+        refreshSpotPoints()
+    }
+
+    /// Where an area's centre sits in the view in the whole-body view, or nil
+    /// if it faces away from the camera. Reads `yaw` and `layoutRevision` so a
+    /// SwiftUI overlay follows spins and resizes.
+    func areaPoint(_ areaID: String) -> CGPoint? {
+        _ = layoutRevision
+        guard let view, view.bounds.width > 0, focusedArea == nil, let area = areas[areaID] else { return nil }
+        let facing = cos(yaw - area.yaw * .pi / 180)
+        guard facing > 0.35 else { return nil }
+        let p = Self.rotate(SIMD3(area.center[0], area.center[1], area.center[2]), by: yaw)
+        let projected = view.projectPoint(SCNVector3(p.x, p.y, p.z))
+        return CGPoint(x: CGFloat(projected.x), y: CGFloat(projected.y))
+    }
+
     /// Re-projects the focused area's spots; call after the camera settles or the view resizes.
     func refreshSpotPoints() {
         guard let view, let area = focusedArea else { return }
@@ -359,7 +379,7 @@ struct BodySceneView: UIViewRepresentable {
         let view = LayoutAwareSCNView(frame: .zero)
         // Re-project spots once the view has its new bounds (rotation, resize);
         // SwiftUI's size change arrives before SceneKit's viewport updates.
-        view.onResize = { [weak model] in model?.refreshSpotPoints() }
+        view.onResize = { [weak model] in model?.viewDidResize() }
         view.scene = model.scene
         view.backgroundColor = background
         view.antialiasingMode = .multisampling4X

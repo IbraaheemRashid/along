@@ -10,13 +10,13 @@ struct OnboardingCatalogView: View {
                 Section {
                     HStack(spacing: 15) {
                                                 VStack(alignment: .leading, spacing: 6) {
-                            Text("\(SetupStep.allCases.count) setup screens").font(.title3.weight(.bold))
+                            Text("\(SetupDraft.shownSteps.count) setup screens").font(.title3.weight(.bold))
                             Text("Open any screen with example answers. Your own data stays untouched.").font(.subheadline).foregroundStyle(Theme.secondaryInk)
                         }
                     }
                 }
                 Section("Onboarding screens") {
-                    ForEach(Array(SetupStep.allCases.enumerated()), id: \.offset) { index, step in
+                    ForEach(Array(SetupDraft.shownSteps.enumerated()), id: \.offset) { index, step in
                         Button { selection = ReviewSelection(id: step) } label: {
                             HStack(spacing: 14) {
                                 Text(String(format: "%02d", index + 1)).font(.caption.monospacedDigit()).foregroundStyle(Theme.accent).frame(width: 28)

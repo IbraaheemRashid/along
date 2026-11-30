@@ -170,9 +170,10 @@ struct RootView: View {
                             .accessibilityIdentifier("journal.preview")
                     }
                     TabView(selection: $store.selectedTab) {
-                        HomeView().tabItem { Label("Today", systemImage: "house.fill") }.tag(0)
+                        HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
                         ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(1)
-                        SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
+                        VaultView().tabItem { Label("Vault", systemImage: "cross.vial.fill") }.tag(2)
+                        SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
                     }
                 }
                 .tint(SetupTheme.ink)

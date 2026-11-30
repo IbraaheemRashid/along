@@ -396,20 +396,34 @@ struct SetupDraft: Codable, Equatable {
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) || goals.contains(.muscle) }
 
+    /// Screens no longer shown in the guided onboarding. Quick setup still
+    /// visits dose time, the preview, plan and account. The cases stay so a
+    /// saved draft that stopped on one of them moves to the next screen.
+    static let retiredSteps: Set<SetupStep> = [.doseTime, .ready, .plan, .account]
+    /// Every screen guided onboarding can show, in order.
+    static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
+
     private var route: [SetupStep] {
         if quickSetup {
             return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .ready, .plan, .account, .paywall]
         }
-        return SetupStep.allCases.filter { $0 != .building }
+        return SetupStep.allCases.filter { !Self.retiredSteps.contains($0) }
     }
 
     var steps: [SetupStep] {
-        route.filter { candidate in
+        if quickSetup {
+            return route.filter { candidate in
+                switch candidate {
+                case .frequency, .ready: !compounds.isEmpty
+                case .doseTime: !compounds.isEmpty && frequency != .later
+                case .reminders: hasScheduledPeptides
+                default: true
+                }
+            }
+        }
+        return route.filter { candidate in
             switch candidate {
             case .weight, .target: tracksWeightGoal
-            case .frequency, .ready: !compounds.isEmpty
-            case .doseTime: !compounds.isEmpty && frequency != .later
-            case .reminders: hasScheduledPeptides
             default: true
             }
         }
@@ -431,7 +445,8 @@ struct SetupDraft: Codable, Equatable {
             return visible.last { (all.firstIndex(of: $0) ?? 0) < position }
         }
         guard index > 0 else { return nil }
-        return visible[index - 1]
+        let previous = visible[index - 1]
+        return previous == .building && index >= 2 ? visible[index - 2] : previous
     }
 
     /// 0...1 across the questionnaire steps only.
@@ -491,6 +506,11 @@ struct SetupDraft: Codable, Equatable {
         let value = abs(weightUnit.display(weightKg + targetChange) - weightUnit.display(weightKg))
         return "\(value.formatted(.number.precision(.fractionLength(0...1)))) \(weightUnit.rawValue)"
     }
+
+    /// Onboarding no longer asks for days and times. Finishing setup then
+    /// leaves every peptide's schedule unset for the person to fill in, so
+    /// Along never applies a schedule they didn't choose.
+    var asksForSchedule: Bool { steps.contains(.doseTime) }
 
     func schedule(for name: String) -> DoseSchedule {
         let time = DoseTime(hour: doseHour, minute: doseMinute)

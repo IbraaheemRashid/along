@@ -21,11 +21,13 @@ private struct OnboardingArchive: Codable {
     var setup = SetupDraft() {
         didSet { if !loadingDraft && setup != oldValue { saveSetup() } }
     }
-    /// 0 Today · 1 Progress · 2 Settings
+    /// 0 Home · 1 Progress · 2 Vault · 3 Settings
     var selectedTab = 0 {
-        didSet { if !(0...2).contains(selectedTab) { selectedTab = 0 } }
+        didSet { if !(0...3).contains(selectedTab) { selectedTab = 0 } }
     }
     var referenceDate = Date.now
+    /// A one-off request to open a Progress segment (e.g. from Dev Lab). Not saved.
+    var progressSegmentRequest: String?
     var toast: String?
     var error: String?
     static var writeOptions: Data.WritingOptions {
@@ -63,7 +65,8 @@ private struct OnboardingArchive: Codable {
     var hasPersonalRecords: Bool {
         journal.hasOnboarded || !journal.protocolPeptides.isEmpty || !journal.protocolLogs.isEmpty ||
             !journal.checkIns.isEmpty || !journal.weights.isEmpty || !journal.milestones.isEmpty ||
-            !(journal.routineDays ?? []).isEmpty || journal.setupProfile != nil || setup.step != .welcome
+            !(journal.routineDays ?? []).isEmpty || !journal.vault.isEmpty || !journal.bottles.isEmpty ||
+            !journal.journalNotes.isEmpty || journal.setupProfile != nil || setup.step != .welcome
     }
 
     /// Fingerprint the exact persisted files. The sync checkpoint contains no journal content.
@@ -180,6 +183,11 @@ private struct OnboardingArchive: Codable {
             setup = SetupDraft.example(at: .paywall)
             setup.frequency = .daily
             finishSetupPreview()
+            // Test fixture: someone who has since set a daily schedule for each
+            // peptide in the app. Real onboarding leaves schedules unset.
+            let fixture = setup
+            journal.peptides = journal.protocolPeptides.map { var peptide = $0; peptide.schedule = fixture.schedule(for: peptide.name); return peptide }
+            persist()
             error = nil
         }
         if arguments.contains("--sample-journey") {
@@ -401,7 +409,9 @@ private struct OnboardingArchive: Codable {
         candidate.setupProfile?.lastInjections = [:]
         candidate.weightUnit = setup.weightUnit
         if let today = DayIdentity.key(for: now, timeZone: calendar.timeZone) {
-            candidate.adoptSetupPeptides(setup.initialPeptides(startKey: today))
+            var incoming = setup.initialPeptides(startKey: today)
+            if !setup.asksForSchedule { for index in incoming.indices { incoming[index].schedule = .unscheduled } }
+            candidate.adoptSetupPeptides(incoming)
             if !journal.hasOnboarded, !candidate.adoptSetupInjections(setup.lastInjections, now: now) {
                 error = "Your last injection couldn’t be saved. Check its date and available history space."
                 return nil
@@ -550,6 +560,26 @@ private struct OnboardingArchive: Codable {
             let site = log.spot?.shortTitle ?? log.site?.shortTitle ?? ""
             lines.append("\(log.isSample ? "[SAMPLE] " : "")Dose · \(log.dayKey) · \(name) · \(log.status.rawValue)\(amount.isEmpty ? "" : " · \(amount)")\(site.isEmpty ? "" : " · \(site)")")
             if !log.note.isEmpty { lines.append(log.note) }
+        }
+        lines.append("")
+        for note in journal.journalNotes.sorted(by: { $0.dateKey < $1.dateKey }) {
+            let about = note.peptideID.flatMap(peptide)?.name ?? "General"
+            lines.append("\(note.isSample ? "[SAMPLE] " : "")Note · \(note.dateKey) · \(about)")
+            lines.append(note.text)
+        }
+        for vial in journal.vault.sorted(by: { $0.addedKey < $1.addedKey }) {
+            var parts = ["Vial", vial.peptideName, "\(Vault.ml(vial.labelAmount)) \(vial.labelUnit.title) on label", vial.state.rawValue, "added \(vial.addedKey)"]
+            if let mixed = vial.mixedKey, let water = vial.bacWaterAddedML { parts.append("mixed \(mixed) with \(Vault.ml(water)) ml bac water") }
+            if let left = vial.remainingML, let water = vial.bacWaterAddedML { parts.append("\(Vault.ml(left)) ml left of \(Vault.ml(water)) ml as entered") }
+            if let discard = vial.discardByKey { parts.append("discard by \(discard)") }
+            lines.append((vial.isSample ? "[SAMPLE] " : "") + parts.joined(separator: " · "))
+        }
+        for bottle in journal.bottles.sorted(by: { $0.addedKey < $1.addedKey }) {
+            var parts = ["Bac water", "\(Vault.ml(bottle.sizeML)) ml", bottle.state.rawValue, "added \(bottle.addedKey)"]
+            if let opened = bottle.openedKey { parts.append("opened \(opened)") }
+            if let left = bottle.remainingML { parts.append("\(Vault.ml(left)) ml left as entered") }
+            if let discard = bottle.discardByKey { parts.append("discard by \(discard)") }
+            lines.append((bottle.isSample ? "[SAMPLE] " : "") + parts.joined(separator: " · "))
         }
         lines.append("")
         for entry in journal.weights.sorted(by: { $0.displayDate < $1.displayDate }) {

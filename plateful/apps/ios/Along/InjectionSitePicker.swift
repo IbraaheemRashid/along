@@ -10,6 +10,9 @@ struct InjectionSitePicker: View {
     var initial: InjectionSpot?
     /// Interactive teaching surface in setup — same 3D body, no log/save chrome.
     var isDemo = false
+    /// Read-only history in Progress: count badges per area, no Skip or Save,
+    /// and nothing that suggests where to inject next.
+    var isReview = false
     /// Called with the chosen spot, or nil when the person skips the site.
     var onFinish: (InjectionSpot?) -> Void
     var onCancel: () -> Void
@@ -30,7 +33,7 @@ struct InjectionSitePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if !isReview { header }
             tile
                 .padding(.horizontal, 16)
             areaChips
@@ -100,6 +103,7 @@ struct InjectionSitePicker: View {
                     model.focus(area)
                 }
                 spotOverlay
+                if isReview { areaBadges }
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "figure.stand").font(.system(size: 40)).foregroundStyle(SetupTheme.muted)
@@ -165,6 +169,31 @@ struct InjectionSitePicker: View {
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75), value: model.spotsVisible)
     }
 
+    /// A dark count on each area with logs in the window; none on unused areas.
+    private var areaBadges: some View {
+        ZStack {
+            if model.focusedArea == nil {
+                ForEach(heat.areas) { use in
+                    if let point = model.areaPoint(use.areaID) {
+                        Text("\(use.count)")
+                            .font(.system(size: 13, weight: .bold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 26, minHeight: 26)
+                            .padding(.horizontal, use.count > 9 ? 4 : 0)
+                            .background(Self.onBody, in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white, lineWidth: 2))
+                            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                            .position(point)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("\(use.title), \(use.count) \(use.count == 1 ? "log" : "logs")")
+                            .accessibilityIdentifier("site.badge.\(use.areaID)")
+                    }
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: model.yaw)
+    }
+
     private func quadrantLabels(_ area: BodySiteManifest.Area) -> some View {
         ForEach(AbdomenQuadrant.allCases) { quadrant in
             ForEach(BodySide.allCases) { side in
@@ -212,9 +241,11 @@ struct InjectionSitePicker: View {
                 HStack(spacing: 12) {
                     legend(Self.cool, "Cool"); legend(Self.warm, "Warm"); legend(Self.hot, "Often used")
                     Spacer(minLength: 0)
-                    Text("Drag to rotate · tap an area").font(.caption).foregroundStyle(SetupTheme.muted)
+                    Text(isReview ? "Drag to rotate" : "Drag to rotate · tap an area").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
-                Text(isDemo
+                Text(isReview
+                     ? "Heat shows where you’ve logged, from your own history. Tap an area to see its spots. Along never picks a site for you."
+                     : isDemo
                      ? "This is the same map you’ll use when logging a dose. Heat builds from your own history — Along never chooses a site for you."
                      : "Optional. Heat shows where you’ve logged recently so you can rotate sites yourself — Along never picks one for you.")
                     .font(.caption).foregroundStyle(SetupTheme.muted)
@@ -227,8 +258,10 @@ struct InjectionSitePicker: View {
         let spotCount = area.spots.count
         let title = selected.map { s in s.region == .abdomen ? "Abdomen · \(s.quadrantTitle ?? "")" : "\(s.region.title) · \(s.side.title)" }
             ?? (area.side.map { "\(area.region.title) · \($0.title)" } ?? area.region.title)
-        let subtitle = selected.map { "Spot \($0.index) · \(heat.historyText(for: $0))" }
-            ?? (area.region == .abdomen ? "4 quadrants · \(spotCount) spots · tap one" : "\(spotCount) spots · tap one")
+        let subtitle = isReview
+            ? (selected.map { "Spot \($0.index) · \(reviewText(for: $0))" } ?? reviewText(forArea: area.id))
+            : (selected.map { "Spot \($0.index) · \(heat.historyText(for: $0))" }
+                ?? (area.region == .abdomen ? "4 quadrants · \(spotCount) spots · tap one" : "\(spotCount) spots · tap one"))
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -239,7 +272,7 @@ struct InjectionSitePicker: View {
                 Spacer()
                 if area.region.isSided { sideToggle(area.region) }
             }
-            if !isDemo {
+            if !isDemo && !isReview {
                 SetupPrimaryButton(title: selected == nil ? "Choose a spot" : "Use this spot", enabled: selected != nil,
                                    identifier: "site.use") {
                     if let selected { onFinish(selected) }
@@ -249,6 +282,18 @@ struct InjectionSitePicker: View {
         .padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
         .background(SetupTheme.surface)
         .overlay(alignment: .top) { Rectangle().fill(SetupTheme.border).frame(height: 1) }
+    }
+
+    /// History only: how often and when a spot was last logged.
+    private func reviewText(for spot: InjectionSpot) -> String {
+        let count = heat.count(for: spot)
+        guard count > 0, let last = heat.lastUsed[spot] else { return "No logs in this window" }
+        return "\(count) \(count == 1 ? "log" : "logs") · last \(last.formatted(.dateTime.month(.abbreviated).day()))"
+    }
+
+    private func reviewText(forArea id: String) -> String {
+        let count = heat.count(inArea: id)
+        return count == 0 ? "No logs in this window" : "\(count) \(count == 1 ? "log" : "logs") · tap a spot for its last date"
     }
 
     private func sideToggle(_ region: BodyRegion) -> some View {

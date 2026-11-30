@@ -176,7 +176,47 @@ struct SpotHeat: Equatable {
     }
 }
 
+/// Logs per picker area — history only, most used first.
+struct AreaUse: Identifiable, Equatable {
+    var areaID: String
+    var region: BodyRegion
+    var side: BodySide?
+    var count: Int
+    var lastUsed: Date
+    var id: String { areaID }
+    /// "Outer thigh, left", "Abdomen".
+    var title: String { side.map { "\(region.title), \($0.title.lowercased())" } ?? region.title }
+}
+
+extension SpotHeat {
+    var areas: [AreaUse] {
+        var result: [String: AreaUse] = [:]
+        for (spot, count) in counts where count > 0 {
+            let last = lastUsed[spot] ?? .distantPast
+            if var use = result[spot.areaID] {
+                use.count += count
+                use.lastUsed = max(use.lastUsed, last)
+                result[spot.areaID] = use
+            } else {
+                result[spot.areaID] = AreaUse(areaID: spot.areaID, region: spot.region, side: spot.region.isSided ? spot.side : nil,
+                                              count: count, lastUsed: last)
+            }
+        }
+        return result.values.sorted { ($0.count, $0.lastUsed, $1.areaID) > ($1.count, $1.lastUsed, $0.areaID) }
+    }
+
+    func count(inArea areaID: String) -> Int {
+        counts.reduce(0) { $0 + ($1.key.areaID == areaID ? $1.value : 0) }
+    }
+}
+
 extension ProtocolSchedule {
+    /// Spot heat over taken logs from the last `days` civil days, including today.
+    static func spotHeat(logs: [DoseLog], peptideID: UUID? = nil, lastDays days: Int, today: String) -> SpotHeat {
+        let start = key(today, adding: -(days - 1)) ?? today
+        return spotHeat(logs: logs.filter { $0.dayKey >= start && $0.dayKey <= today }, peptideID: peptideID, limit: .max)
+    }
+
     /// The most recent exact spot logged for this peptide.
     static func lastSpot(for peptideID: UUID, logs: [DoseLog]) -> InjectionSpot? {
         logs.filter { $0.peptideID == peptideID && $0.status == .taken && $0.spot != nil }
