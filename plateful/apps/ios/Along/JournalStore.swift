@@ -26,6 +26,8 @@ private struct OnboardingArchive: Codable {
         didSet { if !(0...3).contains(selectedTab) { selectedTab = 0 } }
     }
     var referenceDate = Date.now
+    /// A one-off request to open a Progress segment (e.g. from Dev Lab). Not saved.
+    var progressSegmentRequest: String?
     var toast: String?
     var error: String?
     static var writeOptions: Data.WritingOptions {

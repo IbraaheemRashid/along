@@ -184,6 +184,17 @@ import Foundation
         expect(JournalValidation.recordDate(instant("1900-01-01T12:00:00Z"), now: now, calendar: londonCalendar), "Supported lower date bound accepted")
         expect(JournalValidation.checkIn(note: "A\nB\tC", day: now, now: now) && JournalValidation.milestone(title: "A", note: "B\nC\tD"), "Journal text permits newline and tab")
         expect(!JournalValidation.checkIn(note: "A\u{0000}B", day: now, now: now) && !JournalValidation.milestone(title: "A\u{001B}", note: ""), "Journal text rejects other control characters before saving")
+        // Progress calendar: the weekday headings and the month grid start on the same day.
+        for (localeID, first) in [("en_US", 1), ("en_GB", 2), ("fr_FR", 2)] {
+            var grid = Calendar(identifier: .gregorian)
+            grid.locale = Locale(identifier: localeID); grid.timeZone = london; grid.firstWeekday = first
+            for month in ["2026-11-15T12:00:00Z", "2026-02-15T12:00:00Z", "2027-08-15T12:00:00Z"] {
+                let keys = DayIdentity.monthGrid(containing: instant(month), calendar: grid)
+                let firstCell = DayIdentity.date(for: keys[0], timeZone: london).map { grid.component(.weekday, from: $0) }
+                expect(firstCell == DayIdentity.weekdays(in: grid)[0] && DayIdentity.weekdays(in: grid)[0] == first,
+                       "Calendar headings and grid both start on the locale's first weekday (\(localeID))")
+            }
+        }
         print("Day identity checks passed: \(checks)")
     }
 }

@@ -1291,4 +1291,59 @@ final class AlongUITests: XCTestCase {
         navigationTab("Vault").tap()
         XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"), "Logging a dose never deducts from a vial: \(mixedCardLabel())")
     }
+
+    // MARK: Progress segments
+
+    func testProgressSwitchesBetweenAllFourSegments() {
+        launchSandbox()
+        tap("dev.open")
+        tap("dev.feature.tab1")
+        let history = app.buttons["progress.segment.history"]
+        XCTAssertTrue(history.waitForExistence(timeout: 8))
+        XCTAssertTrue(history.isSelected, "Progress opens on History")
+        XCTAssertTrue(element("progress.calendar").exists && element("progress.adherence").exists)
+        capture("progress-history")
+
+        tap("progress.segment.weight")
+        XCTAssertTrue(app.buttons["progress.weight.log"].waitForExistence(timeout: 4), "Weight offers logging")
+        tap("progress.weight.log")
+        let value = app.textFields["progress.weight.value"]
+        XCTAssertTrue(value.waitForExistence(timeout: 4)); value.tap(); value.typeText("82.4")
+        tap("progress.weight.save")
+        XCTAssertTrue(element("progress.weight.entries").waitForExistence(timeout: 4), "A logged weight appears in recent entries")
+        XCTAssertTrue(element("progress.weight.chart").exists, "Weight shows the trend")
+        capture("progress-weight")
+
+        tap("progress.segment.sites")
+        XCTAssertTrue(element("site.body").waitForExistence(timeout: 6), "Sites shows the SceneKit body")
+        XCTAssertFalse(element("body.map").exists, "Sites never uses the 2D body map")
+        XCTAssertFalse(app.buttons["site.skip"].exists || app.buttons["site.use"].exists, "Review mode has no Skip or Save")
+        XCTAssertFalse(app.staticTexts["Try the body map"].exists)
+        let badge = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'site.badge.'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 4), "Areas with logs show a count badge")
+        capture("progress-sites")
+        tap("site.area.abdomen")
+        XCTAssertTrue(app.buttons["site.spot.abdomen.left.lower.1"].waitForExistence(timeout: 6), "Tapping an area zooms to its spots")
+        XCTAssertFalse(app.buttons["site.use"].exists)
+        capture("progress-sites-zoomed")
+
+        tap("progress.segment.notes")
+        XCTAssertTrue(app.buttons["progress.notes.new"].waitForExistence(timeout: 4))
+        tap("progress.notes.new")
+        let text = app.textViews["note.text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 4))
+        text.tap(); text.typeText("Mixed a new vial today.")
+        tap("note.save")
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'progress.note.' AND label CONTAINS 'Mixed a new vial today.'")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 4), "A standalone note appears in Notes")
+        capture("progress-notes")
+        note.tap()
+        tap("note.delete")
+        let confirm = app.buttons["note.delete.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4), "Deleting asks first"); confirm.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 4))
+
+        tap("progress.segment.history")
+        XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 4))
+    }
 }

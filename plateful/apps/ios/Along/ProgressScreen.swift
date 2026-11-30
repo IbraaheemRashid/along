@@ -1,11 +1,17 @@
 import Charts
 import SwiftUI
 
-/// Adherence, dose calendar, notes and optional weight trend.
+/// Progress: Weight · History · Sites · Notes. Opens on History and keeps the
+/// chosen segment while the app is open.
 struct ProgressScreen: View {
+    enum Segment: String, Hashable { case weight, history, sites, notes }
+
     @Environment(JournalStore.self) private var store
+    @State private var segment: Segment = .history
     @State private var monthOffset = 0
     @State private var selectedPeptide: UUID?
+    @State private var sitesPeptide: UUID?
+    @State private var showAllAreas = false
     @State private var showWeight = false
 
     @State private var selectedDay: HistoryDay?
@@ -30,18 +36,32 @@ struct ProgressScreen: View {
     }
     private var showsWeight: Bool { store.journal.showWeight || store.journal.setupProfile?.tracksWeightGoal == true }
 
+    /// Weight is hidden entirely, not disabled, when the person turned it off.
+    private var shownSegment: Segment { segment == .weight && !showsWeight ? .history : segment }
+
+    private var segmentOptions: [(value: Segment, title: String, identifier: String)] {
+        (showsWeight ? [(Segment.weight, "Weight", "progress.segment.weight")] : [])
+            + [(.history, "History", "progress.segment.history"), (.sites, "Sites", "progress.segment.sites"), (.notes, "Notes", "progress.segment.notes")]
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
-                if peptides.isEmpty {
-                    empty
-                } else {
-                    calendar
-                    history
-                    adherenceCards
-                    siteMapSection
-                    if showsWeight { weightSection }
+                AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
+                switch shownSegment {
+                case .weight:
+                    ProgressWeightView { showWeight = true }
+                case .history:
+                    if peptides.isEmpty { empty } else {
+                        calendar
+                        history
+                        adherenceCards
+                    }
+                case .sites:
+                    if peptides.isEmpty { empty } else { sitesSection }
+                case .notes:
+                    ProgressNotesView()
                 }
             }
             .padding(.horizontal, 20).padding(.bottom, 40)
@@ -68,6 +88,11 @@ struct ProgressScreen: View {
             .presentationDetents([.medium, .large])
         }
         .onChange(of: selectedPeptide) { _, _ in historyLimit = 20 }
+        .onChange(of: store.progressSegmentRequest, initial: true) { _, request in
+            guard let request, let value = Segment(rawValue: request) else { return }
+            segment = value
+            store.progressSegmentRequest = nil
+        }
     }
 
     private var header: some View {
@@ -177,29 +202,85 @@ struct ProgressScreen: View {
         }
     }
 
-    private var siteMapSection: some View {
-        let heat = ProtocolSchedule.spotHeat(logs: logs, peptideID: selectedPeptide)
-        return Group {
-            if !heat.counts.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    AppSectionTitle(title: "Pin sites")
-                    Text("The same 3D map you use when logging. Cooler spots are ones you’ve used less lately — rotate however you prefer.")
-                        .font(.caption).foregroundStyle(SetupTheme.muted)
-                    InjectionSitePicker(
-                        peptideName: selectedPeptide.flatMap(store.peptide)?.name ?? "All peptides",
-                        heat: heat,
-                        lastSpot: nil,
-                        initial: nil,
-                        isDemo: true,
-                        onFinish: { _ in },
-                        onCancel: {}
-                    )
-                    .frame(minHeight: 420)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    private var sitesSection: some View {
+        let heat = ProtocolSchedule.spotHeat(logs: logs, peptideID: sitesPeptide, lastDays: 30, today: today)
+        let areas = heat.areas
+        return VStack(alignment: .leading, spacing: 14) {
+            peptideChips(selection: $sitesPeptide, prefix: "progress.sites.filter")
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Where you’ve injected").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text("Last 30 days").font(.subheadline).foregroundStyle(SetupTheme.muted)
                 }
-                .accessibilityIdentifier("progress.sites")
+                .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 10)
+                // The same SceneKit body as the dose sheet's picker, read-only.
+                InjectionSitePicker(
+                    peptideName: sitesPeptide.flatMap(store.peptide)?.name ?? "All peptides",
+                    heat: heat, lastSpot: nil, initial: nil, isReview: true,
+                    onFinish: { _ in }, onCancel: {}
+                )
+                .id(sitesPeptide)
+                .frame(minHeight: 560)
+            }
+            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("progress.sites")
+            if areas.isEmpty {
+                AppCard {
+                    Text("Doses you log with a site appear here. Heat shows history only.")
+                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(areas.prefix(showAllAreas ? areas.count : 5).enumerated()), id: \.element.id) { index, use in
+                        if index > 0 { Divider().overlay(SetupTheme.border) }
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(use.title).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                                Text("Last used \(use.lastUsed.formatted(.dateTime.month(.abbreviated).day()))")
+                                    .font(.footnote).foregroundStyle(SetupTheme.muted)
+                            }
+                            Spacer()
+                            Text("\(use.count)×").font(.system(.title3, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                        }
+                        .padding(.vertical, 12)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(use.title), \(use.count) \(use.count == 1 ? "log" : "logs"), last used \(use.lastUsed.formatted(.dateTime.month(.wide).day()))")
+                        .accessibilityIdentifier("progress.sites.area.\(use.areaID)")
+                    }
+                    if areas.count > 5 {
+                        Divider().overlay(SetupTheme.border)
+                        Button(showAllAreas ? "Show fewer" : "Show all \(areas.count)") { showAllAreas.toggle() }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("progress.sites.show-all")
+                    }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 4)
+                .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
             }
         }
+    }
+
+    private func peptideChips(selection: Binding<UUID?>, prefix: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                FilterChip(title: "All", selected: selection.wrappedValue == nil) { selection.wrappedValue = nil }
+                    .accessibilityIdentifier("\(prefix).all")
+                ForEach(peptides) { peptide in
+                    FilterChip(title: peptide.name, selected: selection.wrappedValue == peptide.id, dot: peptide.displayColor) {
+                        selection.wrappedValue = selection.wrappedValue == peptide.id ? nil : peptide.id
+                    }
+                    .accessibilityIdentifier("\(prefix).\(peptide.name)")
+                }
+            }
+        }
+        .scrollClipDisabled()
     }
 
     private var history: some View {
@@ -234,40 +315,6 @@ struct ProgressScreen: View {
 
     private func historyRow(_ log: DoseLog) -> some View {
         DoseHistoryRow(log: log, peptide: store.peptide(log.peptideID))
-    }
-
-    private var weightSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                AppSectionTitle(title: "Weight")
-                Spacer()
-                Button { showWeight = true } label: {
-                    Label("Log", systemImage: "plus").font(.subheadline.weight(.semibold))
-                }
-                .accessibilityIdentifier("progress.weight.log")
-            }
-            let entries = store.journal.weights.sorted { ($0.dateKey ?? "") < ($1.dateKey ?? "") }
-            if entries.count < 2 {
-                AppCard {
-                    Text(entries.isEmpty ? "Log a weight when you want a trend. It’s optional." : "Log one more weight to see a trend.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
-                }
-            } else {
-                Chart(entries) { entry in
-                    LineMark(x: .value("Day", entry.displayDate), y: .value("Weight", store.journal.weightUnit.display(entry.kilograms)))
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(SetupTheme.ink)
-                    PointMark(x: .value("Day", entry.displayDate), y: .value("Weight", store.journal.weightUnit.display(entry.kilograms)))
-                        .foregroundStyle(SetupTheme.ink)
-                }
-                .chartYAxisLabel(store.journal.weightUnit.rawValue)
-                .frame(height: 180)
-                .padding(16)
-                .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
-                .accessibilityIdentifier("progress.weight.chart")
-            }
-        }
     }
 
     private var monthAnchor: Date {
@@ -360,19 +407,24 @@ private struct DayCell: View {
     }
 }
 
-private struct FilterChip: View {
+struct FilterChip: View {
     var title: String
     var selected: Bool
+    var dot: PeptideColor? = nil
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(.subheadline, weight: .semibold)).lineLimit(1)
-                .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
-                .padding(.horizontal, 14).frame(minHeight: 36)
-                .background(selected ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border))
+            HStack(spacing: 6) {
+                if let dot { PeptideDot(color: dot) }
+                Text(title).font(.system(.subheadline, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
+            .padding(.horizontal, 14).frame(minHeight: 36)
+            .background(selected ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border))
         }
         .buttonStyle(SetupPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
