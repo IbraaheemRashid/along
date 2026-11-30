@@ -396,7 +396,15 @@ struct SetupDraft: Codable, Equatable {
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) || goals.contains(.muscle) }
 
-    var steps: [SetupStep] { SetupStep.allCases.filter { ![.weight, .target].contains($0) || tracksWeightGoal } }
+    /// Screens no longer shown in onboarding. The cases stay so saved drafts
+    /// that stopped on one of them still decode and move to the next screen.
+    static let retiredSteps: Set<SetupStep> = [.doseTime, .ready, .plan, .account]
+    /// Every screen onboarding can show, in order.
+    static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
+
+    var steps: [SetupStep] {
+        SetupStep.allCases.filter { !Self.retiredSteps.contains($0) && (![.weight, .target].contains($0) || tracksWeightGoal) }
+    }
 
     func step(after current: SetupStep) -> SetupStep? {
         let visible = steps, all = SetupStep.allCases
@@ -475,6 +483,11 @@ struct SetupDraft: Codable, Equatable {
         let value = abs(weightUnit.display(weightKg + targetChange) - weightUnit.display(weightKg))
         return "\(value.formatted(.number.precision(.fractionLength(0...1)))) \(weightUnit.rawValue)"
     }
+
+    /// Onboarding no longer asks for days and times. Finishing setup then
+    /// leaves every peptide's schedule unset for the person to fill in, so
+    /// Along never applies a schedule they didn't choose.
+    var asksForSchedule: Bool { steps.contains(.doseTime) }
 
     func schedule(for name: String) -> DoseSchedule {
         let time = DoseTime(hour: doseHour, minute: doseMinute)

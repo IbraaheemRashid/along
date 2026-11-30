@@ -179,6 +179,11 @@ private struct OnboardingArchive: Codable {
             setup = SetupDraft.example(at: .paywall)
             setup.frequency = .daily
             finishSetupPreview()
+            // Test fixture: someone who has since set a daily schedule for each
+            // peptide in the app. Real onboarding leaves schedules unset.
+            let fixture = setup
+            journal.peptides = journal.protocolPeptides.map { var peptide = $0; peptide.schedule = fixture.schedule(for: peptide.name); return peptide }
+            persist()
             error = nil
         }
         if arguments.contains("--sample-journey") {
@@ -400,7 +405,9 @@ private struct OnboardingArchive: Codable {
         candidate.setupProfile?.lastInjections = [:]
         candidate.weightUnit = setup.weightUnit
         if let today = DayIdentity.key(for: now, timeZone: calendar.timeZone) {
-            candidate.adoptSetupPeptides(setup.initialPeptides(startKey: today))
+            var incoming = setup.initialPeptides(startKey: today)
+            if !setup.asksForSchedule { for index in incoming.indices { incoming[index].schedule = .unscheduled } }
+            candidate.adoptSetupPeptides(incoming)
             if !journal.hasOnboarded, !candidate.adoptSetupInjections(setup.lastInjections, now: now) {
                 error = "Your last injection couldn’t be saved. Check its date and available history space."
                 return nil

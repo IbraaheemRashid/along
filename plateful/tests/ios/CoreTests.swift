@@ -330,7 +330,10 @@ import Foundation
         expect(setup.step(after: .weight) == .commitment, "Leaving a retired or hidden screen moves forward")
         setup.goals.insert(.weightLoss)
         expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
-        expect(setup.step(before: .plan) == .ready && setup.step(before: .account) == .plan && setup.step(before: .paywall) == .account, "Going back never replays the loader")
+        expect(setup.step(before: .paywall) == .referral, "Going back from the paywall never replays the loader")
+        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .referral) == .building
+               && setup.step(after: .building) == .paywall && setup.step(after: .frequency) == .obstacles, "Dose time, last injection, plan and account are no longer onboarding screens")
+        expect(setup.step(after: .plan) == .paywall && setup.step(after: .doseTime) == .obstacles, "A draft saved on a retired screen moves forward")
         setup.goals = [.recovery]
         expect(setup.step(before: .target) == .birthday, "Back from a hidden step lands on the nearest visible screen")
         setup.goals = [.weightLoss]; setup.weightKg = 90
@@ -388,7 +391,7 @@ import Foundation
         let handover = resumedSetup.journal.protocolPeptides
         expect(handover.map(\.name) == setup.compounds, "Setup peptides become the starting protocol")
         expect(handover.allSatisfy { $0.amount == nil && $0.startKey == "2026-11-01" }, "Setup never fills in a dose amount")
-        expect(handover.allSatisfy { $0.schedule.times == [DoseTime(hour: setup.doseHour, minute: setup.doseMinute)] }, "The chosen dose time carries into every schedule")
+        expect(handover.allSatisfy { $0.schedule == .unscheduled }, "Onboarding leaves each schedule for the person to set")
         expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.protocolPeptides.count == handover.count, "Finishing twice never duplicates peptides")
         var weeklySetup = setup; weeklySetup.frequency = .weekly
         let morning = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
@@ -463,7 +466,7 @@ import Foundation
         let firstPeptide = handover[0]
         var renamed = firstPeptide; renamed.name = handover[1].name.uppercased()
         expect(!protocolStore.savePeptide(renamed), "Two peptides cannot share a name")
-        var edited = firstPeptide; edited.amount = 250; edited.unit = .mcg; edited.schedule.times = [DoseTime(hour: 20, minute: 0), DoseTime(hour: 8, minute: 0), DoseTime(hour: 8, minute: 0)]
+        var edited = firstPeptide; edited.amount = 250; edited.unit = .mcg; edited.schedule.kind = .daily; edited.schedule.times = [DoseTime(hour: 20, minute: 0), DoseTime(hour: 8, minute: 0), DoseTime(hour: 8, minute: 0)]
         expect(protocolStore.savePeptide(edited) && protocolStore.peptide(firstPeptide.id)?.schedule.times == [DoseTime(hour: 8, minute: 0), DoseTime(hour: 20, minute: 0)], "Saving tidies duplicate and unordered times")
         var invalid = firstPeptide; invalid.amount = -1
         expect(!protocolStore.savePeptide(invalid) && protocolStore.peptide(firstPeptide.id)?.amount == 250, "An invalid edit leaves the protocol unchanged")

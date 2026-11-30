@@ -119,25 +119,17 @@ final class AlongUITests: XCTestCase {
     }
 
     private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "pinMap", "birthday", "weight", "target",
-                              "commitment", "compounds", "frequency", "doseTime", "obstacles", "trust", "reminders", "referral", "ready"]
+                              "commitment", "compounds", "frequency", "obstacles", "trust", "reminders", "referral"]
 
-    /// Walks the real flow from welcome through the loader and plan reveal.
+    /// Walks the real flow from welcome through the loader to the paywall.
     private func advanceThroughSetup(until last: String = "paywall") {
         for step in setupOrder {
             if step == last { assertSetupStep(step); return }
             assertSetupStep(step)
-            if step == "goals" || step == "plan" { capture("setup-\(step)") }
+            if step == "goals" { capture("setup-\(step)") }
             answerAndContinue(step)
         }
-        guard last != "ready" else { return }
         XCTAssertTrue(app.descendants(matching: .any)["setup.screen.building"].waitForExistence(timeout: 5))
-        assertSetupStep("plan")
-        if last == "plan" { return }
-        capture("setup-plan")
-        tap("setup.continue")
-        assertSetupStep("account")
-        if last == "account" { return }
-        fillAccountAndContinue()
         assertSetupStep("paywall")
     }
 
@@ -481,7 +473,7 @@ final class AlongUITests: XCTestCase {
     }
 
     func testEverySetupScreenHasReviewScreenshots() {
-        for (index, step) in (setupOrder + ["plan", "account", "paywall"]).enumerated() {
+        for (index, step) in (setupOrder + ["paywall"]).enumerated() {
             if index > 0 { app.terminate() }
             launchSandbox(arguments: ["--setup-step", step])
             assertSetupStep(step)
@@ -749,12 +741,9 @@ final class AlongUITests: XCTestCase {
         launchSandbox(reset: false)
         assertSetupStep("paywall")
         tap("setup.back")
-        assertSetupStep("account")
-        tap("setup.back")
-        assertSetupStep("plan")
+        assertSetupStep("referral")
         tap("setup.continue")
-        assertSetupStep("account")
-        tap("setup.continue")
+        XCTAssertTrue(app.descendants(matching: .any)["setup.screen.building"].waitForExistence(timeout: 5))
         assertSetupStep("paywall")
     }
 

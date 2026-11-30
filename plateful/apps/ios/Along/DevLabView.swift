@@ -142,7 +142,7 @@ struct DevLabView: View {
                 }
                 Section("Onboarding") {
                     Button { showCatalogue = true } label: {
-                        Label("Browse all \(SetupStep.allCases.count) screens", systemImage: "rectangle.stack")
+                        Label("Browse all \(SetupDraft.shownSteps.count) screens", systemImage: "rectangle.stack")
                     }.accessibilityIdentifier("dev.onboarding")
                     ForEach([DevScenario.fresh, .resume, .paywall]) { scenario in scenarioButton(scenario) }
                 }
