@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Today: the week at a glance, the day's doses and one-tap logging.
+/// Home shows the selected day's dose records and scheduled actions.
 struct HomeView: View {
     @Environment(JournalStore.self) private var store
     @State private var selectedDay: String?
@@ -21,9 +21,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 DayStrip(selected: day, today: today, fraction: fraction(on:)) { selectedDay = $0 }
-                if !scheduled.isEmpty {
-                    summary
-                } else if !store.journal.protocolPeptides.isEmpty {
+                doses
+                if scheduled.isEmpty && !store.journal.protocolPeptides.isEmpty {
                     Text(isToday ? "No doses scheduled today." : "No doses scheduled for this day.")
                         .font(.subheadline).foregroundStyle(SetupTheme.muted)
                         .accessibilityIdentifier("today.day-off")
@@ -35,7 +34,7 @@ struct HomeView: View {
                     Button("Set a peptide schedule") { showPeptides = true }
                         .accessibilityIdentifier("today.set-schedule")
                 }
-                doses
+                if !scheduled.isEmpty { summary }
             }
             .padding(.horizontal, 20).padding(.bottom, 96)
         }
@@ -44,8 +43,8 @@ struct HomeView: View {
         .overlay(alignment: .bottomTrailing) {
             if !store.journal.protocolPeptides.isEmpty && !isFuture {
                 Button { sheet = .extra(dayKey: day) } label: {
-                    Image(systemName: "plus").font(.system(size: 22, weight: .semibold)).foregroundStyle(SetupTheme.inverseInk)
-                        .frame(width: 58, height: 58).background(SetupTheme.ink, in: Circle())
+                    Label("Extra dose", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.inverseInk)
+                        .padding(.horizontal, 16).frame(minHeight: 48).background(SetupTheme.ink, in: Capsule())
                         .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
                 }
                 .buttonStyle(SetupPressStyle())
@@ -167,6 +166,9 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var doses: some View {
+        let history = Dictionary(grouping: store.journal.protocolLogs.filter {
+            $0.status == .taken && $0.dayKey <= day && ($0.spot != nil || $0.site != nil)
+        }, by: \.peptideID)
         VStack(alignment: .leading, spacing: 12) {
             if store.journal.protocolPeptides.isEmpty {
                 emptyProtocol
@@ -174,8 +176,10 @@ struct HomeView: View {
                 let title = isToday ? "Today’s doses" : "Doses"
                 AppSectionTitle(title: scheduled.isEmpty ? "Extra doses" : title, trailing: "\(slots.count)")
                 ForEach(slots) { slot in
-                    DoseRow(slot: slot, canLog: !isFuture, toggle: { toggle(slot) }, setStatus: { set(slot, $0) })
-                        .onTapGesture { if !isFuture { sheet = .slot(slot) } }
+                    DoseRow(slot: slot, isToday: isToday, isFuture: isFuture,
+                            lastSite: lastSite(before: slot, in: history[slot.peptide.id] ?? []),
+                            open: { open(slot) }, log: { record(slot, as: .taken) },
+                            skip: { record(slot, as: .skipped) })
                 }
             }
         }
@@ -192,99 +196,135 @@ struct HomeView: View {
         }
     }
 
-    private func moment(for slot: DoseSlot) -> Date {
-        if isToday { return .now }
-        return slot.time?.date(on: slot.dayKey) ?? DayIdentity.date(for: slot.dayKey) ?? .now
+    private func lastSite(before slot: DoseSlot, in records: [DoseLog]) -> String? {
+        guard slot.log == nil, !isFuture else { return nil }
+        let cutoff = isToday ? Date.now : slot.time?.date(on: slot.dayKey)
+        let previous = records.lazy.filter { log in
+            log.dayKey < slot.dayKey || cutoff.map { log.takenAt <= $0 } == true
+        }.max { $0.takenAt < $1.takenAt }
+        guard let previous, let site = previous.spot?.shortTitle ?? previous.site?.shortTitle else { return nil }
+        let date = DayIdentity.formatted(key: previous.dayKey, rawDate: previous.takenAt)
+        return "Last recorded site: \(site) · \(date)"
     }
 
-    private func toggle(_ slot: DoseSlot) {
-        if let log = slot.log, log.status == .taken {
-            store.removeDose(log.id)
-        } else if !isToday {
-            sheet = .slot(slot)
-        } else if store.logDose(slot, status: .taken, at: .now) {
-            feedback += 1
-            store.showToast("\(slot.peptide.name) logged")
-        }
+    private func open(_ slot: DoseSlot) {
+        guard slot.dayKey <= today, let current = store.slots(on: slot.dayKey).first(where: { $0.id == slot.id }) else { return }
+        sheet = .slot(current)
     }
 
-    private func set(_ slot: DoseSlot, _ status: DoseLog.Status?) {
-        guard let status else { if let log = slot.log { store.removeDose(log.id) }; return }
-        if status == .taken && !isToday {
-            sheet = .slot(slot)
-        } else if store.logDose(slot, status: status, at: moment(for: slot)), status == .taken {
+    private func record(_ slot: DoseSlot, as status: DoseLog.Status) {
+        guard slot.dayKey <= today, let current = store.slots(on: slot.dayKey).first(where: { $0.id == slot.id }) else { return }
+        // A rapid second tap may still carry the unlogged row from the previous render.
+        guard current.log == nil else { sheet = .slot(current); return }
+        if current.dayKey != today && status == .taken { sheet = .slot(current); return }
+        let moment = current.dayKey == today ? .now : current.time?.date(on: current.dayKey) ?? DayIdentity.date(for: current.dayKey) ?? .now
+        if store.logDose(current, status: status, at: moment) {
             feedback += 1
+            if status == .taken { store.showToast("\(current.peptide.name) logged") }
         }
     }
 }
 
-struct DoseRow: View {
-    var slot: DoseSlot
-    var canLog: Bool
-    var toggle: () -> Void
-    var setStatus: (DoseLog.Status?) -> Void
+private struct DoseRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let slot: DoseSlot
+    let isToday: Bool
+    let isFuture: Bool
+    let lastSite: String?
+    let open: () -> Void
+    let log: () -> Void
+    let skip: () -> Void
 
     private var detail: String {
         var parts: [String] = []
-        let recordedAmount = slot.log == nil ? slot.peptide.amountText : slot.log?.amountText
-        if let recordedAmount { parts.append(recordedAmount) }
-        if let log = slot.log, log.status == .taken {
-            if slot.isExtra { parts.append("Extra") }
-            parts.append("Taken at \(log.takenAt.formatted(date: .omitted, time: .shortened))")
-        } else if let time = slot.time {
-            parts.append(time.text)
+        if let time = slot.time { parts.append(time.text) }
+        if let amount = slot.log == nil ? slot.peptide.amountText : slot.log?.amountText { parts.append(amount) }
+        if slot.isExtra { parts.append("Extra dose") }
+        if let record = slot.log {
+            if record.status == .skipped {
+                parts.append("Skipped")
+            } else {
+                parts.append("Taken at \(record.takenAt.formatted(date: .omitted, time: .shortened))")
+                if let site = record.spot?.shortTitle ?? record.site?.shortTitle { parts.append(site) }
+            }
+        } else if !isToday && !isFuture {
+            parts.append("No record")
         }
-        if let label = slot.log?.spot?.shortTitle ?? slot.log?.site?.shortTitle { parts.append(label) }
         return parts.joined(separator: " · ")
     }
 
+    private var stateLabel: String {
+        if slot.isTaken { return "Taken" }
+        if slot.isSkipped { return "Skipped" }
+        return isFuture ? "Planned" : "No record"
+    }
+
+    private var rowID: String { "today.dose.\(slot.peptide.name)" }
+
     var body: some View {
-        HStack(spacing: 14) {
-            PeptideBadge(name: slot.peptide.name, color: slot.peptide.displayColor, dimmed: slot.isSkipped)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(slot.peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    .strikethrough(slot.isSkipped, color: SetupTheme.muted)
-                Text(slot.isSkipped ? "Skipped" : detail).font(.footnote).foregroundStyle(SetupTheme.muted)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            if isFuture {
+                information
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(stateLabel)
+                    .accessibilityIdentifier(rowID)
+            } else {
+                Button(action: open) {
+                    HStack(spacing: 8) {
+                        information
+                        if slot.log != nil {
+                            Text("Edit").font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel([slot.peptide.name, detail, lastSite].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityValue(stateLabel)
+                .accessibilityHint(slot.log == nil ? "Opens dose details and skip options" : "Opens this saved record for editing")
+                .accessibilityIdentifier(rowID)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(slot.isTaken ? "Taken" : slot.isSkipped ? "Skipped" : "Not logged")
-            .accessibilityHint(canLog ? "Opens dose details" : "")
-            .accessibilityAddTraits(canLog ? .isButton : [])
-            .accessibilityIdentifier("today.dose.\(slot.peptide.name)")
-            Spacer(minLength: 8)
-            if canLog { checkButton }
+            if !isFuture, slot.log == nil {
+                Button(action: log) {
+                    Text(isToday ? "Log as taken" : "Add record")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SetupTheme.inverseInk)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(SetupTheme.ink, in: Capsule())
+                }
+                .buttonStyle(SetupPressStyle())
+                .accessibilityLabel("\(isToday ? "Log as taken" : "Add record"), \(slot.peptide.name), \(slot.time?.text ?? "")")
+                .accessibilityIdentifier("\(rowID).toggle")
+            }
         }
         .padding(14)
         .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(slot.isTaken ? SetupTheme.ink.opacity(0.9) : SetupTheme.border, lineWidth: slot.isTaken ? 1.5 : 1))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(slot.isTaken ? SetupTheme.ink : SetupTheme.border))
         .contextMenu {
-            if canLog && !slot.isExtra {
-                Button { setStatus(.taken) } label: { Label("Mark as taken", systemImage: "checkmark.circle") }
-                Button { setStatus(.skipped) } label: { Label("Skip this dose", systemImage: "forward") }
-                if slot.log != nil { Button(role: .destructive) { setStatus(nil) } label: { Label("Clear", systemImage: "arrow.uturn.backward") } }
+            if !isFuture, slot.log == nil, !slot.isExtra {
+                Button(action: skip) { Label("Skip this dose", systemImage: "forward") }
             }
         }
-        .accessibilityElement(children: .contain)
     }
 
-    private var checkButton: some View {
-        Button(action: toggle) {
-            ZStack {
-                Circle().strokeBorder(slot.isTaken ? Color.clear : SetupTheme.border, lineWidth: 1.5)
-                    .background(Circle().fill(slot.isTaken ? SetupTheme.ink : Color.clear))
-                Image(systemName: slot.isSkipped ? "forward.fill" : "checkmark")
-                    .font(.system(size: slot.isSkipped ? 11 : 15, weight: .bold))
-                    .foregroundStyle(slot.isTaken ? SetupTheme.inverseInk : slot.isSkipped ? SetupTheme.muted : SetupTheme.disabled)
+    private var information: some View {
+        HStack(spacing: 12) {
+            PeptideBadge(name: slot.peptide.name, color: slot.peptide.displayColor, dimmed: slot.isSkipped)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(slot.peptide.name).font(.body.weight(.semibold))
+                Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted)
+                if let lastSite {
+                    Text(lastSite).font(.footnote).foregroundStyle(SetupTheme.muted)
+                }
             }
-            .frame(width: 40, height: 40)
-            .frame(width: 48, height: 48)
-            .contentShape(Circle())
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityLabel(slot.isTaken ? "Undo \(slot.peptide.name)" : "Log \(slot.peptide.name)")
-        .accessibilityIdentifier("today.dose.\(slot.peptide.name).toggle")
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: slot.isTaken)
+        .foregroundStyle(SetupTheme.ink)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 

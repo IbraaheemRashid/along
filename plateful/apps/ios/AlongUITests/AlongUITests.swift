@@ -995,6 +995,39 @@ final class AlongUITests: XCTestCase {
         capture("calendar-corrected-dose")
     }
 
+    func testSavedHomeDoseReopensAndPreservesChangesAfterRelaunch() {
+        launchSandbox(arguments: ["--setup-complete"])
+        let row = app.buttons["today.dose.BPC-157"]
+        let log = app.buttons["today.dose.BPC-157.toggle"]
+        XCTAssertTrue(log.label.contains("Log as taken"))
+        tap("today.dose.BPC-157.toggle")
+        XCTAssertEqual(row.value as? String, "Taken")
+        let originalDetails = row.label
+        XCTAssertFalse(log.exists)
+
+        tap("today.dose.BPC-157")
+        XCTAssertEqual(app.buttons["dose.save"].label, "Save changes")
+        tap("dose.status.skipped")
+        tap("dose.close")
+        XCTAssertEqual(row.value as? String, "Taken")
+        XCTAssertEqual(row.label, originalDetails)
+
+        tap("today.dose.BPC-157")
+        tap("dose.status.skipped")
+        tap("dose.save")
+        XCTAssertEqual(row.value as? String, "Skipped")
+        XCTAssertEqual(app.buttons["today.dose.Tirzepatide"].value as? String, "No record")
+
+        app.terminate()
+        launchSandbox(reset: false)
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        XCTAssertEqual(row.value as? String, "Skipped")
+        tap("today.dose.BPC-157")
+        XCTAssertEqual(app.buttons["dose.save"].label, "Save changes")
+        tap("dose.close")
+        XCTAssertEqual(row.value as? String, "Skipped")
+    }
+
     func testTodayLogsDosesAndDoseSheetSavesDetails() {
         launchSandbox(arguments: ["--setup-complete"])
         let summary = element("today.summary")
@@ -1007,8 +1040,6 @@ final class AlongUITests: XCTestCase {
 
         tap("today.dose.BPC-157.toggle")
         XCTAssertTrue(element("today.dose.BPC-157").value as? String == "Taken")
-        tap("today.dose.BPC-157.toggle")
-        XCTAssertTrue(element("today.dose.BPC-157").value as? String == "Not logged", "A second tap undoes the log")
 
         element("today.dose.Tirzepatide").tap()
         let amount = app.textFields["dose.amount"]
@@ -1051,7 +1082,7 @@ final class AlongUITests: XCTestCase {
         app.terminate()
         launchSandbox(reset: false)
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        XCTAssertTrue(element("today.summary").label.contains("1"), "Logs persist across launches")
+        XCTAssertTrue(element("today.summary").label.contains("2 taken"), "Both scheduled logs persist across launches")
     }
 
     func testProtocolAddsAndEditsPeptide() {
