@@ -1,5 +1,13 @@
 # Along — playbook progress
 
+## Home dose logging, 1 December 2026
+
+The Home feature branch is based on the Vault build. An unlogged scheduled dose can be recorded in one tap. Activating a saved or skipped entry opens that record for review or editing. Deletion uses the existing confirmation inside the editor. The selected day's entries appear before its summary, and a previous recorded site includes its date. The nine [feature research briefs](feature-research.md) cover this change and subsequent product decisions.
+
+The repository check script passed 30 API/web tests, 795 Swift checks and both project configurations. The optional web bundling step was skipped because this iOS checkout has no installed web build dependencies. Both the application sources and the UI test target type-checked against the iPhone Simulator SDK.
+
+All four focused UI tests passed on an iPhone 17 Pro simulator running iOS 26.2, with zero failures and zero skips. The cases covered one-tap recording and calendar retrieval, reopening and editing saved or skipped entries across relaunches, saving dose details and an extra record, and viewing a future scheduled day. [GitHub Actions run](https://github.com/IbraaheemRashid/along/actions/runs/46725137113) · [Xcode result bundle and summary](https://github.com/IbraaheemRashid/along/actions/runs/46725137113/artifacts/15532251003)
+
 Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
 
 ## iPhone walkthrough verification, 28 November 2026
