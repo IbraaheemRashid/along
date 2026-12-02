@@ -1,4 +1,5 @@
 import { APIError, checkOrigin, isLocalDemo, json, readJSON, requireLocalDemo } from './http.mjs';
+import { ask } from './ask.mjs';
 import { anonymousSession } from './auth.mjs';
 import { entitlements, billingWebhook } from './billing.mjs';
 import { journey, saveCheckIn, saveMilestone, reflect } from './journal.mjs';
@@ -6,7 +7,7 @@ import { validateEvent } from './events.mjs';
 import { joinWaitlist, pruneWaitlist } from './waitlist.mjs';
 
 const routes = new Map([
-  ['/health', 'GET'], ['/api/auth/sign-in/anonymous', 'POST'],
+  ['/ask', 'POST'], ['/health', 'GET'], ['/api/auth/sign-in/anonymous', 'POST'],
   ['/me/entitlements', 'GET'], ['/journey', 'GET'], ['/check-ins', 'POST'],
   ['/milestones', 'POST'], ['/weekly-reflection', 'POST'], ['/events', 'POST'],
   ['/waitlist', 'POST'], ['/webhooks/superwall', 'POST'], ['/webhooks/stripe', 'POST'],
@@ -18,6 +19,7 @@ async function route(request, env) {
   if (!method) throw new APIError(404, 'not_found', 'Route not found.');
   if (request.method !== method) return json({ error: 'method_not_allowed', message: 'Method not allowed.' }, 405, { allow: method });
   switch (pathname) {
+    case '/ask': return ask(request, env);
     case '/health': {
       const demo = isLocalDemo(request, env);
       return json({ service: 'along-api', version: 1, mode: demo ? 'demo' : 'unconfigured',
