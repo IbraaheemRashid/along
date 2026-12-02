@@ -1,7 +1,7 @@
 import Foundation
 
 @main struct ProtocolTests {
-    static func main() throws {
+    static func main() async throws {
         let zone = TimeZone(secondsFromGMT: 0)!
         let now = ISO8601DateFormatter().date(from: "2026-11-04T12:00:00Z")! // Wednesday
         var checks = 0
@@ -10,6 +10,35 @@ import Foundation
             do { try action(); preconditionFailure("Expected rejection: \(name)") } catch { checks += 1 }
         }
         let morning = DoseTime(hour: 8, minute: 0), evening = DoseTime(hour: 20, minute: 30)
+
+        var chatJournal = Journal()
+        let chatItem = TrackedPeptide(name: "Example", schedule: .daily(at: morning), startKey: "2026-11-01")
+        let otherItem = TrackedPeptide(name: "Example Plus", schedule: .daily(at: evening), startKey: "2026-11-01")
+        chatJournal.peptides = [chatItem, otherItem]
+        let firstChatDose = DoseLog(peptideID: chatItem.id, dayKey: "2026-11-04", takenAt: now.addingTimeInterval(-1000), site: .armLeft)
+        let last = DoseLog(peptideID: otherItem.id, dayKey: "2026-11-04", takenAt: now)
+        let skipped = DoseLog(peptideID: chatItem.id, dayKey: "2026-11-04", status: .skipped, takenAt: now.addingTimeInterval(-10))
+        chatJournal.doseLogs = [firstChatDose, skipped, last]
+        expect(AskTopic.guide("where was that?", after: .lastLogged) == .lastSite, "Chat keeps the previous dose topic")
+        expect(AskTopic.guide("and for Example Plus?", after: .lastLogged) == .lastLogged, "Follow-up changes the peptide")
+        expect(AskTopic.guide("how much should I inject?", after: nil) == .medical, "Dosing questions use the clinical boundary")
+        expect(AskTopic.guide("I’m gasping for air", after: .lastLogged) == .urgent, "Immediate breathing difficulty receives emergency guidance")
+        expect(AskTopic.guide("capital of France?", after: nil) == .unknown, "Unrelated question stays unanswered")
+        expect(AskTopic.mentionedPeptide(in: "last dose of example plus?", journal: chatJournal) == otherItem.id, "Matches full saved names")
+        expect(AskTopic.lastLogged.reply(in: chatJournal, at: now).contains("was Example Plus"), "Latest taken log wins")
+        expect(AskTopic.lastLogged.reply(in: chatJournal, at: now, peptideID: chatItem.id).contains("was Example,"), "Skip does not replace a taken entry")
+        expect(AskTopic.lastSite.reply(in: chatJournal, at: now).contains("Arm, left"), "Last recorded site can precede the latest dose")
+        expect(AskTopic.lastSite.reply(in: chatJournal, at: now, siteOfLastDose: true).contains("no site saved"), "A follow-up does not misattribute a site")
+        expect(AskTopic.lastSite.reply(in: Journal(), at: now).contains("no recorded"), "Unknown site stays unknown")
+        expect(AskTopic.todayLog.reply(in: chatJournal, at: now).contains("2 marked taken, 1 marked skipped"), "Chat reports saved counts")
+        expect(AskTopic.nextScheduled.reply(in: Journal(), at: now).contains("no upcoming"), "Empty schedule stays empty")
+        expect(AskTopic.inventory.reply(in: Journal(), at: now).contains("0 vial records"), "Empty Vault stays empty")
+        for topic in AskTopic.allCases {
+            expect(AskTopic.guide(topic.example, after: nil) == topic, "Each suggested question opens its own topic")
+        }
+
+        let clinicalReply = try await AskService.answer("What dose should I take?", previous: .lastLogged, online: false, accountID: nil)
+        expect(clinicalReply.topic == .medical && clinicalReply.mode == .guide, "Sensitive question is handled locally before inference")
 
         // Schedules
         expect(ProtocolSchedule.weekday(of: "2026-11-04") == 4, "Day keys resolve to the right weekday")

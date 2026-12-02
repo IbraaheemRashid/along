@@ -1034,6 +1034,22 @@ final class AlongUITests: XCTestCase {
         }
     }
 
+    func testAskAlongRepliesAndClearsWhenClosed() {
+        launchSampleJourney()
+        tap("today.ask-along")
+        tap("ask.suggest.lastLogged")
+        XCTAssertTrue(app.staticTexts["ask.reply"].firstMatch.waitForExistence(timeout: 20))
+        let question = app.textFields["ask.question"].exists ? app.textFields["ask.question"] : app.textViews["ask.question"]
+        question.tap()
+        question.typeText("How much should I inject?")
+        tap("ask.send")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "pharmacist or prescriber")).firstMatch.waitForExistence(timeout: 10))
+        tap("ask.close")
+        tap("today.ask-along")
+        XCTAssertTrue(app.buttons["ask.suggest.lastLogged"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["ask.reply"].exists)
+    }
+
     func testNextDoseOpensItsPlannedDay() {
         launchSandbox(arguments: ["--setup-complete"])
         tap("today.dose.BPC-157.toggle")
