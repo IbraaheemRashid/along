@@ -6,6 +6,7 @@ struct HomeView: View {
     @State private var selectedDay: String?
     @State private var feedback = 0
     @State private var sheet: DoseSheet.Mode?
+    @State private var showAskAlong = false
     @State private var showPeptides = false
     @State private var addPeptide: PeptideEditor.Mode?
 
@@ -20,6 +21,11 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                Button { showAskAlong = true } label: {
+                    Label("Ask Along", systemImage: "bubble.left.and.text.bubble.right")
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("today.ask-along")
                 DayStrip(selected: day, today: today, fraction: fraction(on:)) { selectedDay = $0 }
                 doses
                 if scheduled.isEmpty && !store.journal.protocolPeptides.isEmpty {
@@ -52,6 +58,7 @@ struct HomeView: View {
                 .padding(.trailing, 20).padding(.bottom, 16)
             }
         }
+        .sheet(isPresented: $showAskAlong) { AskAlongView() }
         .sheet(item: $sheet) { DoseSheet(mode: $0) }
         .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
         .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }

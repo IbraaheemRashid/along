@@ -366,3 +366,9 @@ Reopening a peptide, a dose or a Vault quantity preserves the stored number. Pre
 The local suite passed 912 Swift checks and 30 API and web tests. The web build passed. The SwiftUI sources linked for Debug and Release against the iOS Simulator SDK, and the UI test target type-checked. A separate Mac Catalyst check loaded the packaged 3D body, matched all 52 spot IDs across its 13 areas and checked the gesture direction and camera targets during rapid changes. A numerical sample round-tripped 15,245 positive values in the supported range.
 
 The iPhone runner stopped at device discovery because CoreSimulator refused the connection. The latest completed iPhone run is still the 26/28 run above. On-device interaction with the updated map, schedule and quantity editors remains open.
+
+### Ask Along · 2 December 2026
+
+Home opens a temporary question chat. It answers tracker questions, looks up saved records locally and resolves follow-ups about the last recorded site. Supported iPhones can use Apple’s on-device model. Signed-in users can opt into an online model when a Worker endpoint is configured. The built-in guide handles supported questions without either model. Closing the sheet clears the conversation.
+
+This Daybook build passed 944 Swift checks and 34 API and web tests, including coverage for clinical boundaries, empty histories, filtered records, consent, authentication, rate limiting and invalid model output. Debug and Release sources linked against the iOS Simulator SDK. The web build passed. Local CoreSimulator refused connections, and neither an Apple model response on an eligible phone nor a live hosted provider was exercised.
