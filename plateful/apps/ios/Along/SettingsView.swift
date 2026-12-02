@@ -11,24 +11,21 @@ struct SettingsView: View {
     @State private var showPaywall = false
     @State private var showPeptides = false
     @State private var showSignIn = false
+    @State private var restoreAfterSignIn = false
+    @State private var showReminders = false
     @State private var confirmDelete = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                Text("Settings")
-                    .font(.system(size: 30, weight: .bold))
-                    .tracking(-0.6)
-                    .foregroundStyle(SetupTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 8)
+                DaybookTitle(title: "Settings", motif: .stamp, titleID: "settings.title")
 
-                account
-                membership
                 protocolSection
                 preferences
                 remindersSection
                 data
+                account
+                membership
                 about
                 disclaimer
             }
@@ -41,8 +38,20 @@ struct SettingsView: View {
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showPaywall) { MembershipView(canClose: true) }
         .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
-        .sheet(isPresented: $showSignIn) {
-            SetupSignInSheet(restoreBackup: { showSignIn = false; showBackup = true })
+        .sheet(isPresented: $showReminders) {
+            NavigationStack {
+                ScrollView { ReminderSettingsView(onSaved: { showReminders = false }).padding(20) }
+                    .navigationTitle("Reminders")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { showReminders = false }.accessibilityIdentifier("settings.reminders.close")
+                    } }
+            }
+        }
+        .sheet(isPresented: $showSignIn, onDismiss: {
+            if restoreAfterSignIn { restoreAfterSignIn = false; showBackup = true }
+        }) {
+            SetupSignInSheet(restoreBackup: { restoreAfterSignIn = true; showSignIn = false })
         }
         .confirmationDialog("Delete this journal from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
@@ -76,6 +85,7 @@ struct SettingsView: View {
                     detail: auth.isConfigured ? "Sync your protocol across devices" : "Accounts aren’t configured in this build",
                     symbol: "person.crop.circle"
                 ) { showSignIn = true }
+                .accessibilityIdentifier("settings.sign-in")
             }
         }
     }
@@ -151,7 +161,10 @@ struct SettingsView: View {
     }
 
     private var remindersSection: some View {
-        SettingsGroup(title: "Reminders") { ReminderSettingsView() }
+        SettingsGroup(title: "Notifications") {
+            SettingsRow(title: "Reminders", detail: reminders.statusText, symbol: "bell") { showReminders = true }
+                .accessibilityIdentifier("settings.reminders")
+        }
     }
 
     private var data: some View {
@@ -246,8 +259,7 @@ private struct SettingsGroup<Content: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard()
         }
     }
 }

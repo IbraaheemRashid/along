@@ -1,5 +1,19 @@
 # Along — playbook progress
 
+## Feature Lab launch, 1 December 2026
+
+Fixed a Swift syntax error in the app entry point. The Debug scheme can select the Feature Lab with `--feature-lab`. A normal launch uses `AlongApp`, and Release always uses it. The local check script now parses the app sources in both configurations.
+
+The local suite passed 863 Swift checks and 30 API and web tests. Both project settings checks and the web production build passed. Debug and Release sources passed type-checking against the iPhone Simulator SDK with the optional vendor modules omitted. The full Xcode build stopped during package resolution because SwiftPM could not write its manifest cache. The 20 feature UI tests were selected, but CoreSimulator refused the connection before any test launched.
+
+## Home dose logging, 1 December 2026
+
+The Home feature branch is based on the Vault build. An unlogged scheduled dose can be recorded in one tap. Activating a saved or skipped entry opens that record for review or editing. Deletion uses the existing confirmation inside the editor. The selected day's entries appear before its summary, and a previous recorded site includes its date. The nine [feature research briefs](feature-research.md) cover this change and subsequent product decisions.
+
+The repository check script passed 30 API/web tests, 795 Swift checks and both project configurations. The optional web bundling step was skipped because this iOS checkout has no installed web build dependencies. Both the application sources and the UI test target type-checked against the iPhone Simulator SDK.
+
+All four focused UI tests passed on an iPhone 17 Pro simulator running iOS 26.2, with zero failures and zero skips. The cases covered one-tap recording and calendar retrieval, reopening and editing saved or skipped entries across relaunches, saving dose details and an extra record, and viewing a future scheduled day. [GitHub Actions run](https://github.com/IbraaheemRashid/along/actions/runs/46725137113) · [Xcode result bundle and summary](https://github.com/IbraaheemRashid/along/actions/runs/46725137113/artifacts/15532251003)
+
 Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
 
 ## iPhone walkthrough verification, 28 November 2026
@@ -307,3 +321,48 @@ The app uses protected local JSON excluded from device backups. Failed reads do 
 Web: 5 Node checks pass; Vite 8.3.5 production bundle builds with pinned React/ReactDOM 19.3.1. Headless Chrome/Playwright verified desktop and 390px mobile layout, explicit mood/appetite choice, 500-character note cap, save/journey, same-day edit, milestone accuracy, reset cancellation/confirmation, disabled waitlist, no browser storage and no external requests. Screenshots were visually inspected. Browser-only state deliberately clears on refresh; native local persistence is separate. A test assertion was made case-insensitive to account for CSS text capitalisation.
 
 Run commands from `plateful`: `bash scripts/check.sh`, `bash scripts/dev-api.sh`, `bash scripts/dev-web.sh`. The web preview is localhost-only. All source is assembled on `codex/glp1-nutrition`; no remote push or publication occurred.
+
+### Daybook screen polish · 2 December 2026
+
+Home, Progress, Vault and Settings use the Daybook stationery illustrations, paper surfaces and rounded cards. Home distinguishes scheduled and recorded doses by surface and action. The browser preview uses one navigable app with a mobile dock and a desktop sidebar. Changes to sample records stay in the preview tab.
+
+Checked the browser at 320 px, 390 px and desktop width. Verified logging, reopening a saved entry, opening the weight chart and switching Vault inventory. The repository check suite passed with the installed Observation macro loaded in-process. The SwiftUI sources compiled and linked for the iOS Simulator SDK. Native UI tests could not start because Xcode could not write its package caches and CoreSimulator was unavailable in this environment. No App Store build was submitted.
+
+### Local SwiftUI follow-up · 2 December 2026
+
+The native journal now has an Along Daybook header across its four tabs. The date strip centers the selected day, the Home dose actions have shorter labels, and Progress uses the shared Daybook card treatment on history, notes, and recent weights. The local workspace opens this tracker project. The SwiftUI sources compiled and linked for the arm64 iOS Simulator, and the repository check suite passed. Xcode UI tests could not start because CoreSimulator was unavailable and SwiftPM could not write its package cache. The locked Mac prevented visual inspection in Xcode.
+
+## Native flow review · 2 December 2026
+
+Reviewed the SwiftUI target in the local Along workspace. The review followed first launch, the paywall and local preview, adding a protocol, scheduled and extra doses, correcting a record, progress, inventory, settings, reminders and access to backups.
+
+| Journey | Finding and change | Verification |
+| --- | --- | --- |
+| Set up and recover data | Onboarding capped the system text size. Removed that cap and enlarged the paywall’s Restore and Your data actions. Opening backup from sign-in now waits for the sheet dismissal callback in setup and Settings. | Setup, resume, paywall and sign-in-to-backup paths are in the simulator suite. Backup checks ran in both sample and release modes. |
+| Start tracking | On an empty Home, Add a peptide went to a second empty screen. Home and an empty Vault vial form now open the peptide editor directly. | Editor cancellation, scheduled logging, corrections, persistence and extras have UI cases. Protocol and journal checks ran locally. |
+| Find and correct a past dose | The calendar month had no effect on the feed beneath it. History now shows up to three recorded dates in the displayed month. The calendar, day counts, archive and day details share the peptide filter. The archive uses month, day and record levels. Notes and exact times live on the day, where entries can be edited. | Tested travel across a month boundary, skips, extra doses, empty results, peptide filters and all 20,000 records at the supported limit. Wrote a UI regression for opening a filtered archive, returning from the editor and returning to the original month. |
+| Understand progress | The initial weight goal used to override the Settings switch indefinitely. Setup still seeds the preference, and Progress now reads its saved value. Recent adherence explicitly labels its rolling windows and respects the peptide filter. | The simulator suite includes hiding and restoring weight for an onboarded weight-goal profile. Schedule and day-identity suites passed. |
+| Find or write a note | New note was below every note. The action and text search now precede the list. New and edited notes retain their full text in the editor. Saving a new note reveals it even when a previous search was active. | Added search, empty-result and edit coverage to the existing Notes UI flow. The Vault and journal tests cover note persistence. |
+| Manage inventory | The supply tabs now read Vials and Bac water. Adding an item displays its inventory, including when its kind changes inside the form. Entering zero and confirming Finished now writes the amount and state together. | 110 Vault checks passed, including zero, finish and restore. The bottle UI case now requires the saved bottle to appear without changing tabs manually. |
+| Manage reminders | The Settings overview now shows status and a dedicated reminder editor. Batch-only and mixed schedules are compared with their actual pending notification IDs. Automatic resync cannot trigger a permission prompt. | 62 checks passed with a fake notification client, including batch-only, combined, unknown permission, denied permission and partial scheduling failures. |
+| Navigate with larger text | Progress and Vault section choices stack at accessibility sizes, headings yield decorative art space, and History filters have larger targets. The existing four system tabs are retained. | Calculated the primary Daybook colour pairs in both appearances. The lowest measured text/background ratio across ink on paper, secondary text on paper/surface, and cobalt actions was 5.86 to 1. Added native clipping and control-detection audits for all four tabs. |
+
+Apple references used during the review include [Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables), [medication history in Health](https://support.apple.com/guide/iphone/track-your-medications-iph811670c81/ios), [Typography](https://developer.apple.com/design/human-interface-guidelines/typography), [notification authorization](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications) and [accessibility audits](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app).
+
+### Native simulator results
+
+The workspace at the project root points to the feature-lab Swift target. Xcode also had the older main-simulator checkout open. The Daybook Review scheme built the feature-lab app, installed it on an iPhone 17 Pro simulator running iOS 26.3 and ran 28 UI tests from 12:24 to 12:47 UTC. **26 passed, two failed and none were skipped.** Filtered History, opening and editing a recorded day, persistence after relaunch, onboarding, dose logging, manual inventory, backup navigation, and control-detection and clipped-text audits across all four tabs passed. The local result bundle is `.build/feature-tests/runs/2026-12-02-native-review/Along.xcresult`. The [four tabs](design/daybook/Daybook-tabs.png) and [History and day details](design/daybook/Daybook-history.png) were captured during this run using sample journals.
+
+The two failing paths were opening an area in Progress → Sites and continuing to the schedule after entering a peptide amount. The Sites area choices now appear above the body, and the rotation recognizer accepts horizontal drags so vertical drags can scroll the page. The peptide editor has a dedicated Done typing action. Inspection of the largest-text screenshots also showed a fragmented fixed header and overlapping weekday labels on Home. At accessibility sizes the header now gives the sample label its own row, and Home lets fewer, wider dates fit across the scrolling strip. The UI suite now checks map scrolling, the editor action and large-text header and date widths.
+
+The shared Xcode scheme and the local launcher now open the same isolated review journal. On a fresh simulator the app creates the sample. Reopening it preserves past edits. The final source passed 880 Swift checks, including four added for this launch path, and 30 API/web tests. Project configuration, the web build, Debug and Release simulator linking and UI test type-checking passed. The Mac locked before the corrected UI cases could be rerun. Full VoiceOver traversal, delivery of real notifications, provider sign-in and live checkout were outside the simulator evidence.
+
+### Sites, schedules and recorded quantities · 2 December 2026
+
+The Sites map now accepts a new area or side while the camera is moving. Only the most recent transition can update the spot overlay. Tapping a different area on the model clears the previous spot selection. The peptide editor uses the same schedule control layout as the main tabs, with full-width choices at accessibility text sizes.
+
+Reopening a peptide, a dose or a Vault quantity preserves the stored number. Previously, the dose editors rounded to three decimal places and the Vault editor rounded to two. A bottle with a recorded 0.004 ml could reopen at zero. Manual 0.1 ml steps now preserve finer digits and still stop at zero or the recorded total.
+
+The local suite passed 912 Swift checks and 30 API and web tests. The web build passed. The SwiftUI sources linked for Debug and Release against the iOS Simulator SDK, and the UI test target type-checked. A separate Mac Catalyst check loaded the packaged 3D body, matched all 52 spot IDs across its 13 areas and checked the gesture direction and camera targets during rapid changes. A numerical sample round-tripped 15,245 positive values in the supported range.
+
+The iPhone runner stopped at device discovery because CoreSimulator refused the connection. The latest completed iPhone run is still the 26/28 run above. On-device interaction with the updated map, schedule and quantity editors remains open.

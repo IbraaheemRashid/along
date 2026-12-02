@@ -24,7 +24,7 @@ struct HomeView: View {
                 doses
                 if scheduled.isEmpty && !store.journal.protocolPeptides.isEmpty {
                     Text(isToday ? "No doses scheduled today." : "No doses scheduled for this day.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
                         .accessibilityIdentifier("today.day-off")
                 }
                 if isToday, let next = ProtocolSchedule.nextDose(after: store.referenceDate, peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs) {
@@ -43,8 +43,8 @@ struct HomeView: View {
         .overlay(alignment: .bottomTrailing) {
             if !store.journal.protocolPeptides.isEmpty && !isFuture {
                 Button { sheet = .extra(dayKey: day) } label: {
-                    Label("Extra dose", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.inverseInk)
-                        .padding(.horizontal, 16).frame(minHeight: 48).background(SetupTheme.ink, in: Capsule())
+                    Label("Extra dose", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.onCobalt)
+                        .padding(.horizontal, 16).frame(minHeight: 48).background(Daybook.cobalt, in: Capsule())
                         .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
                 }
                 .buttonStyle(SetupPressStyle())
@@ -60,23 +60,16 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.muted)
-                    .accessibilityIdentifier("today.date")
-                Text("Home").font(.system(size: 30, weight: .bold)).tracking(-0.6).foregroundStyle(SetupTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("today.title")
-            }
-            Spacer(minLength: 12)
+        HStack(alignment: .center) {
+            DaybookTitle(title: isToday ? "Today" : "Schedule", motif: .book,
+                         subtitle: DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).day().month(.wide)),
+                         titleID: "today.title")
             if !store.journal.protocolPeptides.isEmpty && store.journal.protocolPeptides.count < TrackedPeptide.limit {
                 Button { addPeptide = .add } label: {
-                    Label("Peptide", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(SetupTheme.ink)
-                        .padding(.horizontal, 14).frame(minHeight: 40)
-                        .background(SetupTheme.surface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(SetupTheme.border))
+                    Image(systemName: "plus").font(.body.weight(.semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(width: 44, height: 44)
+                        .daybookCard(radius: 22)
                 }
                 .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("Add a peptide")
@@ -108,26 +101,26 @@ struct HomeView: View {
         return AppCard(padding: 22) {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(dayTitle).font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.muted)
+                    Text(dayTitle).font(.subheadline.weight(.medium)).foregroundStyle(Daybook.muted)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(isFuture ? scheduled.count : recorded)").font(.system(size: 44, weight: .bold)).contentTransition(.numericText())
                         if !isFuture {
-                            Text("/ \(scheduled.count)").font(.system(size: 22, weight: .semibold)).foregroundStyle(SetupTheme.muted)
+                            Text("/ \(scheduled.count)").font(.system(size: 22, weight: .semibold)).foregroundStyle(Daybook.muted)
                         }
                     }.tracking(-1)
                     Text(isFuture ? "planned" : "\(taken) taken · \(skipped) skipped")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
-                .foregroundStyle(SetupTheme.ink)
+                .foregroundStyle(Daybook.ink)
                 Spacer()
-                DoseRing(fraction: Double(recorded) / Double(scheduled.count), lineWidth: 9,
-                         tint: complete ? SetupTheme.success : SetupTheme.ink) {
-                    Image(systemName: complete ? "checkmark" : "syringe")
+                DoseRing(fraction: Double(recorded) / Double(scheduled.count), lineWidth: 6,
+                         tint: Daybook.cobalt) {
+                    Image(systemName: complete ? "checkmark" : "calendar")
                         .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(complete ? SetupTheme.success : SetupTheme.ink)
+                        .foregroundStyle(Daybook.cobalt)
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .frame(width: 96, height: 96)
+                .frame(width: 72, height: 72)
             }
         }
         .accessibilityElement(children: .combine)
@@ -143,22 +136,22 @@ struct HomeView: View {
             else { selectedDay = slot.dayKey }
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "clock").font(.system(size: 15, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    .frame(width: 36, height: 36).background(SetupTheme.surface, in: Circle())
+                Image(systemName: "clock").font(.system(size: 15, weight: .semibold)).foregroundStyle(Daybook.ink)
+                    .frame(width: 36, height: 36).background(Daybook.surface, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Next dose").font(.caption).foregroundStyle(SetupTheme.muted)
+                    Text("Next dose").font(.caption).foregroundStyle(Daybook.muted)
                     HStack(spacing: 6) {
                         PeptideDot(color: slot.peptide.displayColor)
                         Text([slot.peptide.name, slot.peptide.amountText].compactMap { $0 }.joined(separator: " · "))
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
                     }
                 }
                 Spacer()
-                Text(when).font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(SetupTheme.muted)
+                Text(when).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Daybook.muted)
             }
             .padding(12)
-            .background(SetupTheme.iconTile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .daybookCard(fill: Daybook.sage, raised: false, radius: 18)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -188,10 +181,10 @@ struct HomeView: View {
     private var emptyProtocol: some View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Your protocol is empty").font(.headline).foregroundStyle(SetupTheme.ink)
+                Text("Your protocol is empty").font(.headline).foregroundStyle(Daybook.ink)
                 Text("Add each peptide with the schedule you’ve chosen. Along keeps track of every dose from there.")
-                    .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
-                SetupPrimaryButton(title: "Add a peptide", symbol: "plus", identifier: "today.add-peptide") { showPeptides = true }
+                    .font(.subheadline).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
+                SetupPrimaryButton(title: "Add a peptide", symbol: "plus", identifier: "today.add-peptide") { addPeptide = .add }
             }
         }
     }
@@ -289,20 +282,19 @@ private struct DoseRow: View {
             }
             if !isFuture, slot.log == nil {
                 Button(action: log) {
-                    Text(isToday ? "Log as taken" : "Add record")
+                    Text(isToday ? "Log dose" : "Add record")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(SetupTheme.inverseInk)
+                        .foregroundStyle(Daybook.onCobalt)
                         .padding(.horizontal, 14).frame(minHeight: 44)
-                        .background(SetupTheme.ink, in: Capsule())
+                        .background(Daybook.cobalt, in: Capsule())
                 }
                 .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("\(isToday ? "Log as taken" : "Add record"), \(slot.peptide.name), \(slot.time?.text ?? "")")
                 .accessibilityIdentifier("\(rowID).toggle")
             }
         }
-        .padding(14)
-        .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(slot.isTaken ? SetupTheme.ink : SetupTheme.border))
+        .padding(.horizontal, 17).padding(.vertical, 15)
+        .daybookCard(fill: slot.log == nil ? Daybook.surface : Daybook.sage, raised: slot.log == nil)
         .contextMenu {
             if !isFuture, slot.log == nil, !slot.isExtra {
                 Button(action: skip) { Label("Skip this dose", systemImage: "forward") }
@@ -312,24 +304,26 @@ private struct DoseRow: View {
 
     private var information: some View {
         HStack(spacing: 12) {
-            PeptideBadge(name: slot.peptide.name, color: slot.peptide.displayColor, dimmed: slot.isSkipped)
+            PeptideDot(color: slot.peptide.displayColor, size: 9)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(slot.peptide.name).font(.body.weight(.semibold))
-                Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted)
+                Text(detail).font(.footnote).foregroundStyle(Daybook.muted)
                 if let lastSite {
-                    Text(lastSite).font(.footnote).foregroundStyle(SetupTheme.muted)
+                    Text(lastSite).font(.footnote).foregroundStyle(Daybook.muted)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(SetupTheme.ink)
+        .foregroundStyle(Daybook.ink)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 }
 
-/// Scrollable strip of days with a completion ring under each date.
+/// Dates with scheduled doses show a small completion bar.
 struct DayStrip: View {
+    @ScaledMetric(relativeTo: .caption) private var minimumCellWidth: CGFloat = 44
+    @ScaledMetric(relativeTo: .body) private var numberSize: CGFloat = 36
     var selected: String
     var today: String
     var fraction: (String) -> Double?
@@ -341,35 +335,54 @@ struct DayStrip: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(days, id: \.self) { key in cell(key) }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(days, id: \.self) { key in
+                        cell(key)
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                max(44, minimumCellWidth, (width - 24) / 7)
+                            }
+                            .id(key)
+                    }
+                }
             }
-            .padding(.horizontal, 2)
+            .defaultScrollAnchor(.trailing)
+            .onChange(of: selected, initial: true) { _, day in
+                proxy.scrollTo(day, anchor: .center)
+            }
         }
-        .defaultScrollAnchor(.trailing)
         .sensoryFeedback(.selection, trigger: selected)
     }
 
     private func cell(_ key: String) -> some View {
         let isSelected = key == selected, isFuture = key > today
-        let weekday = DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.narrow))
+        let completion = fraction(key)
+        let weekday = DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.abbreviated))
         let number = DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.day())
         return Button { select(key) } label: {
             VStack(spacing: 6) {
-                Text(weekday).font(.caption2.weight(.semibold)).foregroundStyle(isSelected ? SetupTheme.ink : SetupTheme.muted)
-                DoseRing(fraction: fraction(key), lineWidth: 3, tint: isFuture ? SetupTheme.disabled : SetupTheme.ink) {
-                    Text(number).font(.system(size: 14, weight: key == today ? .bold : .medium))
-                        .foregroundStyle(isFuture ? SetupTheme.muted : SetupTheme.ink)
-                }
-                .frame(width: 34, height: 34)
+                Text(weekday).font(.caption.weight(.medium)).foregroundStyle(isSelected ? Daybook.ink : Daybook.muted)
+                    .fixedSize()
+                Text(number).font(.body.weight(key == today || isSelected ? .bold : .medium))
+                    .foregroundStyle(isSelected ? Daybook.onCobalt : (isFuture ? Daybook.muted : Daybook.ink))
+                    .fixedSize().frame(minWidth: numberSize, minHeight: numberSize)
+                    .background(isSelected ? Daybook.cobalt : Color.clear,
+                                in: RoundedRectangle(cornerRadius: numberSize * 0.36, style: .continuous))
+                Capsule().fill(Daybook.cobalt.opacity(0.55))
+                    .frame(width: 14, height: 3)
+                    .overlay(alignment: .leading) {
+                        if let value = completion {
+                            Capsule().fill(Daybook.cobalt).frame(width: 14 * value, height: 3)
+                        }
+                    }
+                    .opacity(completion == nil ? 0 : 1)
             }
-            .padding(.vertical, 8).frame(width: 46)
-            .background(isSelected ? SetupTheme.surface : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(isSelected ? SetupTheme.border : .clear))
+            .padding(.vertical, 4).frame(maxWidth: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.wide).day().month(.wide)))
+        .accessibilityValue(completion.map { "\(Int(($0 * 100).rounded())) percent recorded" } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("today.day.\(key)")
     }

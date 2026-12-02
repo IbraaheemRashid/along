@@ -144,6 +144,17 @@ import Foundation
         expect(await reloaded.sync(sources: [daily, weekly]) && reloaded.isScheduled && fake.requestCount == 1, "Sync reschedules without prompting again")
         expect(await store.save(preferences, sources: [daily, weekly]) && fake.requestCount == 1, "A second save with authorization does not ask again")
 
+        let dateFormatter = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        let expiryDay = Calendar.current.date(byAdding: .day, value: 10, to: Date())!
+        let batchOnly = BatchExpiryReminderSource(id: "batch-only", name: "Sample", expiryKey: expiryDay.formatted(dateFormatter))
+        expect(await store.save(preferences, sources: [], batchExpiries: [batchOnly]), "A batch expiry can be saved without scheduled doses")
+        expect(!fake.pending.isEmpty && store.isScheduled && store.statusText.contains("scheduled"), "Batch-only inventory reports the verified pending reminders")
+        expect(await store.save(preferences, sources: [daily], batchExpiries: [batchOnly]) && store.isScheduled, "Combined dose and batch reminders report their whole pending set")
+        fake.permission = .notDetermined
+        let promptsBeforeSync = fake.requestCount
+        expect(!(await store.sync(sources: [daily])) && fake.requestCount == promptsBeforeSync, "Background protocol changes never request notification permission")
+        fake.permission = .authorized
+
         fake.holdNextReplace = true
         let earlierProfile = Task { await store.sync(sources: [daily]) }
         while fake.inFlightReplace == nil { await Task.yield() }
@@ -182,7 +193,7 @@ import Foundation
         let corrupt = ReminderStore(defaults: defaults, client: fake, arguments: [])
         let corruptSaved = await corrupt.save(preferences, sources: [daily])
         expect(corrupt.message != nil && !corruptSaved, "Unreadable settings do not enable reminders")
-        expect(await corrupt.save(ReminderPreferences()) && corrupt.message == "Dose reminders are off.", "Explicit off recovers unreadable reminder settings")
+        expect(await corrupt.save(ReminderPreferences()) && corrupt.message == "Reminders are off.", "Explicit off recovers unreadable reminder settings")
         print("PASS: \(checks) reminder checks; all system interactions mocked")
     }
 }

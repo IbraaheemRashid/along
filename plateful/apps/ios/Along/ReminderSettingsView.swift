@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReminderSettingsView: View {
+    var onSaved: (() -> Void)? = nil
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(\.scenePhase) private var scenePhase
@@ -27,6 +28,7 @@ struct ReminderSettingsView: View {
             }
             .tint(SetupTheme.ink)
             .frame(minHeight: 44)
+            .disabled(!reminders.deliveryEnabled)
             .accessibilityIdentifier("reminders.enabled")
 
             if draft.enabled {
@@ -82,7 +84,9 @@ struct ReminderSettingsView: View {
 
             SetupPrimaryButton(title: reminders.isBusy ? "Saving…" : "Save reminders", symbol: "bell",
                                enabled: !reminders.isBusy && reminders.deliveryEnabled, identifier: "reminders.save") {
-                Task { await reminders.save(draft, sources: sources, batchExpiries: batches) }
+                Task {
+                    if await reminders.save(draft, sources: sources, batchExpiries: batches) { onSaved?() }
+                }
             }
             .opacity(reminders.deliveryEnabled ? 1 : 0.5)
 

@@ -36,7 +36,7 @@ struct ProgressWeightView: View {
             } else {
                 AppCard {
                     Text("Log a weight when you want a trend. It’s optional.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
             }
             SetupPrimaryButton(title: "Log weight", identifier: "progress.weight.log", action: logWeight)
@@ -51,14 +51,14 @@ struct ProgressWeightView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Latest").font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        Text("Latest weight").font(.subheadline).foregroundStyle(Daybook.muted)
                         HStack(alignment: .lastTextBaseline, spacing: 3) {
-                            Text(text(value(latest))).font(.system(size: 44, weight: .bold)).tracking(-1)
-                            Text(unit.rawValue).font(.system(.title3, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                            Text(text(value(latest))).font(.system(.largeTitle, design: .serif)).tracking(-1).monospacedDigit()
+                            Text(unit.rawValue).font(.system(.title3, weight: .bold)).foregroundStyle(Daybook.muted)
                         }
-                        .foregroundStyle(SetupTheme.ink)
+                        .foregroundStyle(Daybook.ink)
                         if let change = changeText(points) {
-                            Text(change).font(.subheadline).foregroundStyle(SetupTheme.muted)
+                            Text(change).font(.subheadline).foregroundStyle(Daybook.muted)
                                 .accessibilityIdentifier("progress.weight.change")
                         }
                     }
@@ -68,22 +68,22 @@ struct ProgressWeightView: View {
                         Text("\(day(selected)) · \(text(value(selected))) \(unit.rawValue)")
                             .font(.footnote.weight(.semibold)).foregroundStyle(SetupTheme.inverseInk)
                             .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(SetupTheme.ink, in: Capsule())
+                            .background(Daybook.ink, in: Capsule())
                             .accessibilityIdentifier("progress.weight.selected")
                     }
                 }
                 if points.count >= 2 { chart(points, selected: selected) }
                 else {
                     Text(points.isEmpty ? "No weights in this range." : "Log one more weight in this range to see a trend.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
                 HStack(spacing: 8) {
                     ForEach(Range.allCases) { option in
                         Button { range = option; selectedDate = nil } label: {
                             Text(option.rawValue).font(.system(.subheadline, weight: .semibold))
-                                .foregroundStyle(range == option ? SetupTheme.inverseInk : SetupTheme.ink)
-                                .frame(maxWidth: .infinity, minHeight: 40)
-                                .background(range == option ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
+                                .foregroundStyle(range == option ? Daybook.onCobalt : Daybook.muted)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(range == option ? Daybook.cobalt : Daybook.paper, in: Capsule())
                         }
                         .buttonStyle(SetupPressStyle())
                         .accessibilityAddTraits(range == option ? .isSelected : [])
@@ -110,21 +110,21 @@ struct ProgressWeightView: View {
             ForEach(points) { entry in
                 AreaMark(x: .value("Day", entry.displayDate), yStart: .value("Base", low), yEnd: .value("Weight", value(entry)))
                     .interpolationMethod(.linear)
-                    .foregroundStyle(LinearGradient(colors: [SetupTheme.ink.opacity(0.12), SetupTheme.ink.opacity(0.0)], startPoint: .top, endPoint: .bottom))
+                    .foregroundStyle(LinearGradient(colors: [Daybook.cobalt.opacity(0.12), Daybook.cobalt.opacity(0.0)], startPoint: .top, endPoint: .bottom))
                 LineMark(x: .value("Day", entry.displayDate), y: .value("Weight", value(entry)))
                     .interpolationMethod(.linear)
-                    .foregroundStyle(SetupTheme.ink)
+                    .foregroundStyle(Daybook.cobalt)
                     .lineStyle(StrokeStyle(lineWidth: 2.5))
                 PointMark(x: .value("Day", entry.displayDate), y: .value("Weight", value(entry)))
                     .symbol {
-                        Circle().fill(entry.id == selected?.id ? SetupTheme.ink : SetupTheme.surface)
-                            .overlay(Circle().strokeBorder(SetupTheme.ink, lineWidth: 2))
+                        Circle().fill(entry.id == selected?.id ? Daybook.cobalt : Daybook.surface)
+                            .overlay(Circle().strokeBorder(Daybook.cobalt, lineWidth: 2))
                             .frame(width: entry.id == selected?.id ? 14 : 9, height: entry.id == selected?.id ? 14 : 9)
                     }
             }
             if let selected {
                 RuleMark(x: .value("Selected", selected.displayDate))
-                    .foregroundStyle(SetupTheme.ink)
+                    .foregroundStyle(Daybook.cobalt)
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
         }
@@ -146,17 +146,16 @@ struct ProgressWeightView: View {
                 if index > 0 { Divider().overlay(SetupTheme.border) }
                 HStack {
                     Text(Calendar.current.isDate(entry.displayDate, inSameDayAs: store.referenceDate) ? "Today" : day(entry))
-                        .font(.body).foregroundStyle(SetupTheme.muted)
+                        .font(.body).foregroundStyle(Daybook.muted)
                     Spacer()
-                    Text("\(text(value(entry))) \(unit.rawValue)").font(.system(.body, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                    Text("\(text(value(entry))) \(unit.rawValue)").font(.system(.body, weight: .bold)).foregroundStyle(Daybook.ink)
                 }
                 .padding(.vertical, 14)
                 .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 2)
-        .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+        .daybookCard()
         .accessibilityIdentifier("progress.weight.entries")
     }
 }
@@ -167,6 +166,7 @@ struct ProgressWeightView: View {
 struct ProgressNotesView: View {
     @Environment(JournalStore.self) private var store
     @State private var filter: UUID?
+    @State private var query = ""
     @State private var editor: NoteEditorSheet.Mode?
     @State private var doseEditor: DoseSheet.Mode?
 
@@ -185,13 +185,34 @@ struct ProgressNotesView: View {
     private var items: [Item] {
         let doses = store.journal.protocolLogs.filter { !$0.note.isEmpty }.map(Item.dose)
         let notes = store.journal.journalNotes.map(Item.note)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return (doses + notes)
             .filter { filter == nil || $0.peptideID == filter }
-            .sorted { ($0.dayKey, $0.time) > ($1.dayKey, $1.time) }
+            .filter { term.isEmpty || $0.text.localizedStandardContains(term) }
+            .sorted {
+                if $0.dayKey != $1.dayKey { return $0.dayKey > $1.dayKey }
+                if $0.time != $1.time { return $0.time > $1.time }
+                return $0.id < $1.id
+            }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            SetupPrimaryButton(title: "New note", identifier: "progress.notes.new") { editor = .new(peptideID: filter) }
+            if !store.journal.journalNotes.isEmpty || store.journal.protocolLogs.contains(where: { !$0.note.isEmpty }) || !query.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Daybook.muted).accessibilityHidden(true)
+                    TextField("Search notes", text: $query)
+                        .submitLabel(.search).accessibilityIdentifier("progress.notes.search")
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        }
+                        .foregroundStyle(Daybook.muted).accessibilityLabel("Clear search")
+                    }
+                }
+                .padding(.horizontal, 12).frame(minHeight: 48).daybookCard(raised: false, radius: 14)
+            }
             if !peptides.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -210,8 +231,9 @@ struct ProgressNotesView: View {
             let list = items
             if list.isEmpty {
                 AppCard {
-                    Text(filter == nil ? "Notes you write here, and notes you add to a dose, appear in one place." : "No notes for this peptide yet.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    Text(!query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No notes match your search." :
+                             (filter == nil ? "Your journal notes and dose notes appear here." : "No notes for this peptide yet."))
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
                 .accessibilityIdentifier("progress.notes.empty")
             } else {
@@ -219,9 +241,18 @@ struct ProgressNotesView: View {
                     ForEach(list) { item in row(item) }
                 }
             }
-            SetupPrimaryButton(title: "New note", identifier: "progress.notes.new") { editor = .new(peptideID: filter) }
         }
-        .sheet(item: $editor) { NoteEditorSheet(mode: $0) }
+        .onChange(of: peptides.map(\.id)) { _, ids in
+            if let filter, !ids.contains(filter) { self.filter = nil }
+        }
+        .sheet(item: $editor) { mode in
+            NoteEditorSheet(mode: mode) { saved in
+                if case .new = mode {
+                    query = ""
+                    if filter != nil { filter = saved.peptideID }
+                }
+            }
+        }
         .sheet(item: $doseEditor) { DoseSheet(mode: $0) }
     }
 
@@ -239,20 +270,19 @@ struct ProgressNotesView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
-                    Text(peptide?.name ?? "General").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                    Text(peptide?.name ?? "General").font(.system(.headline, weight: .bold)).foregroundStyle(Daybook.ink)
                     if item.isSample {
-                        Text("Sample").font(.caption2.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+                        Text("Sample").font(.caption2.weight(.semibold)).foregroundStyle(Daybook.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2).background(SetupTheme.tile, in: Capsule())
                     }
                     Spacer()
-                    Text(date).font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    Text(date).font(.subheadline).foregroundStyle(Daybook.muted)
                 }
-                Text(item.text).font(.body).foregroundStyle(SetupTheme.ink)
+                Text(item.text).font(.body).foregroundStyle(Daybook.ink).lineLimit(3)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard()
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
@@ -269,6 +299,7 @@ struct NoteEditorSheet: View {
     }
 
     var mode: Mode
+    var onSaved: (JournalNote) -> Void
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -333,7 +364,7 @@ struct NoteEditorSheet: View {
                     note.text = trimmed
                     note.peptideID = peptideID
                     note.dateKey = DayIdentity.key(for: date) ?? ""
-                    if store.saveNote(note) { dismiss() }
+                    if store.saveNote(note) { onSaved(note); dismiss() }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
                 .background(SetupTheme.surface)

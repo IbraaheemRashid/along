@@ -90,6 +90,7 @@ struct Journal: Codable, Equatable {
     var routineDays: [RoutineDay]?
     // Optional so journals saved before the protocol tracker decode unchanged.
     var peptides: [TrackedPeptide]?
+    var requestedPeptides: [String]?
     var doseLogs: [DoseLog]?
     // Optional so journals and backups saved before the Vault decode unchanged.
     var vaultVials: [VaultVial]?

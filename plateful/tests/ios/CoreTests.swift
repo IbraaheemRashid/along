@@ -115,11 +115,21 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: testRoot) }
         let storeDirectory = testRoot.appendingPathComponent("round-trip", isDirectory: true)
         let store = JournalStore(directory: storeDirectory, arguments: [], clearCredentials: {})
+        expect(store.requestPeptide("  My blend  ") && store.requestPeptide("my BLEND"), "Requests are trimmed and deduplicated")
+        expect(!store.requestPeptide("BPC-157") && !store.requestPeptide(" "), "Known and blank searches cannot create requests")
+        expect(store.journal.requestedPeptides == ["My blend"] && store.journal.protocolPeptides.isEmpty, "A saved request does not change the protocol")
+        let requestBackup = try JournalBackup.make(from: store.journal).encoded()
+        let requestRestore = try JournalBackup.decode(requestBackup).restoring(into: Journal())
+        expect(requestRestore.requestedPeptides == ["My blend"], "Saved peptide requests survive manual backup and restore")
+        var duplicateRequestJournal = store.journal
+        duplicateRequestJournal.requestedPeptides = ["My blend", "my blend"]
+        expect((try? JournalBackup.make(from: duplicateRequestJournal)) == nil, "Malformed duplicate requests are refused on backup")
         store.onboardingDraft = readyDraft()
         expect(store.onboardingEntry == nil, "Draft-only examples are not presented as persisted journal entries")
         store.onboardingDraft.step = 4
         store.onboardingDraft.name = "Ada B"
         let resumed = JournalStore(directory: storeDirectory, arguments: [], clearCredentials: {})
+        expect(resumed.hasRequestedPeptide("My blend"), "Saved requests persist after relaunch")
         expect(resumed.onboardingDraft == store.onboardingDraft && resumed.onboardingDraft.step == 4, "Back navigation and answer edits autosave and resume exactly")
         resumed.onboardingDraft.step = 22
         let entryTime = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
@@ -182,6 +192,17 @@ import Foundation
         protected.resetOnboarding()
         expect(protected.journal.checkIns == existing.checkIns && protected.saveOnboardingDraft(), "Explicitly restarting setup recovers the draft while preserving journal records")
         #if DEBUG
+        let historyDirectory = testRoot.appendingPathComponent("history-preview", isDirectory: true)
+        let historyArguments = ["--ui-testing", "--review-history"]
+        let firstPreview = JournalStore(directory: historyDirectory, arguments: historyArguments, clearCredentials: {})
+        expect(firstPreview.journal.hasSampleData && firstPreview.selectedTab == 1 && firstPreview.progressSegmentRequest == "history", "A fresh review opens a labelled sample at Progress → History")
+        let firstSampleIDs = firstPreview.journal.protocolLogs.map(\.id)
+        let resumedPreview = JournalStore(directory: historyDirectory, arguments: historyArguments, clearCredentials: {})
+        expect(!firstSampleIDs.isEmpty && resumedPreview.journal.protocolLogs.map(\.id) == firstSampleIDs, "Reopening the review preserves the same sample records")
+        let protectedHistory = JournalStore(directory: legacyDirectory, arguments: historyArguments, clearCredentials: {})
+        expect(protectedHistory.journal.checkIns == existing.checkIns && !protectedHistory.journal.hasSampleData, "A review launch preserves existing journal records")
+        let ordinaryHistory = JournalStore(directory: testRoot.appendingPathComponent("ordinary-history"), arguments: ["--review-history"], clearCredentials: {})
+        expect(!ordinaryHistory.journal.hasOnboarded && ordinaryHistory.selectedTab == 0, "Opening the ordinary app does not seed review data")
         for flag in ["--ui-testing", "--onboarding-step", "--review-onboarding"] {
             var credentialClears = 0
             let directory = testRoot.appendingPathComponent("credential-isolation-\(flag)", isDirectory: true)

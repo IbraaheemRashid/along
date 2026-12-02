@@ -151,7 +151,8 @@ struct VaultAmountSheet: View {
                                 .focused($focused)
                                 .font(.system(size: 64, weight: .bold)).tracking(-2)
                                 .multilineTextAlignment(.center)
-                                .fixedSize()
+                                .minimumScaleFactor(0.5)
+                                .frame(maxWidth: .infinity)
                                 .foregroundStyle(SetupTheme.ink)
                                 .accessibilityLabel("Millilitres left")
                                 .accessibilityIdentifier("vault.amount.field")
@@ -204,7 +205,7 @@ struct VaultAmountSheet: View {
         .onAppear { if text.isEmpty { text = Vault.ml(info.last) } }
         .confirmationDialog(info.isVial ? "Is this vial finished?" : "Is this bottle finished?", isPresented: $askFinish, titleVisibility: .visible) {
             Button("Mark as finished") {
-                if save(0) && finish() { store.showToast("Moved to Used up"); dismiss() }
+                if finishAtZero() { store.showToast("Moved to Used up"); dismiss() }
             }
             .accessibilityIdentifier("vault.amount.finish")
             Button("Save 0 ml") { if save(0) { dismiss() } }
@@ -224,10 +225,8 @@ struct VaultAmountSheet: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func step(_ delta: Double, _ info: Info) {
-        let base = min(max(value ?? info.last, 0), info.total)
-        let next = min(max(((base + delta) * 10).rounded() / 10, 0), info.total)
-        text = Vault.ml(next)
+    private func step(_ delta: Decimal, _ info: Info) {
+        text = Vault.ml(Vault.steppedML(value ?? info.last, by: delta, upTo: info.total))
     }
 
     private func save(_ ml: Double) -> Bool {
@@ -237,10 +236,10 @@ struct VaultAmountSheet: View {
         }
     }
 
-    private func finish() -> Bool {
+    private func finishAtZero() -> Bool {
         switch target {
-        case .vial(let id): store.finishVial(id)
-        case .bottle(let id): store.finishBottle(id)
+        case .vial(let id): store.finishVial(id, recordingZero: true)
+        case .bottle(let id): store.finishBottle(id, recordingZero: true)
         }
     }
 }
@@ -394,6 +393,7 @@ struct VaultOpenBottleSheet: View {
 struct VaultAddSheet: View {
     enum Kind: Hashable { case vials, bacWater }
     var initialKind: Kind = .vials
+    var onAdded: (Kind) -> Void
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var kind: Kind?
@@ -422,7 +422,7 @@ struct VaultAddSheet: View {
         }
         .background(SetupTheme.surface)
         .presentationDetents([.large])
-        .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
+        .sheet(isPresented: $showPeptides) { PeptideEditor(mode: .add) }
         .onAppear { if peptideID == nil, let first = peptides.first { choose(first) } }
         .onChange(of: peptides.map(\.id)) { _, ids in
             if peptideID == nil || !ids.contains(peptideID!), let first = peptides.first { choose(first) }
@@ -516,6 +516,7 @@ struct VaultAddSheet: View {
                 guard let amount else { return }
                 if store.addVials(peptideID: peptide.id, count: count, labelAmount: amount, unit: unit,
                                   addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                    onAdded(.vials)
                     store.showToast(count == 1 ? "1 vial added" : "\(count) vials added")
                     dismiss()
                 }
@@ -558,6 +559,7 @@ struct VaultAddSheet: View {
         SetupPrimaryButton(title: count == 1 ? "Add 1 bottle" : "Add \(count) bottles", enabled: ready, identifier: "vault.add.save") {
             guard let size else { return }
             if store.addBottles(count: count, sizeML: size, addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                onAdded(.bacWater)
                 store.showToast(count == 1 ? "1 bottle added" : "\(count) bottles added")
                 dismiss()
             }

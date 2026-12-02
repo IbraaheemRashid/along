@@ -11,6 +11,17 @@ import Foundation
         }
         let morning = DoseTime(hour: 8, minute: 0), evening = DoseTime(hour: 20, minute: 30)
 
+        let english = Locale(identifier: "en_GB")
+        expect(AmountFormat.text(0.00014, locale: english) == "0.00014", "Small recorded amounts are legible")
+        for locale in [english, Locale(identifier: "de_DE"), Locale(identifier: "ar_EG")] {
+            for value in [0.00014, 1.0000000000000002, 0.12345678901234566, Double.leastNonzeroMagnitude, TrackedPeptide.maximumAmount] {
+                expect(AmountFormat.parse(AmountFormat.text(value, locale: locale), locale: locale) == value,
+                       "An editor round-trips the stored amount in \(locale.identifier)")
+            }
+        }
+        expect(AmountFormat.parse(" 1,23456 ") == 1.23456 && AmountFormat.parse("1e-5") == 0.00001, "Dose input keeps comma and exponent support")
+        expect(AmountFormat.parse("1.0.2") == nil && AmountFormat.parse("nan") == nil, "Invalid dose text cannot be saved")
+
         // Schedules
         expect(ProtocolSchedule.weekday(of: "2026-11-04") == 4, "Day keys resolve to the right weekday")
         expect(ProtocolSchedule.days(from: "2026-10-30", to: "2026-11-04") == 5, "Day differences cross month boundaries")
@@ -44,6 +55,27 @@ import Foundation
         expect(ref.researchAttention >= 90 && Peptide.reference(for: "Unknown blend").practicalUse <= 40, "Reference bands cover known and custom peptides")
         expect(PeptideReference.disclaimer.lowercased().contains("not medical advice"), "Reference copy stays non-clinical")
 
+        // History navigation groups by the saved civil date, including dates
+        // on the other side of midnight from the timestamp in this timezone.
+        let late = ISO8601DateFormatter().date(from: "2026-11-01T00:15:00Z")!
+        let prior = DoseLog(peptideID: daily.id, dayKey: "2026-10-31", status: .taken, takenAt: late)
+        let first = DoseLog(peptideID: weekly.id, dayKey: "2026-11-01", status: .skipped, takenAt: late)
+        let extra = DoseLog(peptideID: daily.id, dayKey: "2026-11-01", takenAt: late.addingTimeInterval(600))
+        let history = DoseHistory(logs: [first, prior, extra])
+        expect(history.months == ["2026-11", "2026-10"], "Recorded months are newest first")
+        expect(history.daysByMonth["2026-10"] == ["2026-10-31"] && history.recordsByDay["2026-10-31"] == [prior], "Travel preserves the originally recorded civil month")
+        expect(history.recordsByDay["2026-11-01"] == [extra, first], "Several entries share one day and retain their recorded order and status")
+        let filtered = DoseHistory(logs: [first, prior, extra], peptideID: weekly.id)
+        expect(filtered.months == ["2026-11"] && filtered.recordsByDay["2026-11-01"] == [first], "A peptide filter scopes both archive navigation and day details")
+        expect(DoseHistory(logs: []).months.isEmpty && DoseHistory(logs: [prior], peptideID: weekly.id).daysByMonth.isEmpty, "Empty journals and empty filter results produce no archive dates")
+        let monthStart = "2026-10-01"
+        let keys = (0..<31).map { ProtocolSchedule.key(monthStart, adding: $0)! }
+        let fullJournal = (0..<DoseLog.limit).map { offset in
+            DoseLog(peptideID: daily.id, dayKey: keys[offset % keys.count], takenAt: late.addingTimeInterval(Double(offset)))
+        }
+        let fullArchive = DoseHistory(logs: fullJournal)
+        expect(fullArchive.daysByMonth["2026-10"] == Array(keys.reversed()) && fullArchive.recordsByDay.values.reduce(0) { $0 + $1.count } == DoseLog.limit, "All 20,000 entries remain reachable through 31 distinct dates")
+
         // Colours
         expect((8...10).contains(PeptideColor.allCases.count), "A small, distinct set of swatches")
         expect(Set(PeptideColor.allCases.map { "\($0.rgb)" }).count == PeptideColor.allCases.count, "Every swatch is a different colour")
@@ -65,6 +97,28 @@ import Foundation
         var tealPeptide = TrackedPeptide(name: "BPC-157", startKey: "2026-11-01"); tealPeptide.color = .teal
         let tealRoundTrip = try JSONDecoder().decode(TrackedPeptide.self, from: JSONEncoder().encode(tealPeptide))
         expect(tealRoundTrip.color == .teal && tealRoundTrip.displayColor == .teal && tealRoundTrip.isValid, "A chosen colour survives a round trip and wins over the default")
+
+        // Fixed, fictional Dev Lab vial.
+        var sample = SyringeSample()
+        expect(sample.reading == .empty, "No initial sample amount")
+        sample.amountText = "0,5"
+        expect(sample.reading == .inRange(milligrams: 0.5, volume: 0.1, marks: 10), "A typed amount moves the sample plunger")
+        sample.changeUnit(to: .mcg)
+        expect(sample.amountText == "500" && sample.reading == .inRange(milligrams: 0.5, volume: 0.1, marks: 10), "Changing unit preserves quantity")
+        for mark in 0...SyringeSample.capacity {
+            sample.move(to: mark)
+            let volume = Decimal(mark) / 100
+            expect(sample.reading == .inRange(milligrams: volume * 5, volume: volume, marks: Decimal(mark)), "Every sample mark round-trips")
+        }
+        sample.changeUnit(to: .mg)
+        sample.amountText = "0.525"
+        expect(sample.reading == .inRange(milligrams: 0.525, volume: 0.105, marks: 10.5), "Typed amounts between marks remain exact")
+        sample.amountText = "2.51"
+        expect(sample.reading == .overCapacity, "Oversized entries are not drawn on the sample barrel")
+        for invalid in ["-1", "1 mg", "1.0.2", "NaN", "1e2", "."] {
+            sample.amountText = invalid
+            expect(sample.reading == .invalid, "Invalid sample input clears the mark")
+        }
 
         // Slots, adherence and next dose
         let peptides = [daily, weekly, interval, paused]

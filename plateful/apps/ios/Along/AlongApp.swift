@@ -26,7 +26,29 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
     }
 }
 
-@main struct AlongApp: App {
+@main
+private enum AlongEntry {
+    @MainActor static func main() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--feature-lab") {
+            AlongFeatureLabApp.main()
+            return
+        }
+        #endif
+        AlongApp.main()
+    }
+}
+
+#if DEBUG
+/// Start at the scenario picker before the normal app opens a journal or configures its services.
+private struct AlongFeatureLabApp: App {
+    var body: some Scene {
+        WindowGroup { DevLabView(isStandalone: true) }
+    }
+}
+#endif
+
+struct AlongApp: App {
     @UIApplicationDelegateAdaptor(AlongNotificationDelegate.self) private var notificationDelegate
     @State private var journals: AccountJournals
     @State private var reminders: ReminderStore
@@ -124,6 +146,7 @@ struct RootView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(CloudSync.self) private var cloudSync
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var reminderSheet: DoseSheet.Mode?
     var showsDevTools = true
@@ -151,21 +174,35 @@ struct RootView: View {
                 ProgressView("Opening your space…").frame(maxWidth: .infinity, maxHeight: .infinity).pageBackground()
             } else if store.journal.hasOnboarded && (billing.isEntitled || previewAccess) {
                 VStack(spacing: 0) {
-                    if previewAccess {
-                        Text(store.journal.hasSampleData ? "Design preview · sample records" : "Design preview · local journal")
-                            .font(.caption.weight(.medium))
-                            .frame(maxWidth: .infinity).padding(.vertical, 4)
-                            .background(SetupTheme.tile)
-                            .accessibilityIdentifier("journal.preview")
+                    if previewAccess || !typeSize.isAccessibilitySize {
+                        HStack(spacing: 8) {
+                            if !typeSize.isAccessibilitySize {
+                                Image(systemName: "book.closed.fill").foregroundStyle(Daybook.cobalt)
+                                    .accessibilityHidden(true)
+                                Text("Along").font(.system(.title3, design: .serif, weight: .semibold))
+                                Text("Daybook").font(.system(.subheadline, design: .serif).italic())
+                                    .foregroundStyle(Daybook.muted)
+                                Spacer(minLength: 4)
+                            }
+                            if previewAccess {
+                                Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")
+                                    .font(.caption.weight(.medium)).foregroundStyle(Daybook.muted)
+                                    .accessibilityIdentifier("journal.preview")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(Daybook.ink)
+                        .padding(.horizontal, 20).padding(.vertical, 5)
+                        .background(Daybook.paper)
                     }
                     TabView(selection: $store.selectedTab) {
                         HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
                         ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(1)
-                        VaultView().tabItem { Label("Vault", systemImage: "cross.vial.fill") }.tag(2)
+                        VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(2)
                         SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
                     }
                 }
-                .tint(SetupTheme.ink)
+                .tint(Daybook.cobalt)
                 .sheet(item: $reminderSheet) { DoseSheet(mode: $0) }
                 .onChange(of: ReminderInbox.shared.pending, initial: true) { _, destination in
                     guard let destination else { return }

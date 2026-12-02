@@ -33,11 +33,11 @@ struct InjectionSitePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !isReview { header }
+            if isReview { areaChips.padding(.bottom, 12) } else { header }
             tile
+                .frame(minHeight: isReview ? 260 : nil)
                 .padding(.horizontal, 16)
-            areaChips
-                .padding(.top, 12)
+            if !isReview { areaChips.padding(.top, 12) }
             footer
         }
         .background(SetupTheme.surface)
@@ -46,7 +46,7 @@ struct InjectionSitePicker: View {
             if let initial {
                 selected = initial
                 side = initial.side
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.focus(areaID: initial.areaID) }
+                model.focus(areaID: initial.areaID)
             }
         }
     }
@@ -99,7 +99,8 @@ struct InjectionSitePicker: View {
         ZStack {
             if model.isAvailable {
                 BodySceneView(model: model, background: UIColor(SetupTheme.tile)) { area in
-                    if area.side != nil { side = area.side ?? side }
+                    if selected?.areaID != area.id { selected = nil }
+                    if let areaSide = area.side { side = areaSide }
                     model.focus(area)
                 }
                 spotOverlay
@@ -107,7 +108,7 @@ struct InjectionSitePicker: View {
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "figure.stand").font(.system(size: 40)).foregroundStyle(SetupTheme.muted)
-                    Text("The 3D body couldn’t load. Pick an area below.").font(.footnote).foregroundStyle(SetupTheme.muted)
+                    Text("The 3D body couldn’t load. Choose an area to continue.").font(.footnote).foregroundStyle(SetupTheme.muted)
                 }
             }
             VStack {
@@ -197,18 +198,24 @@ struct InjectionSitePicker: View {
     private func quadrantLabels(_ area: BodySiteManifest.Area) -> some View {
         ForEach(AbdomenQuadrant.allCases) { quadrant in
             ForEach(BodySide.allCases) { side in
-                let ids = area.spots.map(\.id).filter { $0.hasPrefix("abdomen.\(side.rawValue).\(quadrant.rawValue).") }
-                let points = ids.compactMap { model.spotPoints[$0] }
-                if !points.isEmpty {
-                    let x = points.map(\.x).reduce(0, +) / CGFloat(points.count)
-                    let y = quadrant == .upper ? (points.map(\.y).min() ?? 0) - 30 : (points.map(\.y).max() ?? 0) + 30
+                if let point = labelPosition(in: area, quadrant: quadrant, side: side) {
                     Text("\(quadrant.title) \(side.rawValue)")
                         .font(.caption.weight(.semibold)).foregroundStyle(Self.onBody.opacity(0.75))
-                        .position(x: x, y: y)
+                        .position(point)
                         .accessibilityHidden(true)
                 }
             }
         }
+    }
+
+    private func labelPosition(in area: BodySiteManifest.Area, quadrant: AbdomenQuadrant, side: BodySide) -> CGPoint? {
+        let prefix = "abdomen.\(side.rawValue).\(quadrant.rawValue)."
+        let points = area.spots.filter { $0.id.hasPrefix(prefix) }.compactMap { model.spotPoints[$0.id] }
+        guard let first = points.first else { return nil }
+        let x = points.reduce(CGFloat.zero) { $0 + $1.x } / CGFloat(points.count)
+        let heights = points.map(\.y)
+        let y = quadrant == .upper ? (heights.min() ?? first.y) - 30 : (heights.max() ?? first.y) + 30
+        return CGPoint(x: x, y: y)
     }
 
     // MARK: Areas
@@ -309,13 +316,14 @@ struct InjectionSitePicker: View {
                         .foregroundStyle(side == value ? SetupTheme.inverseInk : SetupTheme.ink)
                         .padding(.horizontal, 14).frame(minHeight: 34)
                         .background(side == value ? SetupTheme.ink : Color.clear, in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityAddTraits(side == value ? .isSelected : [])
                 .accessibilityIdentifier("site.side.\(value.rawValue)")
             }
         }
-        .padding(3)
-        .background(SetupTheme.tile, in: Capsule())
+        .padding(.horizontal, 3)
+        .background { Capsule().fill(SetupTheme.tile).padding(.vertical, 2) }
     }
 
     private func legend(_ color: Color, _ title: String) -> some View {

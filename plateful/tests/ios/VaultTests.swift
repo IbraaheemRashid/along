@@ -87,8 +87,21 @@ import Foundation
         expect(Vault.parse("1,2") == 1.2 && Vault.parse("1.25") == 1.25 && Vault.parse("0") == 0, "Amounts accept a comma or a point")
         expect(Vault.parse("") == nil && Vault.parse("1.2.3") == nil && Vault.parse("-1") == nil && Vault.parse("abc") == nil, "Malformed amounts are rejected")
         let english = Locale(identifier: "en_GB"), german = Locale(identifier: "de_DE")
-        expect(Vault.ml(1.2, locale: english) == "1.2" && Vault.ml(2, locale: english) == "2" && Vault.ml(0.126, locale: english) == "0.13", "Amounts show up to two decimals with no trailing zeros")
+        expect(Vault.ml(1.2, locale: english) == "1.2" && Vault.ml(2, locale: english) == "2" && Vault.ml(0.126, locale: english) == "0.126", "Vault shows the entered amount without rounding or trailing zeros")
         expect(Vault.ml(1.5, locale: german) == "1,5", "Amounts follow the locale's decimal separator")
+
+        for locale in [english, german, Locale(identifier: "ar_EG")] {
+            for value in [0.004, 1.23456, 1000.25] {
+                expect(Vault.parse(Vault.ml(value, locale: locale), locale: locale) == value,
+                       "Opening and saving an unchanged amount is lossless in \(locale.identifier)")
+            }
+        }
+        expect(Vault.parse("1e2") == nil && Vault.parse("0x10") == nil, "Vault input remains decimal only")
+
+        expect(Vault.steppedML(0.126, by: 0.1, upTo: 1) == 0.226, "Adding a tenth preserves finer digits")
+        expect(Vault.steppedML(0.226, by: -0.1, upTo: 1) == 0.126, "Removing a tenth restores the original quantity")
+        expect(Vault.steppedML(0.2, by: 0.1, upTo: 1) == 0.3, "Stepping a decimal does not add binary rounding digits")
+        expect(Vault.steppedML(0.004, by: -0.1, upTo: 1) == 0 && Vault.steppedML(0.97, by: 0.1, upTo: 1) == 1, "Manual steps respect both inventory limits")
 
         // MARK: Store operations
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("along-vault-\(UUID().uuidString)", isDirectory: true)
@@ -136,7 +149,9 @@ import Foundation
         expect(store.finishVial(first), "A vial is marked finished")
         expect(store.vial(first)?.state == .finished && store.vial(first)?.finishedKey == today && store.vial(first)?.remainingML == 1.2, "Finishing keeps the last entry")
         expect(store.restoreVial(first) && store.vial(first)?.state == .mixed && store.vial(first)?.remainingML == 1.2, "Restoring a used-up vial returns it to mixed with its last entry")
+        expect(store.finishVial(first, recordingZero: true) && store.restoreVial(first) && store.vial(first)?.remainingML == 0, "Confirming zero stores the amount together with the finish")
         let second = store.journal.vault[1].id
+        expect(!store.finishVial(second, recordingZero: true) && store.vial(second)?.state == .unmixed, "A stale amount sheet cannot finish an unmixed vial")
         expect(store.finishVial(second) && store.restoreVial(second) && store.vial(second)?.state == .unmixed, "Restoring an unmixed vial returns it to not mixed")
         expect(store.removeVial(second) && store.vial(second) == nil && store.journal.vault.count == 2, "A vial can be removed")
 
@@ -159,6 +174,7 @@ import Foundation
         expect(store.updateRemaining(bottleID: firstBottle, ml: 18), "An exact bottle amount is saved")
         expect(store.finishBottle(firstBottle) && store.bottle(firstBottle)?.state == .finished, "A bottle is marked finished")
         expect(store.restoreBottle(firstBottle) && store.bottle(firstBottle)?.remainingML == 18, "Restoring a bottle keeps its last entry")
+        expect(store.finishBottle(firstBottle, recordingZero: true) && store.restoreBottle(firstBottle) && store.bottle(firstBottle)?.remainingML == 0, "An explicitly finished zero bottle restores with zero")
         expect(store.removeBottle(firstBottle) && store.journal.bottles.count == 1, "A bottle can be removed")
 
         // Notes

@@ -122,19 +122,20 @@ enum Vault {
     static func pastKey(_ key: String, now: Date) -> Bool { DayIdentity.isValid(key) && DayIdentity.isNotFuture(key, now: now) }
     static func optionalPastKey(_ key: String?, now: Date) -> Bool { key.map { pastKey($0, now: now) } ?? true }
 
-    /// Locale-formatted millilitres with up to two decimals and no trailing zeros.
     static func ml(_ value: Double, locale: Locale = .current) -> String {
-        value.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        AmountFormat.text(value, locale: locale)
     }
 
-    /// Parses what the person typed, accepting either a comma or a point.
+    /// A step changes the entered quantity by one tenth, including any finer digits.
+    static func steppedML(_ value: Double, by delta: Decimal, upTo total: Double) -> Double {
+        let base = min(max(value, 0), total)
+        let decimal = Decimal(string: String(base), locale: Locale(identifier: "en_US_POSIX")) ?? 0
+        let next = Double(NSDecimalNumber(decimal: decimal + delta).stringValue) ?? base
+        return min(max(next, 0), total)
+    }
+
     static func parse(_ text: String, locale: Locale = .current) -> Double? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
-        let normalized = trimmed.replacingOccurrences(of: ",", with: ".")
-        guard normalized.filter({ $0 == "." }).count <= 1, normalized.allSatisfy({ $0.isNumber || $0 == "." }),
-              let value = Double(normalized), value.isFinite else { return nil }
-        return value
+        AmountFormat.parse(text, locale: locale, decimalOnly: true)
     }
 }
 

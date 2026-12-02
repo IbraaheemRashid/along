@@ -10,6 +10,7 @@ struct SetupFlowView: View {
     @State private var showBackup = false
     @State private var showLocalData = false
     @State private var showSignIn = false
+    @State private var restoreAfterSignIn = false
     @State private var requestingReminders = false
     @State private var completingPurchase = false
     @State private var previousPlan: SetupDraft?
@@ -40,14 +41,15 @@ struct SetupFlowView: View {
         // Keyboard must not resize the setup chrome — that layout thrash was crashing email fields.
         .ignoresSafeArea(.keyboard)
         .tint(SetupTheme.ink)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showLocalData) { LocalDataView() }
-        .sheet(isPresented: $showSignIn) {
+        .sheet(isPresented: $showSignIn, onDismiss: {
+            if restoreAfterSignIn { restoreAfterSignIn = false; showBackup = true }
+        }) {
             SetupSignInSheet(
                 restoreBackup: {
+                    restoreAfterSignIn = true
                     showSignIn = false
-                    Task { try? await Task.sleep(for: .seconds(0.4)); showBackup = true }
                 },
                 onSignedIn: {
                     showSignIn = false
@@ -908,12 +910,13 @@ struct SetupFlowView: View {
                 VStack(spacing: 0) { paywallLinks }
             }.font(.caption).foregroundStyle(SetupTheme.muted).tint(SetupTheme.muted).frame(minHeight: 32)
             #if DEBUG
-            Button("Open design preview") {
+            Button {
                 Task { await completeSkippedPaywall() }
+            } label: {
+                Text("Open design preview").frame(minHeight: 44).contentShape(Rectangle())
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(SetupTheme.ink)
-            .frame(minHeight: 32)
             .disabled(auth.isBusy)
             .accessibilityIdentifier("setup.skip-paywall")
             #endif
@@ -923,14 +926,16 @@ struct SetupFlowView: View {
 
     @ViewBuilder private var paywallLinks: some View {
         MembershipLegalLinks(compact: true)
-        Button("Restore") {
+        Button {
             Task {
                 await billing.restore()
                 if billing.isEntitled { await completePaidSetup() }
             }
-        }
-            .disabled(billing.isBusy || auth.isBusy).frame(minHeight: 32).accessibilityIdentifier("setup.restore")
-        Button("Your data") { showLocalData = true }.frame(minHeight: 32).accessibilityIdentifier("setup.local-data")
+        } label: { Text("Restore").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+        .disabled(billing.isBusy || auth.isBusy).accessibilityIdentifier("setup.restore")
+        Button { showLocalData = true } label: {
+            Text("Your data").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        }.accessibilityIdentifier("setup.local-data")
     }
 }
 

@@ -46,10 +46,7 @@ struct DoseSheet: View {
         guard let peptideID else { return SpotHeat() }
         return ProtocolSchedule.spotHeat(logs: store.journal.protocolLogs.filter { $0.id != existing?.id }, peptideID: peptideID)
     }
-    private var amount: Double? {
-        let trimmed = amountText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        return trimmed.isEmpty ? nil : Double(trimmed)
-    }
+    private var amount: Double? { AmountFormat.parse(amountText) }
     private var amountIsValid: Bool {
         amountText.trimmingCharacters(in: .whitespaces).isEmpty || (amount.map { $0.isFinite && $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false)
     }
@@ -140,7 +137,7 @@ struct DoseSheet: View {
                 ForEach(store.journal.protocolPeptides) { item in
                     SetupChip(title: item.name, selected: peptideID == item.id, dot: item.displayColor.color, identifier: "dose.peptide.\(item.name)") {
                         peptideID = item.id
-                        amountText = item.amount.map(Self.format) ?? ""
+                        amountText = item.amount.map { AmountFormat.text($0) } ?? ""
                         unit = item.unit
                         site = nil
                         spot = nil
@@ -258,17 +255,15 @@ struct DoseSheet: View {
         }
     }
 
-    private static func format(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) }
-
     private func prefill() {
         switch mode {
         case .slot(let slot):
             peptideID = slot.peptide.id
             if let log = existing {
                 status = log.status; takenAt = log.takenAt; site = log.site; spot = log.spot; note = log.note
-                amountText = log.amount.map(Self.format) ?? ""; unit = log.unit
+                amountText = log.amount.map { AmountFormat.text($0) } ?? ""; unit = log.unit
             } else {
-                amountText = slot.peptide.amount.map(Self.format) ?? ""; unit = slot.peptide.unit
+                amountText = slot.peptide.amount.map { AmountFormat.text($0) } ?? ""; unit = slot.peptide.unit
                 let scheduled = slot.time?.date(on: slot.dayKey) ?? .now
                 takenAt = slot.dayKey == store.todayKey ? .now : min(scheduled, .now)
             }
@@ -276,7 +271,7 @@ struct DoseSheet: View {
             let choices = store.journal.protocolPeptides
             let onlyPeptide = choices.count == 1 ? choices.first : nil
             peptideID = onlyPeptide?.id
-            amountText = onlyPeptide?.amount.map(Self.format) ?? ""; unit = onlyPeptide?.unit ?? .mg
+            amountText = onlyPeptide?.amount.map { AmountFormat.text($0) } ?? ""; unit = onlyPeptide?.unit ?? .mg
             takenAt = day == store.todayKey ? .now : min(DayIdentity.date(for: day) ?? .now, .now)
         }
     }

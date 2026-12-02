@@ -186,13 +186,21 @@ private struct OnboardingArchive: Codable {
             persist()
             error = nil
         }
-        if arguments.contains("--sample-journey") {
+        // Xcode and the local launcher share one review journal, including on a fresh simulator.
+        let firstHistoryPreview = accountID == nil && arguments.contains("--ui-testing")
+            && arguments.contains("--review-history") && canSyncJournal
+            && ![url, draftURL, setupURL].contains { FileManager.default.fileExists(atPath: $0.path) }
+        if arguments.contains("--sample-journey") || firstHistoryPreview {
             journal = Journal.sample(); journal.name = "Alex"; journal.hasOnboarded = true; journal.isDesignPreview = true; canSave = true; error = nil; persist()
         }
         if isReviewSession, let index = arguments.firstIndex(of: "--pip-preview-days"), arguments.indices.contains(index + 1), let days = Int(arguments[index + 1]) {
             journal.reconcileProgress()
             journal.pipProgress = .preview(days: days)
             journal.reconcileProgress(); persist()
+        }
+        if isReviewSession && arguments.contains("--review-history") && journal.isDesignPreview == true {
+            selectedTab = 1
+            progressSegmentRequest = "history"
         }
         if arguments.contains("--review-onboarding") { journal.hasOnboarded = false; persist() }
         #endif

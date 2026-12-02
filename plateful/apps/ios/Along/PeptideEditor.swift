@@ -41,10 +41,7 @@ struct PeptideEditor: View {
     private enum Field { case name, search, amount, note }
 
     private var editing: TrackedPeptide? { if case .edit(let peptide) = mode { return peptide }; return nil }
-    private var amount: Double? {
-        let trimmed = amountText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        return trimmed.isEmpty ? nil : Double(trimmed)
-    }
+    private var amount: Double? { AmountFormat.parse(amountText) }
     private var amountIsValid: Bool {
         amountText.trimmingCharacters(in: .whitespaces).isEmpty
             || (amount.map { $0.isFinite && $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false)
@@ -133,17 +130,24 @@ struct PeptideEditor: View {
     }
 
     private var header: some View {
-        ZStack {
-            Text(editing == nil ? "Add a peptide" : "Edit peptide").font(.headline).foregroundStyle(SetupTheme.ink)
-            HStack {
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                        .frame(width: 32, height: 32).background(SetupTheme.tile, in: Circle())
+        HStack(spacing: 8) {
+            if focused != nil {
+                Button { focused = nil } label: {
+                    Text("Done").font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
-                .frame(width: 44, height: 44)
-                .accessibilityLabel("Close").accessibilityIdentifier("peptide.close")
+                .accessibilityLabel("Done typing").accessibilityIdentifier("peptide.keyboard.done")
+            } else {
+                Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
             }
+            Text(editing == nil ? "Add a peptide" : "Edit peptide").font(.headline).foregroundStyle(SetupTheme.ink)
+                .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                    .frame(width: 32, height: 32).background(SetupTheme.tile, in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close").accessibilityIdentifier("peptide.close")
         }
         .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
     }
@@ -170,6 +174,8 @@ struct PeptideEditor: View {
                 .padding(.horizontal, 16).frame(minHeight: 50)
                 .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
+                let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+                let missingFromLibrary = !query.isEmpty && Peptide.matches(query).isEmpty
                 SetupFlowLayout {
                     ForEach(matches) { peptide in
                         SetupChip(title: peptide.name, detail: peptide.category, selected: false,
@@ -177,11 +183,13 @@ struct PeptideEditor: View {
                             name = peptide.name; search = ""; focused = nil
                         }
                     }
-                    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !query.isEmpty && !Peptide.library.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame })
+                    if !missingFromLibrary && !query.isEmpty && !Peptide.library.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame })
                         && SetupDraft.validCompound(query) {
                         SetupChip(title: "Add “\(query)”", selected: false, identifier: "peptide.pick.custom") { addCustomName() }
                     }
+                }
+                if missingFromLibrary {
+                    MissingPeptideActions(query: query, addCustom: addCustomName)
                 }
             } else {
                 HStack {
@@ -269,29 +277,15 @@ struct PeptideEditor: View {
             Text("Optional. Enter the amount you use. Along never suggests a dose.")
                 .font(.caption).foregroundStyle(SetupTheme.muted)
         }
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = nil } } }
     }
 
     private var scheduleKind: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("Schedule")
-            HStack(spacing: 0) {
-                ForEach(DoseSchedule.Kind.allCases) { value in
-                    Button { kind = value } label: {
-                        Text(value == .unscheduled ? "Set later" : value.title).font(.system(.caption, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                            .foregroundStyle(kind == value ? SetupTheme.inverseInk : SetupTheme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(kind == value ? SetupTheme.ink : .clear, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(kind == value ? .isSelected : [])
-                    .accessibilityIdentifier("peptide.schedule.\(value.rawValue)")
-                }
-            }
-            .padding(4).background(SetupTheme.tile, in: Capsule())
-            .sensoryFeedback(.selection, trigger: kind)
-            .animation(.easeOut(duration: 0.15), value: kind)
+            AppSegmentedPicker(options: DoseSchedule.Kind.allCases.map { value in
+                (value, value == .unscheduled ? "Set later" : value.title, "peptide.schedule.\(value.rawValue)")
+            }, selection: $kind)
+            .onChange(of: kind) { focused = nil }
         }
     }
 
@@ -436,7 +430,7 @@ struct PeptideEditor: View {
             return
         }
         name = peptide.name
-        amountText = peptide.amount.map { $0.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) } ?? ""
+        amountText = peptide.amount.map { AmountFormat.text($0) } ?? ""
         unit = peptide.unit
         kind = peptide.schedule.kind
         weekdays = peptide.schedule.weekdays
@@ -473,5 +467,36 @@ struct PeptideEditor: View {
             store.showToast(editing == nil ? "\(trimmed) added" : "Saved")
             dismiss()
         }
+    }
+}
+
+private struct MissingPeptideActions: View {
+    @Environment(JournalStore.self) private var store
+    let query: String
+    let addCustom: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Can’t find your peptide?").font(.subheadline.weight(.semibold))
+            if SetupDraft.validCompound(query) {
+                SetupFlowLayout {
+                    Button("Add as custom", action: addCustom)
+                        .accessibilityIdentifier("peptide.pick.custom")
+                    Button("Request this peptide") { store.requestPeptide(query) }
+                        .disabled(store.hasRequestedPeptide(query))
+                        .accessibilityIdentifier("peptide.request")
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                Text(store.hasRequestedPeptide(query) ? "Request saved in your journal." : "Requests are saved in your journal on this device.")
+                    .font(.caption).foregroundStyle(SetupTheme.muted)
+                    .accessibilityIdentifier("peptide.request.status")
+            } else {
+                Text("Enter a name of up to \(SetupDraft.compoundNameLimit) characters.")
+                    .font(.caption).foregroundStyle(SetupTheme.muted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
     }
 }

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Along · Local feature lab</title>
+<style>
+:root{--paper:#f7f5ee;--surface:#fffefa;--ink:#172c2c;--muted:#495b59;--line:#c9d1c9;--blue:#203f9f;--wash:#e7ecd9}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:1rem}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+a{color:var(--blue);text-underline-offset:.19em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+main,header,footer{width:min(100% - 2.5rem,1060px);margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--line)}
+.brand{font:600 2rem/1 Georgia,serif;letter-spacing:-.065em}
+nav{display:flex;gap:1.2rem;flex-wrap:wrap}nav a{display:flex;align-items:center;min-height:44px}
+.intro{padding:clamp(2.7rem,6vw,4.5rem) 0 2.9rem}
+h1,h2,h3,p,figure{margin:0}
+h1,h2{font-family:Georgia,serif;font-weight:400;letter-spacing:-.048em;line-height:1.08}
+h1{font-size:clamp(3rem,6.8vw,5.05rem)}
+h2{font-size:clamp(2rem,4.5vw,3.15rem)}
+h3{font-size:1.22rem;line-height:1.3}
+.intro p,.lead{color:var(--muted);max-width:72ch}
+.intro p{margin:.75rem 0 0;font-size:1.16rem;max-width:55ch}
+section{padding:2.55rem 0;border-top:1px solid var(--line)}
+section>.lead{margin:.6rem 0 1.4rem}
+.launch{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1.35rem}
+.launch article{padding:1.28rem;background:var(--surface);border:1px solid var(--line);border-radius:1rem}
+.launch article:first-child{background:var(--wash);border-color:#c4ceb4}
+article p+p,.launch h3+p,.feature h3+p,.research h3+p{margin-top:.42rem}
+pre{background:#20312e;color:white;padding:.75rem .85rem;border-radius:.55rem;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+code{font-size:.87em;overflow-wrap:anywhere}
+.hint{color:var(--muted);font-size:.95rem}
+.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 2rem}
+.feature{padding:1.25rem 0 .95rem;border-top:1px solid var(--line)}
+.route{font-size:.94rem;color:var(--blue);font-weight:650}
+.links{display:flex;gap:.45rem 1.1rem;flex-wrap:wrap}
+.links a{display:inline-flex;align-items:center;min-height:44px}
+details{margin-top:.5rem;border-top:1px solid var(--line)}
+summary{cursor:pointer;color:var(--blue);font-weight:600;padding:.7rem .1rem}
+.gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.25rem;margin-top:1rem}
+.shot{display:block;background:#e5e9df;border-radius:.8rem;padding:.75rem .55rem;overflow:hidden}
+.shot img{display:block;width:100%;height:clamp(210px,25vw,300px);object-fit:contain}
+figcaption{margin-top:.55rem;font-size:.91rem;line-height:1.4;color:var(--muted)}
+figcaption strong{display:block;color:var(--ink)}
+.research{display:grid;grid-template-columns:1fr 1fr;gap:2rem;align-items:start;margin-top:1.35rem}
+.proof{display:block;background:#ece9dd;border-radius:1rem;overflow:hidden}
+.proof img{display:block;width:100%;height:auto}
+.research ul{padding-left:1.18rem}
+.research li+li{margin-top:.45rem}
+footer{padding:1rem 0 2.5rem;color:var(--muted);border-top:1px solid var(--line);font-size:.92rem}
+@media(max-width:720px){.launch,.research,.rows{grid-template-columns:1fr;gap:0}.launch article+article,.research article+article{margin-top:1.2rem}.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.shot img{height:235px}}
+@media(max-width:480px){main,header,footer{width:calc(100% - 2rem)}header{align-items:flex-start;gap:.8rem}.brand{padding-top:.35rem}nav{gap:0 .75rem}nav a{font-size:.88rem}.intro{padding:2.4rem 0}.gallery{gap:.85rem}.shot img{height:200px}.feature{padding:1rem 0}.launch article{padding:1rem}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><span class="brand">Along</span><nav aria-label="Review sections"><a href="#open">Run locally</a><a href="#features">Features</a><a href="#concepts">Design &amp; research</a></nav></header>
+<main>
+<div class="intro"><h1>Local feature lab</h1><p>Record one dose, find it again in History, then check what changed in Vault. This guide follows the native iPhone app on <code>integration/local-feature-lab</code>.</p></div>
+<section id="open">
+<h2>Open the lab</h2>
+<div class="launch">
+<article><h3>Try it on an iPhone simulator</h3><p>Open <code>plateful/apps/ios/Along.xcodeproj</code> in Xcode. Select the <strong>Along Feature Lab</strong> scheme and an iPhone simulator, then press <strong>⌘R</strong>.</p><p>In Dev Lab, choose <strong>Home</strong> under “Jump to a feature · sample data.” Use the bottom tabs to follow the same fictional journal across screens. Choose <strong>Resume last sandbox</strong> to revisit it later.</p></article>
+<article><h3>Run an isolated feature test</h3><p>From the <strong>worktree root</strong> on a Mac with Xcode and an iPhone simulator, run</p><pre><code>python3 plateful/scripts/test-features.py home</code></pre><p class="hint">Use <code>--list</code> to see the groups. Add <code>--dry-run</code> to preview a command. Each UI test creates its own journal fixture. The runner prints the path to its XCTest result bundle.</p><p class="links"><a href="../scripts/test-features.py">Test runner</a><a href="../apps/ios/AlongUITests/AlongUITests.swift">UI test cases</a></p></article>
+</div>
+</section>
+<section id="features">
+<h2>Walk through the app</h2><p class="lead">Start with a scheduled dose. The routes below use menu labels you can look for on the phone.</p>
+<div class="rows">
+<article class="feature"><h3>Log once, then edit</h3><p class="route">Home → Log as taken → saved entry</p><p>Tap a due slot once. Look for the actual saved time, open the row and add a note or site. Reopen it to check your correction. A second scheduled time should still have its own row.</p><p class="links"><a href="../apps/ios/Along/HomeView.swift">Home source</a><a href="../apps/ios/Along/DoseSheet.swift">Dose editor source</a></p></article>
+<article class="feature"><h3>Choose a site and look it up</h3><p class="route">Dose editor → site picker · Progress → Sites</p><p>Choose a spot in the dose editor and save. Open Sites to inspect the recorded locations. To correct one, reopen the original dose from Home or History.</p><p class="links"><a href="screenshots/3d-site-picker/4-selected-spot-card.jpg">Site picker capture</a><a href="../apps/ios/Along/InjectionSitePicker.swift">Picker source</a></p></article>
+<article class="feature"><h3>Find a past record</h3><p class="route">Progress → History → date → entry</p><p>Find the dose you logged, compare its date and time, then open it. Edit the note and check it again on the same calendar day.</p><p class="links"><a href="screenshots/walkthrough/calendar-corrected-dose.png">Corrected day capture</a><a href="../apps/ios/Along/ProgressScreen.swift">Progress source</a></p></article>
+<article class="feature"><h3>Keep a dated note</h3><p class="route">Progress → Notes → New note → Save note</p><p>Write a general note or assign it to a tracked peptide. Look for it beside dose-linked notes. Opening a dose-linked note takes you back to its dose record.</p><p class="links"><a href="../apps/ios/Along/ProgressSegments.swift">Notes source</a></p></article>
+<article class="feature"><h3>Track a vial</h3><p class="route">Vault → Add to Vault → Peptide vials</p><p>Add fictional stock and find it under Not mixed. Use “Mark as mixed,” save an amount, then check the displayed unit. “Finished” moves the item to Used up.</p><p class="links"><a href="../apps/ios/Along/VaultView.swift">Vial states</a><a href="../apps/ios/Along/VaultSheets.swift">Stock forms</a></p></article>
+<article class="feature"><h3>Track a bac water bottle</h3><p class="route">Vault → Add to Vault → Bac water</p><p>Add a bottle, mark it open and record its remaining volume. Note the amount, log a dose on Home, then return to the bottle. Its recorded volume should be the same.</p><p class="links"><a href="../apps/ios/Along/VaultStore.swift">Inventory source</a><a href="../tests/ios/VaultTests.swift">Inventory checks</a></p></article>
+</div>
+<details><summary>More working routes and the debug-only syringe</summary>
+<div class="rows">
+<article class="feature"><h3>Peptides and schedules</h3><p class="route">Home → add a peptide</p><p>Choose a library entry, set its schedule and pick a colour. Check that the new entry appears on Home with its own colour and time.</p><p class="links"><a href="screenshots/add-peptide/2-full-library.png">Peptide library capture</a><a href="../apps/ios/Along/PeptideEditor.swift">Editor source</a></p></article>
+<article class="feature"><h3>Weight</h3><p class="route">Settings → Show weight in Progress · Progress → Weight</p><p>Enable the optional section, log a fictional measurement and check its unit in Progress. Explore the date range with additional sample entries.</p><p class="links"><a href="../apps/ios/Along/ProgressSegments.swift">Weight source</a></p></article>
+<article class="feature"><h3>Settings and appearance</h3><p class="route">Settings · Dev Lab → Preview settings</p><p>Find reminders, backup and data controls in Settings. In Dev Lab, switch between light and dark appearance, increase text size or try reduced motion.</p><p class="links"><a href="../apps/ios/Along/SettingsView.swift">Settings source</a><a href="../apps/ios/Along/DevLabView.swift">Preview controls</a></p></article>
+<article class="feature"><h3>Syringe interaction</h3><p class="route">Dev Lab → Syringe prototype</p><p>Type a value or drag the plunger in a fixed fictional fixture. Both controls update the same sample. This debug-only interaction keeps its state separate from inventory and journal records.</p><p class="links"><a href="../apps/ios/Along/SyringePrototypeView.swift">Prototype source</a></p></article>
+</div></details>
+</section>
+<section id="captures">
+<h2>Native reference captures</h2><p class="lead">Open an image for its full resolution. The simulator captures archived here show an older tab layout. Home now includes a labelled “Log as taken” action. For current Vault captures in light, dark and large text, run the <code>appearance</code> group and open the result attachments. Notes is documented above through its Swift source.</p>
+<div class="gallery">
+<figure><a class="shot" href="screenshots/walkthrough/today-fresh.png"><img src="screenshots/walkthrough/today-fresh.png" alt="Archived iPhone Home screen with scheduled entries" loading="lazy"></a><figcaption><strong>Home</strong>Earlier schedule layout.</figcaption></figure>
+<figure><a class="shot" href="screenshots/peptide-colours/dose-sheet-chips.png"><img src="screenshots/peptide-colours/dose-sheet-chips.png" alt="Native dose form with peptide choices" loading="lazy"></a><figcaption><strong>Dose form</strong>Peptide selection and dose details.</figcaption></figure>
+<figure><a class="shot" href="screenshots/3d-site-picker/4-selected-spot-card.jpg"><img src="screenshots/3d-site-picker/4-selected-spot-card.jpg" alt="Native site picker with one spot selected" loading="lazy"></a><figcaption><strong>Site picker</strong>Selected spot detail.</figcaption></figure>
+<figure><a class="shot" href="screenshots/peptide-colours/progress-calendar.png"><img src="screenshots/peptide-colours/progress-calendar.png" alt="Native calendar in the Progress tab" loading="lazy"></a><figcaption><strong>History</strong>Calendar with recorded entries.</figcaption></figure>
+</div></section>
+<section id="concepts"><h2>Design and research</h2>
+<div class="research">
+<article><a class="proof" href="design/Along-Today-Rounded.png"><img src="design/Along-Today-Rounded.png" alt="Two rounded Daybook design frames showing Today before and after a dose is recorded" loading="lazy"></a><h3 style="margin-top:1rem">Rounded Today prototype</h3><p>Two Figma frames explore the scheduled and recorded states. Review the grouped dose, pill-shaped action and saved-time feedback as a proposed visual direction.</p><p class="links"><a href="design/Along-Today-Rounded.fig" download>Download editable Figma file</a><a href="design/Along-Today-Rounded.png">Open full-size preview</a></p></article>
+<article><h3>Features awaiting validation</h3><p>The briefs describe what to prototype and how to decide whether each idea belongs in Along.</p>
+<ul><li><strong>90-day plan.</strong> Test whether a sequence of personal check-ins makes progress easier to review.</li><li><strong>Milestones.</strong> Explore optional recognition for meaningful moments people choose.</li><li><strong>Ask Along.</strong> Test finding a specific dated journal entry through a question.</li><li><strong>Appointment summary.</strong> Preview selected dates, notes and personal questions before sharing.</li><li><strong>Next-dose widget.</strong> Validate demand for a read-only glance that opens the current slot.</li></ul>
+<p class="links"><a href="feature-research.md">Read the research and test criteria</a></p></article>
+</div></section>
+</main>
+<footer><a href="#open">Back to local setup</a></footer>
+</body>
+</html>

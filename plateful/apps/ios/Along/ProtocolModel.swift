@@ -1,6 +1,33 @@
 import Foundation
 import SwiftUI
 
+/// Numeric text shared by the journal and its editors. Every stored Double
+/// can be reopened without rounding it to a different amount.
+enum AmountFormat {
+    static func text(_ amount: Double, locale: Locale = .current) -> String {
+        amount.formatted(.number.locale(locale).grouping(.never).precision(.significantDigits(1...17)))
+    }
+
+    static func parse(_ text: String, locale: Locale = .current, decimalOnly: Bool = false) -> Double? {
+        let decimal = locale.decimalSeparator ?? "."
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: decimal, with: ".")
+            .replacingOccurrences(of: ",", with: ".")
+        var normalized = ""
+        for scalar in trimmed.unicodeScalars {
+            if scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue {
+                normalized += String(Int(digit))
+            } else if !decimalOnly || scalar == "." {
+                normalized.unicodeScalars.append(scalar)
+            } else {
+                return nil
+            }
+        }
+        guard let value = Double(normalized), value.isFinite else { return nil }
+        return value
+    }
+}
+
 enum DoseUnit: String, Codable, CaseIterable, Identifiable {
     case mcg, mg, iu, ml, units
     var id: String { rawValue }
@@ -246,7 +273,7 @@ struct TrackedPeptide: Codable, Identifiable, Equatable {
 
     var amountText: String? {
         guard let amount else { return nil }
-        return "\(amount.formatted(.number.precision(.fractionLength(0...3)))) \(unit.title)"
+        return "\(AmountFormat.text(amount)) \(unit.title)"
     }
 
     /// Days until (positive) or since (negative) batch expiry. Nil when unset.
@@ -293,7 +320,7 @@ struct DoseLog: Codable, Identifiable, Equatable {
 
     var amountText: String? {
         guard let amount else { return nil }
-        return "\(amount.formatted(.number.precision(.fractionLength(0...3)))) \(unit.title)"
+        return "\(AmountFormat.text(amount)) \(unit.title)"
     }
 
     func isValid(now: Date = .now) -> Bool {
@@ -302,6 +329,26 @@ struct DoseLog: Codable, Identifiable, Equatable {
             && (scheduledTime?.isValid ?? true)
             && amount.map { $0.isFinite && $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? true
             && JournalValidation.text(note, limit: Self.noteLimit)
+    }
+}
+
+/// Dates in the journal are civil dates. Travel and retroactive logging can
+/// put the timestamp in a different month from the date the person recorded.
+struct DoseHistory {
+    let recordsByDay: [String: [DoseLog]]
+    let daysByMonth: [String: [String]]
+    let months: [String]
+
+    init(logs: [DoseLog], peptideID: UUID? = nil) {
+        let matching = peptideID.map { id in logs.filter { $0.peptideID == id } } ?? logs
+        recordsByDay = Dictionary(grouping: matching, by: \.dayKey).mapValues { entries in
+            entries.sorted {
+                if $0.takenAt == $1.takenAt { return $0.id.uuidString < $1.id.uuidString }
+                return $0.takenAt > $1.takenAt
+            }
+        }
+        daysByMonth = Dictionary(grouping: recordsByDay.keys.sorted(by: >)) { String($0.prefix(7)) }
+        months = daysByMonth.keys.sorted(by: >)
     }
 }
 
@@ -394,9 +441,10 @@ enum ProtocolSchedule {
                           now: Date, timeZone: TimeZone = .current) -> Adherence {
         var result = Adherence()
         guard let span = days(from: start, to: end), span >= 0, span <= 3660 else { return result }
+        let byDay = Dictionary(grouping: logs.filter { $0.dayKey >= start && $0.dayKey <= end }, by: \.dayKey)
         for offset in 0...span {
             guard let key = key(start, adding: offset) else { continue }
-            for slot in slots(on: key, peptides: peptides, logs: logs) where !slot.isExtra {
+            for slot in slots(on: key, peptides: peptides, logs: byDay[key] ?? []) where !slot.isExtra {
                 guard let moment = slot.time?.date(on: key, timeZone: timeZone), moment <= now else { continue }
                 result.due += 1
                 if slot.isTaken { result.taken += 1 } else if slot.isSkipped { result.skipped += 1 }

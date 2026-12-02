@@ -47,8 +47,13 @@ extension JournalStore {
         return replace(item)
     }
 
-    @discardableResult func finishVial(_ id: UUID, on dayKey: String? = nil) -> Bool {
+    @discardableResult func finishVial(_ id: UUID, on dayKey: String? = nil, recordingZero: Bool = false) -> Bool {
         guard var item = vial(id), item.state != .finished else { return false }
+        if recordingZero {
+            guard item.state == .mixed else { return false }
+            item.remainingML = 0
+            item.remainingUpdatedAt = .now
+        }
         item.state = .finished
         item.finishedKey = dayKey ?? todayKey
         return replace(item)
@@ -109,8 +114,13 @@ extension JournalStore {
         return replace(item)
     }
 
-    @discardableResult func finishBottle(_ id: UUID, on dayKey: String? = nil) -> Bool {
+    @discardableResult func finishBottle(_ id: UUID, on dayKey: String? = nil, recordingZero: Bool = false) -> Bool {
         guard var item = bottle(id), item.state != .finished else { return false }
+        if recordingZero {
+            guard item.state == .open else { return false }
+            item.remainingML = 0
+            item.remainingUpdatedAt = .now
+        }
         item.state = .finished
         item.finishedKey = dayKey ?? todayKey
         return replace(item)

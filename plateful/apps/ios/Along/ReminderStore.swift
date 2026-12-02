@@ -41,23 +41,26 @@ import UserNotifications
     }
 
     var isScheduled: Bool {
-        let expected = Set(ReminderPlanner.schedules(for: preferences, sources: sources).map(\.id))
+        let expected = Set(ReminderPlanner.schedules(for: preferences, sources: sources, batchExpiries: batchExpiries).map(\.id))
         return deliveryEnabled && permission.canSchedule && !expected.isEmpty && expected == scheduledIDs
     }
 
     var statusText: String {
         if !deliveryEnabled { return "Reminders are disabled in this development preview." }
         if !readablePreferences { return "Reminder settings need attention." }
-        if !preferences.isEnabled { return "Dose reminders are off." }
-        if sources.isEmpty { return "Add a peptide to your protocol to schedule dose reminders." }
+        if !preferences.isEnabled { return "Reminders are off." }
+        if sources.isEmpty && batchExpiries.isEmpty { return "Choose a dose schedule or a batch expiry in Your peptides." }
         if permission == .denied { return "Notifications are off in iOS Settings." }
         if !hasRefreshed { return "Checking notification settings…" }
         if isScheduled {
             let count = scheduledIDs.count
             let quiet = permission == .quiet ? " iOS is delivering them quietly." : ""
-            return "\(count) dose reminder\(count == 1 ? "" : "s") scheduled.\(quiet)"
+            return "\(count) reminder\(count == 1 ? "" : "s") scheduled.\(quiet)"
         }
-        return "Your dose reminders aren’t scheduled. Save your choices to try again."
+        if ReminderPlanner.schedules(for: preferences, sources: sources, batchExpiries: batchExpiries).isEmpty {
+            return "No upcoming reminders for these schedules or batch dates."
+        }
+        return "Your reminders aren’t scheduled. Save your choices to try again."
     }
 
     /// Read-only. Safe on app activation; never prompts for permission.
@@ -83,7 +86,7 @@ import UserNotifications
             return false
         }
         guard preferences.isEnabled else { return false }
-        return await save(preferences, sources: sources, batchExpiries: batchExpiries)
+        return await apply(preferences, mayRequestPermission: false)
     }
 
     /// Invoke only from an explicit user action, such as Save reminders.
@@ -91,6 +94,10 @@ import UserNotifications
                                  batchExpiries: [BatchExpiryReminderSource]? = nil) async -> Bool {
         if let sources { self.sources = sources }
         if let batchExpiries { self.batchExpiries = batchExpiries }
+        return await apply(requested, mayRequestPermission: true)
+    }
+
+    private func apply(_ requested: ReminderPreferences, mayRequestPermission: Bool) async -> Bool {
         guard deliveryEnabled else {
             message = "This preview cannot request permission or deliver reminders. Your device’s existing reminders are unchanged."
             return false
@@ -119,11 +126,11 @@ import UserNotifications
             hasRefreshed = true
             guard scheduledIDs.isEmpty else { message = "Reminders couldn’t be removed. Please try turning them off again."; return false }
             persist(requested)
-            message = "Dose reminders are off."
+            message = "Reminders are off."
             return true
         }
         var state = await client.state()
-        if state.permission == .notDetermined {
+        if mayRequestPermission && state.permission == .notDetermined {
             do { _ = try await client.requestPermission() }
             catch { message = "iOS couldn’t open the notification permission request. Please try again."; return false }
             state = await client.state()
@@ -132,13 +139,18 @@ import UserNotifications
         hasRefreshed = true
         guard state.permission.canSchedule else {
             scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
-            message = "Notifications are off. You can allow them in iOS Settings, then return here and save your choices."
+            message = state.permission == .notDetermined ? "Save your choices to allow reminders on this device."
+                : "Notifications are off. You can allow them in iOS Settings, then return here and save your choices."
             return false
         }
         let schedules = ReminderPlanner.schedules(for: requested, sources: self.sources, batchExpiries: self.batchExpiries)
         guard !schedules.isEmpty else {
             await client.removeAllAlongReminders()
-            scheduledIDs = []
+            scheduledIDs = (await client.state()).pendingIDs.filter(Self.isAlongReminder)
+            guard scheduledIDs.isEmpty else {
+                message = "Earlier reminders couldn’t be cleared. Save again to retry."
+                return false
+            }
             persist(requested)
             message = self.sources.isEmpty && self.batchExpiries.isEmpty
                 ? "Reminders are on. Add a peptide to your protocol and they’ll schedule themselves."
@@ -154,7 +166,7 @@ import UserNotifications
                 throw ReminderSchedulingError.incomplete
             }
             persist(requested)
-            message = "Your dose reminders are saved. You can change them or turn them off here at any time."
+            message = "Your reminders are saved. You can change them or turn them off here at any time."
             return true
         } catch {
             // Scheduling several requests is not atomic. Never leave an unknown

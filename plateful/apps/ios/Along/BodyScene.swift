@@ -117,6 +117,7 @@ final class BodySceneModel {
     @ObservationIgnored weak var view: SCNView?
     @ObservationIgnored private var dragStartYaw: Double?
     @ObservationIgnored private var yawBeforeFocus: Double = 0
+    @ObservationIgnored private var cameraTransition = 0
 
     init() {
         buildCamera()
@@ -266,7 +267,7 @@ final class BodySceneModel {
     }
 
     func focus(_ area: BodySiteManifest.Area) {
-        guard !isAnimating, focusedArea?.id != area.id else { return }
+        guard focusedArea?.id != area.id else { return }
         if focusedArea == nil { yawBeforeFocus = yaw }
         focusedArea = area
         spotsVisible = false
@@ -288,7 +289,7 @@ final class BodySceneModel {
     }
 
     func showWholeBody() {
-        guard focusedArea != nil, !isAnimating else { return }
+        guard focusedArea != nil else { return }
         focusedArea = nil
         spotsVisible = false
         spotPoints = [:]
@@ -304,12 +305,17 @@ final class BodySceneModel {
     }
 
     private func animate(_ changes: @escaping () -> Void, completion: @escaping @MainActor () -> Void) {
+        // A new tap can retarget the camera before the previous zoom finishes.
+        // Only the latest completion may publish spot positions or unlock rotation.
+        cameraTransition += 1
+        let transition = cameraTransition
         isAnimating = true
         SCNTransaction.begin()
         SCNTransaction.animationDuration = reduceMotion ? 0 : Self.focusDuration
         SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         SCNTransaction.completionBlock = {
             Task { @MainActor in
+                guard self.cameraTransition == transition else { return }
                 self.isAnimating = false
                 completion()
             }
@@ -390,7 +396,9 @@ struct BodySceneView: UIViewRepresentable {
         view.isAccessibilityElement = false
         model.view = view
         view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:))))
-        view.addGestureRecognizer(UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:))))
+        let rotation = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        rotation.delegate = context.coordinator
+        view.addGestureRecognizer(rotation)
         return view
     }
 
@@ -412,13 +420,21 @@ struct BodySceneView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: BodySceneView
         init(_ parent: BodySceneView) { self.parent = parent }
 
         @objc func tap(_ recognizer: UITapGestureRecognizer) {
             guard let view = recognizer.view else { return }
             if let area = parent.model.area(at: recognizer.location(in: view)) { parent.onTapArea(area) }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            // Rotation only consumes horizontal movement. The surrounding
+            // Progress or setup page must still scroll through the scene.
+            return abs(velocity.x) > abs(velocity.y)
         }
 
         @objc func pan(_ recognizer: UIPanGestureRecognizer) {

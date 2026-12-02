@@ -96,7 +96,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
 }
 
 private enum DevSheet: String, Identifiable {
-    case membership, data, weight
+    case membership, data, weight, syringe
     var id: String { rawValue }
 }
 
@@ -121,6 +121,7 @@ private struct DevLaunch: Identifiable {
 }
 
 struct DevLabView: View {
+    var isStandalone = false
     @Environment(\.dismiss) private var dismiss
     @State private var launch: DevLaunch?
     @State private var appearance: DevAppearance = .system
@@ -159,6 +160,7 @@ struct DevLabView: View {
                     feature("Vault", symbol: "cross.vial.fill", tab: 2)
                     feature("Settings", symbol: "gearshape", tab: 3)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
+                    feature("Syringe prototype", symbol: "syringe", sheet: .syringe)
                     feature("Log weight", symbol: "scalemass", sheet: .weight)
                 }
                 Section("Preview settings") {
@@ -177,7 +179,13 @@ struct DevLabView: View {
             .scrollContentBackground(.hidden)
             .background(SetupTheme.tile)
             .navigationTitle("Dev Lab").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.accessibilityIdentifier("dev.close") } }
+            .toolbar {
+                if !isStandalone {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("dev.close")
+                    }
+                }
+            }
             .sheet(isPresented: $showCatalogue) { OnboardingCatalogView() }
             .fullScreenCover(item: $launch) { launch in
                 DevSandboxView(launch: launch, appearance: $appearance, textSize: $textSize, reduceMotion: $reduceMotion)
@@ -293,6 +301,7 @@ private struct DevSandboxView: View {
         switch item {
         case .membership: MembershipView(canClose: true)
         case .weight: WeightLogSheet()
+        case .syringe: SyringePrototypeView()
         case .data: DevJournalInspector(journal: store.journal, draft: store.onboardingDraft, setup: store.setup)
         }
     }

@@ -35,6 +35,7 @@ struct JournalBackup: Codable, Equatable {
         var pipProgress: PipProgress?
         var routineDays: [RoutineDay]?
         var peptides: [TrackedPeptide]?
+        var requestedPeptides: [String]?
         var doseLogs: [DoseLog]?
         // Schema 3. Optional so schema 1 and 2 archives import with an empty Vault.
         var vaultVials: [VaultVial]?
@@ -53,6 +54,7 @@ struct JournalBackup: Codable, Equatable {
             setupProfile = journal.setupProfile
             companionDiscoveries = journal.companionDiscoveries
             pipProgress = journal.pipProgress; routineDays = journal.routineDays
+            requestedPeptides = journal.requestedPeptides
             peptides = journal.peptides; doseLogs = journal.doseLogs
             vaultVials = journal.vaultVials; bacWaterBottles = journal.bacWaterBottles
             notes = journal.notes
@@ -120,6 +122,7 @@ struct JournalBackup: Codable, Equatable {
         restored.setupProfile = content.setupProfile
         restored.companionDiscoveries = content.companionDiscoveries
         restored.pipProgress = content.pipProgress; restored.routineDays = content.routineDays
+        restored.requestedPeptides = content.requestedPeptides
         restored.peptides = content.peptides; restored.doseLogs = content.doseLogs
         restored.vaultVials = content.vaultVials; restored.bacWaterBottles = content.bacWaterBottles
         restored.notes = content.notes
@@ -176,6 +179,11 @@ struct JournalBackup: Codable, Equatable {
               content.checkIns.count <= Self.maximumRecords, content.weights.count <= Self.maximumRecords,
               content.milestones.count <= Self.maximumRecords, (content.routineDays?.count ?? 0) <= Self.maximumRecords else { throw Failure.invalidArchive }
 
+        if let requests = content.requestedPeptides {
+            guard requests.count <= Self.maximumRecords,
+                  requests.allSatisfy({ SetupDraft.validCompound($0) && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }),
+                  Set(requests.map { $0.lowercased() }).count == requests.count else { throw Failure.invalidArchive }
+        }
         var identifiers = Set<UUID>()
         var checkInDays = Set<String>(), weightDays = Set<String>(), routineDays = Set<String>()
         func unique(_ id: UUID) -> Bool { identifiers.insert(id).inserted }
@@ -274,7 +282,7 @@ struct JournalBackup: Codable, Equatable {
         _ = try object(envelope, required: ["format", "schemaVersion", "exportedAt", "timeZoneID", "content"])
         let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes"]
         let schema = envelope["schemaVersion"] as? Int ?? 0
-        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs"]).union(schema >= 3 ? vaultKeys : []))
+        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides"]).union(schema >= 3 ? vaultKeys : []))
         for (key, required, optional, limit) in [
             ("vaultVials", Set(["id", "peptideID", "peptideName", "labelAmount", "labelUnit", "state", "addedKey", "note", "isSample"]),
              Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey"]), VaultVial.limit),
