@@ -54,6 +54,7 @@ jobs:
       - name: Build the shipping project for testing
         working-directory: plateful/apps/ios
         run: |
+          python3 generate_project.py
           xcodebuild -quiet -project Along.xcodeproj -scheme Along -destination "id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/Along-build" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=ALONGUITST build-for-testing
       - uses: actions/cache/save@v4
         continue-on-error: true
@@ -79,6 +80,7 @@ jobs:
             -only-testing:AlongUITests/AlongUITests/testQuickSetupCanDeferAddingAPeptide \
             -only-testing:AlongUITests/AlongUITests/testFullSetupStopsAtPaywallAndCanOpenExplicitDesignPreview \
             -only-testing:AlongUITests/AlongUITests/testNextDoseOpensItsPlannedDay \
+            -only-testing:AlongUITests/AlongUITests/testAskAlongRepliesAndClearsWhenClosed \
             -only-testing:AlongUITests/AlongUITests/testOneTapDoseShowsActualTimeAndAppearsInCalendarWithoutANote \
             -only-testing:AlongUITests/AlongUITests/testReturningAccountCanRecoverPasswordAndSignIn \
             -only-testing:AlongUITests/AlongUITests/testLocalStoreKitCheckoutAndRelaunch \
@@ -99,7 +101,7 @@ jobs:
       - name: Check that the walkthrough ran without skips
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Along.xcresult" > "$RUNNER_TEMP/walkthrough-summary.json"
-          jq -e '.failedTests == 0 and .skippedTests == 0 and .passedTests == 15' "$RUNNER_TEMP/walkthrough-summary.json"
+          jq -e '.failedTests == 0 and .skippedTests == 0 and .passedTests == 16' "$RUNNER_TEMP/walkthrough-summary.json"
       - name: Compile the Release app with linked services
         working-directory: plateful/apps/ios
         run: |

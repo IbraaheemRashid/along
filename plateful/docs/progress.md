@@ -323,3 +323,9 @@ The app uses protected local JSON excluded from device backups. Failed reads do 
 Web: 5 Node checks pass; Vite 8.3.5 production bundle builds with pinned React/ReactDOM 19.3.1. Headless Chrome/Playwright verified desktop and 390px mobile layout, explicit mood/appetite choice, 500-character note cap, save/journey, same-day edit, milestone accuracy, reset cancellation/confirmation, disabled waitlist, no browser storage and no external requests. Screenshots were visually inspected. Browser-only state deliberately clears on refresh; native local persistence is separate. A test assertion was made case-insensitive to account for CSS text capitalisation.
 
 Run commands from `plateful`: `bash scripts/check.sh`, `bash scripts/dev-api.sh`, `bash scripts/dev-web.sh`. The web preview is localhost-only. All source is assembled on `codex/glp1-nutrition`; no remote push or publication occurred.
+
+## Ask Along · 2 December 2026
+
+Home opens a question sheet for the current journal. Follow-ups can refer to the previous topic and a named peptide. Answers about timing, sites, daily records and inventory come from the same local models as the tracker. A model can select a supported topic, while the app controls every displayed answer. A local guide is available when the system model is unavailable. Online classification requires a configured Worker, sign-in and consent for the current conversation. Its configuration is documented in the API README.
+
+The main-based build passed 907 Swift checks and 34 API and web tests. The Debug and Release sources linked for the iOS Simulator, the UI test source type-checked, and the web build passed. Tests exercised local responses, ambiguous and clinical questions, sparse records, follow-ups, user identity, rate limiting, rejected provider output and the request sent to a test provider. The local simulator service refused connections. No live Apple model response or hosted-provider call was observed in this environment.
