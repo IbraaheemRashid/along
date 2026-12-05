@@ -32,7 +32,10 @@ final class BillingStore {
     @ObservationIgnored private var executingStorePurchase = false
     @ObservationIgnored private var superwall: SuperwallBillingBridge?
 
-    init(configuration: BillingConfiguration.State = BillingConfiguration.load()) {
+    private let onVerifiedPurchase: () -> Void
+
+    init(configuration: BillingConfiguration.State = BillingConfiguration.load(), onVerifiedPurchase: @escaping () -> Void = {}) {
+        self.onVerifiedPurchase = onVerifiedPurchase
         if !SuperwallBillingBridge.isAvailable, case .ready = configuration {
             self.configuration = .unconfigured(["The SuperwallKit package is not linked to the app target"])
         } else {
@@ -172,6 +175,7 @@ final class BillingStore {
                 // Verified transactions are finished even if expired/revoked; they never grant access.
                 await transaction.finish()
                 guard isEntitled else { throw BillingFailure.noActivePurchase }
+                if transaction.environment == .production { onVerifiedPurchase() }
                 return report(.purchased)
             case .success(.unverified): throw BillingFailure.unverified
             case .pending: return report(.pending)

@@ -45,6 +45,7 @@ struct MembershipLegalLinks: View {
 }
 
 struct MembershipView: View {
+    @Environment(AnalyticsClient.self) private var analytics
     @Environment(JournalStore.self) private var store
     @Environment(BillingStore.self) private var billing
     @Environment(\.dismiss) private var dismiss
@@ -70,6 +71,7 @@ struct MembershipView: View {
                         Text("One place for every peptide, dose, reminder and note. No free trial.").foregroundStyle(SetupTheme.muted)
                         Pill(text: "No free trial", symbol: "checkmark")
                         MembershipPlans(selection: $plan)
+                            .onAppear { analytics.track(.paywallViewed) }
                         MembershipDisclosure(plan: plan)
                         PrimaryButton(title: billing.isBusy ? "Please wait…" : billing.product(for: plan.billingPlan).map { "Subscribe for \($0.priceWithPeriod)" } ?? "Purchases unavailable", symbol: "lock.open") {
                             Task { await billing.purchase(plan: plan.billingPlan) }

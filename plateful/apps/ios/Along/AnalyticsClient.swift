@@ -1,50 +1,111 @@
 import Foundation
 
-/// Low-detail product events. Disabled until an API base URL is configured.
-/// Never send peptide names, doses, notes, sites or weight values.
-struct AnalyticsEvent: Equatable {
-    var name: String
-    var feature: String
-    var surface: String
-    var result: String
-    var platform = "ios"
+enum AnalyticsEvent: String, Codable {
+    case appOpened = "app_opened"
+    case setupCompleted = "setup_completed"
+    case firstLog = "first_log"
+    case weekTwoReturn = "week_two_return"
+    case paywallViewed = "paywall_viewed"
+    case purchaseCompleted = "purchase_completed"
+
+    var oncePerInstallation: Bool {
+        self == .firstLog || self == .weekTwoReturn
+    }
 }
 
 @MainActor @Observable final class AnalyticsClient {
-    private(set) var isEnabled: Bool
+    private(set) var isOptedIn: Bool
+    var isEnabled: Bool { endpoint != nil }
+
     private let endpoint: URL?
     private let session: URLSession
+    private let defaults: UserDefaults
+    private let now: () -> Date
+    private var sending: [UUID: Task<Void, Never>] = [:]
+    private var pendingMilestones: Set<AnalyticsEvent> = []
+    private static let preference = "along.metrics.optIn"
+    private static let start = "along.metrics.start"
 
-    init(info: [String: Any] = Bundle.main.infoDictionary ?? [:], session: URLSession = .shared) {
-        self.session = session
+    init(info: [String: Any] = Bundle.main.infoDictionary ?? [:], session: URLSession? = nil,
+         defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+        self.defaults = defaults
+        self.now = now
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 20
+        self.session = session ?? URLSession(configuration: config)
         if let raw = info["ALONG_ANALYTICS_URL"] as? String,
-           let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-           url.scheme == "https", let host = url.host, host.contains(".") {
+           let url = URL(string: raw), url.scheme == "https", let host = url.host, host.contains("."),
+           url.user == nil, url.password == nil, url.query == nil, url.fragment == nil {
             endpoint = url.appending(path: "events")
-            isEnabled = true
         } else {
             endpoint = nil
-            isEnabled = false
+        }
+        isOptedIn = defaults.bool(forKey: Self.preference)
+    }
+
+    func setOptIn(_ enabled: Bool) {
+        guard isEnabled, enabled != isOptedIn else { return }
+        isOptedIn = enabled
+        defaults.set(enabled, forKey: Self.preference)
+        if enabled {
+            defaults.set(now(), forKey: Self.start)
+        } else {
+            for task in sending.values { task.cancel() }
+            sending.removeAll()
+            pendingMilestones.removeAll()
+            defaults.removeObject(forKey: Self.start)
         }
     }
 
-    func track(_ event: AnalyticsEvent) {
-        guard isEnabled, let endpoint else { return }
+    func opened() {
+        guard isEnabled, isOptedIn else { return }
+        track(.appOpened)
+        if let start = defaults.object(forKey: Self.start) as? Date,
+           (7..<14).contains(Int(now().timeIntervalSince(start) / 86_400)) {
+            track(.weekTwoReturn)
+        }
+    }
+
+    @discardableResult func track(_ event: AnalyticsEvent) -> Task<Void, Never>? {
+        guard isOptedIn, let endpoint else { return nil }
+        let key = "along.metrics.sent." + event.rawValue
+        if event.oncePerInstallation {
+            guard !defaults.bool(forKey: key), pendingMilestones.insert(event).inserted else { return nil }
+        }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = [
-            "name": event.name,
-            "properties": [
-                "platform": event.platform,
-                "feature": event.feature,
-                "surface": event.surface,
-                "result": event.result,
-            ],
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        Task {
-            _ = try? await session.data(for: request)
+        request.httpBody = try? JSONEncoder().encode(Payload(name: event))
+        let id = UUID()
+        let task = Task {
+            defer {
+                if sending.removeValue(forKey: id) != nil { pendingMilestones.remove(event) }
+            }
+            guard !Task.isCancelled,
+                  let (data, response) = try? await session.data(for: request),
+                  !Task.isCancelled, isOptedIn,
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let ack = try? JSONDecoder().decode(Acknowledgment.self, from: data),
+                  ack.accepted, ack.stored else { return }
+            if event.oncePerInstallation { defaults.set(true, forKey: key) }
         }
+        sending[id] = task
+        return task
+    }
+
+    func waitForPendingEvents() async {
+        for task in Array(sending.values) { await task.value }
+    }
+
+    private struct Payload: Encodable {
+        let name: AnalyticsEvent
+        let properties = ["platform": "ios"]
+    }
+
+    private struct Acknowledgment: Decodable {
+        let accepted: Bool
+        let stored: Bool
     }
 }

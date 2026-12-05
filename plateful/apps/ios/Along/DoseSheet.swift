@@ -15,6 +15,7 @@ struct DoseSheet: View {
 
     var mode: Mode
     @Environment(JournalStore.self) private var store
+    @Environment(AnalyticsClient.self) private var analytics
     @Environment(\.dismiss) private var dismiss
     @State private var peptideID: UUID?
     @State private var status: DoseLog.Status = .taken
@@ -295,7 +296,9 @@ struct DoseSheet: View {
         log.spot = status == .taken ? spot : nil
         log.site = status == .taken ? (spot?.legacySite ?? site) : nil
         log.note = note
+        let firstTakenDose = status == .taken && !store.journal.protocolLogs.contains { $0.status == .taken }
         if store.saveDose(log) {
+            if firstTakenDose { analytics.track(.firstLog) }
             store.showToast(status == .taken ? "\(peptide?.name ?? "Dose") logged" : "Marked as skipped")
             dismiss()
         }

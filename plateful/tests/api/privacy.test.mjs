@@ -26,7 +26,7 @@ test('client events accept only predefined low-detail metadata and never claim i
 });
 
 test('Tinybird adapter is disabled by default and emits only validated metadata to its regional host', async () => {
-  const event = validateEvent({ name: 'dose_logged', properties: { feature: 'dose', platform: 'ios', surface: 'today', result: 'success' } }, new Date('2026-11-01T12:00:00Z'));
+  const event = validateEvent({ name: 'first_log', properties: { platform: 'ios' } }, new Date('2026-11-01T12:00:00Z'));
   await assert.rejects(sendToTinybird([event], demoEnv), /not configured/);
   const env = { APP_ENV: 'staging', TINYBIRD_ENABLED: 'true', TINYBIRD_APPEND_TOKEN: 'test-token', TINYBIRD_API_URL: 'https://api.tinybird.co', TINYBIRD_DATASOURCE: 'along_events' };
   let calls = 0;
@@ -37,7 +37,7 @@ test('Tinybird adapter is disabled by default and emits only validated metadata 
     assert.equal(url.searchParams.get('wait'), 'true');
     assert.equal(init.headers.authorization, 'Bearer test-token');
     assert.deepEqual(JSON.parse(init.body.trim()), event);
-    return new Response('', { status: 200 });
+    return Response.json({ successful_rows: 1, quarantined_rows: 0 });
   });
   assert.equal(calls, 1);
   await assert.rejects(sendToTinybird([{ ...event, note: 'private' }], env), /unsupported fields/);
@@ -93,4 +93,50 @@ test('waitlist returns no success when challenge service or D1 fails', async t =
   await assert.rejects(joinWaitlist(waitlistRequest(waitlistInput), env, async () => { throw new Error('private provider error'); }), /Nothing has been saved/);
   const brokenDB = { prepare() { return { bind() { return { async run() { return { success: false }; } }; } }; } };
   await assert.rejects(joinWaitlist(waitlistRequest(waitlistInput), { ...env, DB: brokenDB }, verified), /write failed/);
+});
+
+test('configured Worker delivers iOS milestones and confirms only committed rows', async t => {
+  const env = {
+    APP_ENV: 'production', TINYBIRD_ENABLED: 'true', TINYBIRD_APPEND_TOKEN: 'test-token',
+    TINYBIRD_API_URL: 'https://api.tinybird.co', TINYBIRD_DATASOURCE: 'along_events',
+  };
+  const receipt = () => Response.json({ successful_rows: 1, quarantined_rows: 0 });
+  const expected = ['app_opened', 'setup_completed', 'first_log', 'week_two_return', 'paywall_viewed', 'purchase_completed'];
+  const seen = [];
+  const provider = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.searchParams.get('name'), env.TINYBIRD_DATASOURCE);
+    const row = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(row).sort(), ['id', 'name', 'platform', 'timestamp']);
+    assert.equal(row.platform, 'ios');
+    seen.push(row.name);
+    return receipt();
+  });
+  const event = name => ({ name, properties: { platform: 'ios' } });
+  for (const name of expected) {
+    const result = await call('/events', event(name), env);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, { accepted: true, stored: true });
+  }
+  assert.deepEqual(seen, expected);
+  for (const payload of [
+    { ...event('app_opened'), user_id: 'private' },
+    { name: 'app_opened', properties: { platform: 'ios', weight: 80 } },
+    event('dose_logged'), event('free text'), { name: 'first_log' },
+  ]) assert.equal((await call('/events', payload, env)).status, 400);
+  assert.equal(provider.mock.callCount(), expected.length);
+  for (const response of [
+    () => new Response('some upstream details', { status: 500 }),
+    () => Response.json({ successful_rows: 1, quarantined_rows: 0 }, { status: 202 }),
+    () => Response.json({ successful_rows: 0, quarantined_rows: 1 }),
+    () => new Response('unexpected provider body'),
+  ]) {
+    provider.mock.mockImplementation(response);
+    const result = await call('/events', event('first_log'), env);
+    assert.equal(result.status, 502);
+    assert.equal(result.body.stored, undefined);
+  }
+  provider.mock.mockImplementation(() => { throw new Error('private provider message'); });
+  const offline = await call('/events', event('app_opened'), env);
+  assert.equal(offline.status, 503);
+  assert.equal(JSON.stringify(offline.body).includes('private'), false);
 });

@@ -3,6 +3,7 @@ import SwiftUI
 struct SetupFlowView: View {
     @Environment(JournalStore.self) private var store
     @Environment(BillingStore.self) private var billing
+    @Environment(AnalyticsClient.self) private var analytics
     @Environment(ReminderStore.self) private var reminders
     @Environment(AuthStore.self) private var auth
     @Environment(\.alongReducedMotion) private var reduceMotion
@@ -303,6 +304,7 @@ struct SetupFlowView: View {
                 store.setup.step = .frequency
             }) {
                 if draft.quickSetup {
+                    UsageAnalyticsToggle()
                     DisclosureGroup("Have a referral code?") {
                         referralField.padding(.top, 8)
                     }.padding(.top, 16)
@@ -729,18 +731,21 @@ struct SetupFlowView: View {
     }
 
     private var trustScreen: some View {
-        VStack(spacing: 18) {
-            Spacer(minLength: 8)
-            SetupRingArtwork(symbol: "lock.shield")
-            SetupHeading(title: "Thank you for trusting us", subtitle: "Now let’s build your protocol.", centered: true)
-            VStack(spacing: 14) {
-                trustRow("iphone", "Private by design", "Your protocol stays on this iPhone, with optional cloud backup when you’re signed in. We never sell your data.")
-                Divider()
-                trustRow("stethoscope", "A tracker, not a prescriber", "Along keeps your record straight. Dosing and treatment decisions stay with you and your clinician.")
+        ScrollView {
+            VStack(spacing: 18) {
+                SetupRingArtwork(symbol: "lock.shield")
+                SetupHeading(title: "Thank you for trusting us", subtitle: "Now let’s build your protocol.", centered: true)
+                VStack(spacing: 14) {
+                    trustRow("iphone", "Private by design", "Your protocol stays on this iPhone, with optional cloud backup when you’re signed in. We never sell your data.")
+                    Divider()
+                    trustRow("stethoscope", "A tracker, not a prescriber", "Along keeps your record straight. Dosing and treatment decisions stay with you and your clinician.")
+                }
+                .padding(18).background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                UsageAnalyticsToggle()
             }
-            .padding(18).background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            Spacer(minLength: 8)
-        }.padding(.horizontal, 24)
+            .padding(.horizontal, 24).padding(.vertical, 12)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private func trustRow(_ symbol: String, _ title: String, _ detail: String) -> some View {
@@ -852,7 +857,9 @@ struct SetupFlowView: View {
             paywallFinePrint.padding(.top, 18)
         }
         .task(id: step) {
-            guard step == .paywall, billing.usesSuperwallDashboard else { return }
+            guard step == .paywall else { return }
+            analytics.track(.paywallViewed)
+            guard billing.usesSuperwallDashboard else { return }
             _ = await billing.presentOnboardingPaywall()
         }
     }
@@ -972,7 +979,9 @@ struct SetupFlowView: View {
         }
         guard auth.journals == nil || auth.journals?.active === destination,
               !destination.journal.hasOnboarded, destination.setup.step == .paywall else { return }
-        _ = destination.finishSetup()
+        if destination.finishSetup(), destination.journal.isDesignPreview != true, !destination.journal.hasSampleData {
+            analytics.track(.setupCompleted)
+        }
     }
 
     private func completeSkippedPaywall() async {

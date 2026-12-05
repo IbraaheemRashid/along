@@ -259,7 +259,7 @@ private struct DevSandboxView: View {
             }.font(.system(size: 14, weight: .medium)).padding(.horizontal, 16).padding(.vertical, 5).background(SetupTheme.surface)
                 .dynamicTypeSize(.large)
             RootView(showsDevTools: false).environment(store).environment(reminders).environment(billing)
-                .environment(AttributionStore()).environment(AnalyticsClient())
+                .environment(AttributionStore()).environment(AnalyticsClient(info: [:]))
                 .environment(AuthStore()).environment(CloudSync())
                 .id(ObjectIdentifier(store))
                 .dynamicTypeSize(textSize.size ?? systemTextSize)
@@ -267,7 +267,7 @@ private struct DevSandboxView: View {
         }.preferredColorScheme(appearance.scheme)
             .sheet(item: $sheet) { item in
                 sandboxSheet(item).environment(store).environment(reminders).environment(billing)
-                    .environment(AttributionStore()).environment(AnalyticsClient())
+                    .environment(AttributionStore()).environment(AnalyticsClient(info: [:]))
                     .dynamicTypeSize(textSize.size ?? systemTextSize)
                     .environment(\.alongForcedReducedMotion, reduceMotion)
                     .safeAreaInset(edge: .bottom) {

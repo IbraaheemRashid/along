@@ -31,11 +31,11 @@ No package installation, account, API key or payment is needed. The Node harness
 | `POST /milestones` | Validates one milestone; `{mode,stored,milestone,notice}` |
 | `POST /weekly-reflection` | Deterministic demo recap, no provider call |
 | `GET /me/entitlements` | No paid entitlements; `hasPaidAccess:false` |
-| `POST /events` | Strict metadata allowlist; `stored:false` |
+| `POST /events` | Local demo validates only. Configured staging/production confirms Tinybird writes. |
 | `POST /waitlist` | Disabled by default; returns 503, not false signup success |
 | `POST /webhooks/stripe`, `/webhooks/superwall` | Disabled; no unverified entitlement writes |
 
-Journal routes require all three: `APP_ENV=local`, `DEMO_MODE=true`, and a loopback request hostname. A bearer marker cannot bypass this gate. Staging and production app routes fail closed even if secrets exist. CORS allows only the exact configured `WEB_ORIGIN`; the default is `http://localhost:5173`.
+Journal routes require all three: `APP_ENV=local`, `DEMO_MODE=true`, and a loopback request hostname. A bearer marker cannot bypass this gate. The journal routes also remain disabled in staging and production. CORS allows only the exact configured `WEB_ORIGIN`; the default is `http://localhost:5173`.
 
 Daily entry fields are `id` (UUID), `day` (`YYYY-MM-DD`), `mood` (`bright|steady|tough`), `appetite` (`low|comfortable|hungry`), `routines` (unique values from `nutrition|movement|reflection`) and `note` (string, at most 500 UTF-16 code units). Empty notes and routines are valid. No medication, dosage, weight or additional fields are accepted.
 
@@ -56,7 +56,7 @@ With that explicit local flag and binding, check-ins upsert one record per day a
 - **Better Auth:** `src/auth.mjs` is a disabled seam. Install/pin the official package, configure D1 plus anonymous, bearer and Apple sign-in, generate its schema with its official CLI, and enforce `auth.api.getSession` before any live journal route. Do not use the local marker as a real session. [Anonymous plugin](https://better-auth.com/docs/plugins/anonymous), [bearer plugin](https://better-auth.com/docs/plugins/bearer).
 - **AI Gateway / OpenRouter / DeepSeek:** The legacy journal reflection in `src/ai.mjs` always rejects live calls. A future implementation requires reviewed consent/data handling, scoped prompts, output validation, quotas, model evaluation and timeouts. No journal content currently leaves this backend. Provider credentials alone cannot activate it. AI Gateway payload logging and Logpush require separate configuration. [Provider routing](https://developers.cloudflare.com/ai-gateway/usage/providers/openrouter/), [logging](https://developers.cloudflare.com/ai-gateway/observability/logging/).
 - **Superwall / Stripe:** webhook seams reject every request until official signature verification, replay protection, product mapping and atomic entitlement updates are implemented. Client events cannot grant paid access. No trial or purchase is active.
-- **Tinybird:** the staged outbound NDJSON adapter is implemented and unit-tested with mocked fetch; no route currently invokes it. Before connecting it, configure a scoped append token, regional endpoint, data source and reliable queue delivery. Only predefined event names and enum metadata are accepted; no note, mood, appetite, email, identity, weight, dosage or free text. [Events API](https://www.tinybird.co/docs/forward/ingest-data/events-api), [regional endpoints](https://www.tinybird.co/docs/api-reference).
+- **Tinybird:** The Worker accepts iOS milestones at `POST /events`. Its local demo validates the payload and reports `stored:false`. In staging or production, configure `TINYBIRD_ENABLED=true`, the regional HTTPS origin in `TINYBIRD_API_URL`, the data source name in `TINYBIRD_DATASOURCE`, and a Worker secret named `TINYBIRD_APPEND_TOKEN` scoped to append to that source. Configure the data source for `id` (UUID), `timestamp` (UTC DateTime64 with milliseconds), `name` (String) and `platform` (String). Use separate sources and tokens for staging and production. The native client only needs the Worker URL. [Tinybird Events API](https://www.tinybird.co/docs/forward/ingest-data/events-api)
 - **Waitlist:** only an explicitly approved staging configuration can collect: `WAITLIST_ENABLED=true`, `WAITLIST_COLLECTION_APPROVED=true`, a real HTTPS `WEB_ORIGIN` and same-origin `WAITLIST_PRIVACY_URL`, a consent version, D1 binding and Turnstile secret. Payload is `{email,consent:true,source:"web-validation",variant:"progress-demo-v1",turnstileToken}`. Server-side verification checks the exact website hostname and `action:"waitlist"` before writing. Duplicate signup responses are identical. Records expire after 90 days; configure the daily scheduled handler at activation and provide a deletion/contact process. Preview configuration saves nothing. [Turnstile server verification](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/).
 
 Production remains disabled; deployment is outside this prototype. Secrets belong in server bindings, never the native or web bundles. `.dev.vars.example` documents empty settings; populated `.dev.vars` files are ignored.
@@ -65,10 +65,34 @@ Production remains disabled; deployment is outside this prototype. Secrets belon
 
 The Node suite covers schema validation, sensitive-data rejection, fail-closed environment gates, CORS, body limits, sample/persisted semantics, deterministic reflection, webhook rejection, waitlist consent/challenge handling and bound SQL. A small D1-compatible test adapter executes the actual migrations and queries against Node's real in-memory SQLite database, including update/idempotency checks.
 
-25 tests pass. No external provider integration was exercised. Wrangler/Cloudflare runtime checks and live D1 have not been run. Direct Worker fetch-handler tests passed. A parent-run local HTTP smoke test also passed for health, an honest `stored:false` check-in response and the disabled waitlist (503).
+The API suite exercises the Worker with local provider doubles. Wrangler/Cloudflare runtime checks and live D1 have not been run. Direct Worker fetch-handler tests passed. A parent-run local HTTP smoke test also passed for health, an honest `stored:false` check-in response and the disabled waitlist (503).
+
+## Product event verification
+
+Send a synthetic milestone to the configured **staging** Worker:
+
+```sh
+curl --fail-with-body -X POST "$ALONG_STAGING_API/events" \
+  -H 'Content-Type: application/json' \
+  --data '{"name":"first_log","properties":{"platform":"ios"}}'
+```
+
+A `200` response with `{"accepted":true,"stored":true}` means Tinybird confirmed one committed row and zero quarantined rows. Its event ID is newly generated for that row. Check the staging data source for `first_log` with the corresponding timestamp. The same endpoint accepts `app_opened`, `setup_completed`, `week_two_return`, `paywall_viewed`, and `purchase_completed`. Only the platform label is accepted. The Worker supplies the timestamp and event ID, and forwards neither device/account identifiers nor incoming headers. Use these counts for aggregate product usage. They cannot identify individual subscribers or serve as payment verification. Delivery is best effort.
 
 ## Ask Along
 
 The iOS chat uses the on-device Apple model when available and includes a built-in guide. The optional signed-in online mode calls `POST /ask` after consent for that conversation. The Worker sends the typed question and previous topic to DeepSeek through Cloudflare AI Gateway and OpenRouter. It returns a validated topic ID. The iPhone resolves journal answers locally. Closing chat clears the conversation.
 
 For a staging build, configure the Worker’s Firebase project ID and web API key for the same project as the iPhone, gateway account ID, gateway name and gateway token, OpenRouter secret, and an `ASK_MODEL` DeepSeek model ID that supports zero data retention. Bind a Workers rate limiter named `ASK_LIMIT` (for example 12 requests per 60 seconds per signed-in member). Disable AI Gateway payload logging and payload export through Logpush, set `AI_GATEWAY_BODY_LOGGING_DISABLED=true` and `ASK_ENABLED=true`. Set the Xcode build setting `ALONG_ASK_URL` to the full HTTPS Worker endpoint ending in `/ask`. Provider credentials belong only in Worker bindings. The default build requires no cloud setup.
+
+
+To inspect daily counts in Tinybird, substitute the configured data source for `along_events`:
+
+```sql
+SELECT toDate(timestamp) AS day, name, count() AS events
+FROM along_events
+GROUP BY day, name
+ORDER BY day DESC, name
+```
+
+`week_two_return` counts an opted-in installation opening Along 7–13 elapsed days after opting in. `first_log` records the first saved taken dose in the journal when sharing is already enabled. Both are limited to one acknowledged event per installation. Paywall views count appearances. Purchase completions count verified new production purchases through the purchase controller. These are best-effort counts of consenting usage, not retention or conversion percentages.

@@ -3,6 +3,7 @@ import SwiftUI
 /// Home shows the selected day's dose records and scheduled actions.
 struct HomeView: View {
     @Environment(JournalStore.self) private var store
+    @Environment(AnalyticsClient.self) private var analytics
     @State private var selectedDay: String?
     @State private var feedback = 0
     @State private var sheet: DoseSheet.Mode?
@@ -247,7 +248,9 @@ struct HomeView: View {
         guard current.log == nil else { sheet = .slot(current); return }
         if current.dayKey != today && status == .taken { sheet = .slot(current); return }
         let moment = current.dayKey == today ? .now : current.time?.date(on: current.dayKey) ?? DayIdentity.date(for: current.dayKey) ?? .now
+        let firstTakenDose = status == .taken && !store.journal.protocolLogs.contains { $0.status == .taken }
         if store.logDose(current, status: status, at: moment) {
+            if firstTakenDose { analytics.track(.firstLog) }
             feedback += 1
             if status == .taken { store.showToast("\(current.peptide.name) logged") }
         }

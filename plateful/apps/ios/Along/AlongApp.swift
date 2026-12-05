@@ -34,6 +34,9 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
     @State private var billing: BillingStore
     @State private var previewBilling: BillingStore
     @State private var attribution: AttributionStore
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var needsOpenEvent = true
+    @State private var inactiveAnalytics = AnalyticsClient(info: [:])
     @State private var analytics: AnalyticsClient
     @State private var auth: AuthStore
 
@@ -55,10 +58,19 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
         _auth = State(initialValue: identity)
         _reminders = State(initialValue: ReminderStore())
         _previewReminders = State(initialValue: ReminderStore(deliveryEnabled: false))
-        _billing = State(initialValue: BillingStore(configuration: BillingConfiguration.forCurrentLaunch()))
+        let arguments = ProcessInfo.processInfo.arguments
+        let reviewFlags = ["--ui-testing", "--test-journal", "--onboarding-step", "--review-onboarding", "--setup-step"]
+        let isReview = !Set(arguments).isDisjoint(with: reviewFlags)
+            || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        let metrics = isReview ? AnalyticsClient(info: [:]) : AnalyticsClient()
+        _billing = State(initialValue: BillingStore(configuration: BillingConfiguration.forCurrentLaunch()) {
+            guard !profiles.deletionPending, !profiles.chooseDeviceJournal,
+                  profiles.active.journal.isDesignPreview != true, !profiles.active.journal.hasSampleData else { return }
+            metrics.track(.purchaseCompleted)
+        })
         _previewBilling = State(initialValue: BillingStore(configuration: .unconfigured(["Local billing preview"])))
         _attribution = State(initialValue: AttributionStore())
-        _analytics = State(initialValue: AnalyticsClient())
+        _analytics = State(initialValue: metrics)
     }
 
     var body: some Scene {
@@ -76,7 +88,7 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
                 .environment(store.journal.isDesignPreview == true || store.journal.hasSampleData ? previewReminders : reminders)
                 .environment(store.journal.isDesignPreview == true || store.journal.hasSampleData ? previewBilling : billing)
                 .environment(attribution)
-                .environment(analytics)
+                .environment(ownsReminders ? analytics : inactiveAnalytics)
                 .environment(auth)
                 .environment(journals.sync)
                 .tint(Theme.accent)
@@ -91,10 +103,16 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
                     _ = GIDSignIn.sharedInstance.handle(url)
                     #endif
                 }
-                .task {
-                    await attribution.start()
-                    analytics.track(.init(name: "app_opened", feature: "app", surface: "launch", result: "success"))
-                }
+                .task { await attribution.start() }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background { needsOpenEvent = true }
+            guard phase == .active, needsOpenEvent else { return }
+            needsOpenEvent = false
+            let journal = journals.active.journal
+            guard !journals.deletionPending, !journals.chooseDeviceJournal,
+                  journal.isDesignPreview != true, !journal.hasSampleData else { return }
+            analytics.opened()
         }
     }
 }

@@ -2,12 +2,12 @@ import { APIError, exactKeys } from './http.mjs';
 
 // Peptide-tracker client events only. Never accept peptide names, doses, notes,
 // injection sites, weight values or other health details.
+const milestones = new Set([
+  'app_opened', 'setup_completed', 'first_log', 'week_two_return', 'paywall_viewed', 'purchase_completed',
+]);
 const eventNames = new Set([
-  'app_opened',
+  ...milestones,
   'setup_step_viewed',
-  'setup_completed',
-  'paywall_viewed',
-  'purchase_completed',
   'dose_logged',
   'peptide_added',
   'reminder_enabled',
@@ -33,17 +33,30 @@ export function validateEvent(input, now = new Date()) {
   return { id: crypto.randomUUID(), timestamp: now.toISOString(), name: input.name, ...properties };
 }
 
-// Staging adapter seam. Nothing calls this from the demo route. No prompts,
-// ingredient strings, appetite, user identity, emails, IP addresses or health data.
+// The local demo also accepts legacy preview events. Only the six iOS
+// milestones with their platform label cross the live ingestion boundary.
+export function validateMilestone(input) {
+  exactKeys(input, ['name', 'properties']);
+  exactKeys(input.properties, ['platform']);
+  if (!milestones.has(input.name) || input.properties.platform !== 'ios') {
+    throw new APIError(400, 'invalid_event', 'Unsupported app milestone.');
+  }
+  return validateEvent(input);
+}
+
+export function analyticsConfigured(env) {
+  return ['staging', 'production'].includes(env.APP_ENV) && env.TINYBIRD_ENABLED === 'true' && !!env.TINYBIRD_APPEND_TOKEN;
+}
+
 export async function sendToTinybird(events, env, fetcher = fetch) {
-  if (env.APP_ENV !== 'staging' || env.TINYBIRD_ENABLED !== 'true' || !env.TINYBIRD_APPEND_TOKEN) {
+  if (!analyticsConfigured(env)) {
     throw new APIError(503, 'analytics_not_configured', 'Analytics ingestion is not configured.');
   }
   let base;
   try { base = new URL(env.TINYBIRD_API_URL); } catch { throw new APIError(503, 'analytics_not_configured', 'Configure a Tinybird regional endpoint.'); }
   if (base.protocol !== 'https:' || !/^api(?:\.[a-z0-9-]+){0,2}\.tinybird\.co$/.test(base.hostname)
-      || base.username || base.password || base.pathname !== '/' || base.search || base.hash
-      || !/^[a-zA-Z0-9_]{1,64}$/.test(env.TINYBIRD_DATASOURCE || '') || !Array.isArray(events) || events.length > 100) {
+      || base.username || base.password || base.port || base.pathname !== '/' || base.search || base.hash
+      || !/^[a-zA-Z0-9_]{1,64}$/.test(env.TINYBIRD_DATASOURCE || '') || !Array.isArray(events) || events.length === 0 || events.length > 100) {
     throw new APIError(503, 'analytics_not_configured', 'Configure a Tinybird regional endpoint and data source.');
   }
   const safeEvents = events.map(event => {
@@ -54,7 +67,7 @@ export async function sendToTinybird(events, env, fetcher = fetch) {
       throw new APIError(400, 'invalid_event', 'Invalid queued event.');
     }
     const properties = Object.fromEntries(Object.keys(metadata).filter(k => k in event).map(k => [k, event[k]]));
-    const valid = validateEvent({ name: event.name, properties });
+    const valid = validateMilestone({ name: event.name, properties });
     return { ...valid, id: event.id, timestamp: event.timestamp };
   });
   const url = new URL('/v0/events', base);
@@ -63,7 +76,8 @@ export async function sendToTinybird(events, env, fetcher = fetch) {
   const result = await fetcher(url, {
     method: 'POST', headers: { 'authorization': `Bearer ${env.TINYBIRD_APPEND_TOKEN}`, 'content-type': 'application/x-ndjson' },
     body: safeEvents.map(event => JSON.stringify(event)).join('\n') + '\n',
-    signal: AbortSignal.timeout(5000),
+    redirect: 'error', signal: AbortSignal.timeout(15000),
   });
-  if (!result.ok) throw new APIError(502, 'analytics_unavailable', 'Analytics ingestion is unavailable.');
+  const receipt = result.status === 200 ? await result.json().catch(() => null) : null;
+  if (receipt?.successful_rows !== events.length || receipt?.quarantined_rows !== 0) throw new APIError(502, 'analytics_unavailable', 'Analytics ingestion is unavailable.');
 }

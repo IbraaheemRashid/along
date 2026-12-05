@@ -27,6 +27,8 @@ def check_project_settings():
         assert info["CFBundleURLTypes"][0]["CFBundleURLSchemes"] == [scheme]
         assert info["ALONG_BILLING_ANNUAL_PRODUCT_ID"] == "$(ALONG_BILLING_ANNUAL_PRODUCT_ID)"
 
+        assert info["ALONG_ANALYTICS_URL"] == "$(ALONG_ANALYTICS_URL)"
+
         # Removing the private configuration switches both build configurations back to the public plist.
         fixture.unlink()
         subprocess.run([sys.executable, generator], check=True, stdout=subprocess.DEVNULL)

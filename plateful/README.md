@@ -22,6 +22,10 @@ In a Debug build, the wrench on the welcome screen (or the Dev Lab bar inside th
 
 The default build keeps journal data on the device. You can export, restore or delete it. A configured account build can store a backup for the signed-in user. The automated walkthrough runs checkout against local StoreKit and account operations against local Firebase emulators. Live sign-in, subscription products, billing configuration and signed-device delivery still need release verification.
 
+### Optional iOS usage analytics
+
+Set the user-defined Xcode build setting `ALONG_ANALYTICS_URL` to the HTTPS base URL of the configured Along Worker. Leave it empty to disable usage analytics. After updating private Google configuration, regenerate the Xcode project so its derived Info.plist reflects the setting. People can opt in during guided or quick setup and change their choice under Settings → Your data → Share app usage. Reading the usage metrics requires access to the server-side analytics destination.
+
 ## Local commands
 
 From this folder:

@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(BillingStore.self) private var billing
+    @Environment(AnalyticsClient.self) private var analytics
     @Environment(AuthStore.self) private var auth
     @Environment(CloudSync.self) private var cloudSync
     @State private var showPrivacy = false
@@ -171,6 +172,10 @@ struct SettingsView: View {
         SettingsGroup(title: "Your data") {
             SettingsRow(title: "Privacy & your data", symbol: "lock") { showPrivacy = true }
             SettingsDivider()
+            if analytics.isEnabled {
+                UsageAnalyticsToggle()
+                SettingsDivider()
+            }
             SettingsRow(title: "Backup & restore", symbol: "externaldrive") { showBackup = true }
             SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
@@ -334,7 +339,27 @@ private struct SettingsRowLabel: View {
     }
 }
 
+struct UsageAnalyticsToggle: View {
+    @Environment(AnalyticsClient.self) private var analytics
+
+    var body: some View {
+        if analytics.isEnabled {
+            Toggle(isOn: Binding(get: { analytics.isOptedIn }, set: { analytics.setOptIn($0) })) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Share app usage").font(.body.weight(.medium))
+                    Text("Help improve Along by sharing actions such as finishing setup and saving a first log. Your journal entries and account details are excluded.")
+                        .font(.footnote).foregroundStyle(SetupTheme.muted)
+                }
+            }
+            .frame(minHeight: 52)
+            .padding(.vertical, 6)
+            .accessibilityIdentifier("analytics.optIn")
+        }
+    }
+}
+
 struct PrivacyView: View {
+    @Environment(AnalyticsClient.self) private var analytics
     @Environment(BillingStore.self) private var billing
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -353,6 +378,7 @@ struct PrivacyView: View {
                         title: "Exports",
                         body: "Backups you share are unencrypted. Delete local data clears this iPhone only — not App Store billing."
                     )
+                    if analytics.isEnabled { UsageAnalyticsToggle() }
                     if let config = billing.configuration.value {
                         Link("Full privacy policy", destination: config.privacyURL)
                             .font(.subheadline.weight(.semibold))

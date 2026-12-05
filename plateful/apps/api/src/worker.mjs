@@ -1,9 +1,9 @@
-import { APIError, checkOrigin, isLocalDemo, json, readJSON, requireLocalDemo } from './http.mjs';
+import { APIError, checkOrigin, isLocalDemo, json, readJSON } from './http.mjs';
 import { ask } from './ask.mjs';
 import { anonymousSession } from './auth.mjs';
 import { entitlements, billingWebhook } from './billing.mjs';
 import { journey, saveCheckIn, saveMilestone, reflect } from './journal.mjs';
-import { validateEvent } from './events.mjs';
+import { analyticsConfigured, sendToTinybird, validateEvent, validateMilestone } from './events.mjs';
 import { joinWaitlist, pruneWaitlist } from './waitlist.mjs';
 
 const routes = new Map([
@@ -33,9 +33,14 @@ async function route(request, env) {
     case '/milestones': return saveMilestone(request, env);
     case '/weekly-reflection': return reflect(request, env);
     case '/events': {
-      requireLocalDemo(request, env);
-      validateEvent(await readJSON(request));
-      return json({ mode: 'demo', accepted: true, stored: false, notice: 'Validated locally; no analytics were sent or stored.' }, 202);
+      if (isLocalDemo(request, env)) {
+        validateEvent(await readJSON(request));
+        return json({ mode: 'demo', accepted: true, stored: false, notice: 'Validated locally; no analytics were sent or stored.' }, 202);
+      }
+      if (!analyticsConfigured(env)) throw new APIError(503, 'analytics_not_configured', 'Analytics ingestion is not configured.');
+      const event = validateMilestone(await readJSON(request, 1024));
+      await sendToTinybird([event], env);
+      return json({ accepted: true, stored: true });
     }
     case '/waitlist': return joinWaitlist(request, env);
     case '/webhooks/superwall': return billingWebhook('superwall', request, env);
