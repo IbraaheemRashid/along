@@ -35,7 +35,7 @@ struct ProgressScreen: View {
         logs.filter { selectedPeptide == nil || $0.peptideID == selectedPeptide }
             .sorted { $0.takenAt > $1.takenAt }
     }
-    private var showsWeight: Bool { store.journal.showWeight || store.journal.setupProfile?.tracksWeightGoal == true }
+    private var showsWeight: Bool { store.journal.showWeight }
 
     /// Weight is hidden entirely, not disabled, when the person turned it off.
     private var shownSegment: Segment { segment == .weight && !showsWeight ? .history : segment }
@@ -52,8 +52,11 @@ struct ProgressScreen: View {
                 AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
                 switch shownSegment {
                 case .weight:
-                    ProgressWeightView { showWeight = true }
+                    ProgressWeightView(mode: .detail { showWeight = true })
                 case .history:
+                    if showsWeight {
+                        ProgressWeightView(mode: .overview { segment = .weight })
+                    }
                     if peptides.isEmpty {
                         empty
                     } else {
@@ -105,10 +108,22 @@ struct ProgressScreen: View {
     }
 
     private var header: some View {
-        Text("Progress").font(.system(size: 30, weight: .bold)).tracking(-0.6).foregroundStyle(SetupTheme.ink)
-            .accessibilityAddTraits(.isHeader)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
+        HStack(spacing: 8) {
+            DaybookTitle(title: "Progress", motif: .chart, titleID: "progress.title")
+            Menu {
+                Toggle("Show weight chart", isOn: Binding(
+                    get: { showsWeight },
+                    set: { enabled in store.updateJournal { $0.showWeight = enabled } }
+                ))
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(Daybook.ink)
+                    .frame(width: 44, height: 44)
+                    .background(Daybook.surface, in: Circle())
+            }
+            .accessibilityLabel("Customize Progress")
+            .accessibilityIdentifier("progress.customize")
+        }
     }
 
     private var empty: some View {

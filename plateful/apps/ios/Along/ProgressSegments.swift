@@ -3,161 +3,221 @@ import SwiftUI
 
 // MARK: - Weight
 
-/// The optional weight trend: latest value, plain change since the start of
-/// the range, range chips and recent entries. Describes; never praises.
 struct ProgressWeightView: View {
-    var logWeight: () -> Void
+    enum Mode {
+        case overview(openDetails: () -> Void)
+        case detail(logWeight: () -> Void)
+    }
+
+    let mode: Mode
     @Environment(JournalStore.self) private var store
-    @State private var range: Range = .month
-    @State private var selectedDate: Date?
-
-    enum Range: String, CaseIterable, Identifiable {
-        case week = "1W", month = "1M", quarter = "3M", all = "All"
-        var id: String { rawValue }
-        var days: Int? { switch self { case .week: 7; case .month: 30; case .quarter: 90; case .all: nil } }
-    }
-
-    private var unit: WeightUnit { store.journal.weightUnit }
-    private var entries: [WeightEntry] { store.journal.weights.sorted { $0.displayDate < $1.displayDate } }
-    private var inRange: [WeightEntry] {
-        guard let days = range.days,
-              let cutoff = Calendar.current.date(byAdding: .day, value: -(days - 1), to: Calendar.current.startOfDay(for: store.referenceDate)) else { return entries }
-        return entries.filter { $0.displayDate >= cutoff }
-    }
-
-    private func value(_ entry: WeightEntry) -> Double { unit.display(entry.kilograms) }
-    private func text(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
-    private func day(_ entry: WeightEntry) -> String { entry.displayDate.formatted(.dateTime.month(.abbreviated).day()) }
+    @State private var period: WeightTrend.Period = .month
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let latest = entries.last {
-                trendCard(latest)
-            } else {
-                AppCard {
-                    Text("Log a weight when you want a trend. It’s optional.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+        let trend = WeightTrend(entries: store.journal.weights, period: period, ending: store.referenceDate)
+        let unit = store.journal.weightUnit
+        switch mode {
+        case .overview(let openDetails):
+            Button(action: openDetails) {
+                WeightTrendCard(trend: trend, unit: unit, period: period, isOverview: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Open weight history and logging")
+            .accessibilityIdentifier("progress.weight.overview")
+        case .detail(let logWeight):
+            VStack(alignment: .leading, spacing: 16) {
+                if !trend.readings.isEmpty {
+                    AppSegmentedPicker(options: WeightTrend.Period.allCases.map { option in
+                        (value: option, title: option.rawValue, identifier: "progress.weight.range.\(option.rawValue)")
+                    }, selection: $period)
+                }
+                WeightTrendCard(trend: trend, unit: unit, period: period, isOverview: false)
+                    .id(period)
+                SetupPrimaryButton(title: "Log weight", identifier: "progress.weight.log", action: logWeight)
+                if !trend.readings.isEmpty {
+                    AppSectionTitle(title: "Recent weigh-ins")
+                    VStack(spacing: 0) {
+                        ForEach(Array(trend.readings.suffix(5).reversed().enumerated()), id: \.element.id) { index, reading in
+                            if index > 0 { Divider().overlay(SetupTheme.border) }
+                            HStack {
+                                Text(reading.entry.dateText()).font(.body).foregroundStyle(Daybook.muted)
+                                Spacer()
+                                Text("\(unit.display(reading.entry.kilograms), format: .number.precision(.fractionLength(1))) \(unit.rawValue)")
+                                    .font(.body.weight(.semibold)).foregroundStyle(Daybook.ink)
+                            }
+                            .padding(.vertical, 14)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 2)
+                    .daybookCard()
+                    .accessibilityIdentifier("progress.weight.entries")
                 }
             }
-            SetupPrimaryButton(title: "Log weight", identifier: "progress.weight.log", action: logWeight)
-            if !entries.isEmpty { recent }
         }
     }
+}
 
-    private func trendCard(_ latest: WeightEntry) -> some View {
-        let points = inRange
-        let selected = selectedDate.flatMap { date in points.min { abs($0.displayDate.timeIntervalSince(date)) < abs($1.displayDate.timeIntervalSince(date)) } }
-        return AppCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
+private struct WeightTrendCard: View {
+    let trend: WeightTrend
+    let unit: WeightUnit
+    let period: WeightTrend.Period
+    let isOverview: Bool
+    @State private var selectedDate: Date?
+
+    private var selected: WeightTrend.Reading? {
+        guard let selectedDate else { return nil }
+        return trend.visible.min { abs($0.day.timeIntervalSince(selectedDate)) < abs($1.day.timeIntervalSince(selectedDate)) }
+    }
+
+    var body: some View {
+        let selection = selected
+        AppCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Weight trend").font(.headline)
+                    Spacer()
+                    if isOverview { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true) }
+                }
+                .foregroundStyle(Daybook.ink)
+                if let reading = selection ?? trend.readings.last {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Latest").font(.subheadline).foregroundStyle(SetupTheme.muted)
-                        HStack(alignment: .lastTextBaseline, spacing: 3) {
-                            Text(text(value(latest))).font(.system(size: 44, weight: .bold)).tracking(-1)
-                            Text(unit.rawValue).font(.system(.title3, weight: .bold)).foregroundStyle(SetupTheme.muted)
-                        }
-                        .foregroundStyle(SetupTheme.ink)
-                        if let change = changeText(points) {
-                            Text(change).font(.subheadline).foregroundStyle(SetupTheme.muted)
-                                .accessibilityIdentifier("progress.weight.change")
+                        Text("\(selection == nil ? "Latest" : "Selected") · \(reading.entry.dateText())")
+                            .font(.subheadline).foregroundStyle(Daybook.muted)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(formatted(value(reading))).font(.system(.largeTitle, design: .serif)).monospacedDigit()
+                            Text(unit.rawValue).font(.headline).foregroundStyle(Daybook.muted)
                         }
                     }
                     .accessibilityElement(children: .combine)
-                    Spacer()
-                    if let selected {
-                        Text("\(day(selected)) · \(text(value(selected))) \(unit.rawValue)")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(SetupTheme.inverseInk)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(SetupTheme.ink, in: Capsule())
-                            .accessibilityIdentifier("progress.weight.selected")
+                    .accessibilityIdentifier(selection == nil ? "progress.weight.latest" : "progress.weight.selected")
+                    if trend.visible.isEmpty {
+                        Text("No weigh-ins in this period.").font(.subheadline).foregroundStyle(Daybook.muted)
+                    } else if isOverview {
+                        chart(selection: nil)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    } else {
+                        chart(selection: selection)
+                            .chartXSelection(value: $selectedDate)
+                            .accessibilityLabel("Weight chart, \(unit.rawValue)")
+                            .accessibilityIdentifier("progress.weight.chart")
                     }
-                }
-                if points.count >= 2 { chart(points, selected: selected) }
-                else {
-                    Text(points.isEmpty ? "No weights in this range." : "Log one more weight in this range to see a trend.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
-                }
-                HStack(spacing: 8) {
-                    ForEach(Range.allCases) { option in
-                        Button { range = option; selectedDate = nil } label: {
-                            Text(option.rawValue).font(.system(.subheadline, weight: .semibold))
-                                .foregroundStyle(range == option ? SetupTheme.inverseInk : SetupTheme.ink)
-                                .frame(maxWidth: .infinity, minHeight: 40)
-                                .background(range == option ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
-                        }
-                        .buttonStyle(SetupPressStyle())
-                        .accessibilityAddTraits(range == option ? .isSelected : [])
-                        .accessibilityIdentifier("progress.weight.range.\(option.rawValue)")
-                    }
+                    Text(caption).font(.footnote).foregroundStyle(Daybook.muted)
+                        .accessibilityIdentifier("progress.weight.change")
+                } else {
+                    Text("Log your first weigh-in to start your chart.")
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
             }
+            .foregroundStyle(Daybook.ink)
         }
     }
 
-    /// "1.5 kg lower than Nov 1": plain, unweighted wording.
-    private func changeText(_ points: [WeightEntry]) -> String? {
-        guard let first = points.first, let last = points.last, first.id != last.id else { return nil }
-        let difference = value(last) - value(first)
-        let size = text(abs(difference))
-        if size == text(0) { return "Same as \(day(first))" }
-        return "\(size) \(unit.rawValue) \(difference < 0 ? "lower" : "higher") than \(day(first))"
+    private func value(_ reading: WeightTrend.Reading) -> Double { unit.display(reading.entry.kilograms) }
+    private func formatted(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
+
+    private var caption: String {
+        guard let first = trend.visible.first, let last = trend.visible.last else { return period.title }
+        if first.id == last.id { return "\(period.title) · 1 weigh-in" }
+        let delta = value(last) - value(first)
+        let change = formatted(abs(delta)) == formatted(0) ? "No change" : "\(formatted(abs(delta))) \(unit.rawValue) \(delta < 0 ? "lower" : "higher")"
+        return "\(period.title) · \(change)"
     }
 
-    private func chart(_ points: [WeightEntry], selected: WeightEntry?) -> some View {
-        let values = points.map(value)
-        let low = (values.min() ?? 0) - 1, high = (values.max() ?? 0) + 1
+    private func chart(selection: WeightTrend.Reading?) -> some View {
+        let values = trend.visible.map(value)
+        let minimum = values.min() ?? 0, maximum = values.max() ?? 0
+        let padding = max(unit.display(0.5), (maximum - minimum) * 0.15)
+        let base = max(0, minimum - padding)
+        let start = trend.domain.lowerBound, end = trend.domain.upperBound
+        let longSpan = end.timeIntervalSince(start) > 365 * 86_400
+        let dateStyle: Date.FormatStyle = longSpan ? .dateTime.month(.abbreviated).year(.twoDigits) : .dateTime.month(.abbreviated).day()
+        let ticks = period == .all && trend.visible.count == 1 ? [trend.visible[0].day] : [start, end]
         return Chart {
-            ForEach(points) { entry in
-                AreaMark(x: .value("Day", entry.displayDate), yStart: .value("Base", low), yEnd: .value("Weight", value(entry)))
-                    .interpolationMethod(.linear)
-                    .foregroundStyle(LinearGradient(colors: [SetupTheme.ink.opacity(0.12), SetupTheme.ink.opacity(0.0)], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Day", entry.displayDate), y: .value("Weight", value(entry)))
-                    .interpolationMethod(.linear)
-                    .foregroundStyle(SetupTheme.ink)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5))
-                PointMark(x: .value("Day", entry.displayDate), y: .value("Weight", value(entry)))
-                    .symbol {
-                        Circle().fill(entry.id == selected?.id ? SetupTheme.ink : SetupTheme.surface)
-                            .overlay(Circle().strokeBorder(SetupTheme.ink, lineWidth: 2))
-                            .frame(width: entry.id == selected?.id ? 14 : 9, height: entry.id == selected?.id ? 14 : 9)
-                    }
+            ForEach(trend.visible) { reading in
+                if trend.visible.count > 1 {
+                    AreaMark(x: .value("Day", reading.day), yStart: .value("Base", base), yEnd: .value("Weight", value(reading)))
+                        .foregroundStyle(LinearGradient(colors: [Daybook.cobalt.opacity(0.14), Daybook.cobalt.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .accessibilityHidden(true)
+                    LineMark(x: .value("Day", reading.day), y: .value("Weight", value(reading)))
+                        .foregroundStyle(Daybook.cobalt)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        .accessibilityHidden(true)
+                }
+                PointMark(x: .value("Day", reading.day), y: .value("Weight", value(reading)))
+                    .foregroundStyle(Daybook.cobalt)
+                    .symbolSize(reading.id == selection?.id ? 75 : (isOverview ? 22 : 32))
+                    .accessibilityLabel(reading.entry.dateText())
+                    .accessibilityValue("\(formatted(value(reading))) \(unit.rawValue)")
             }
-            if let selected {
-                RuleMark(x: .value("Selected", selected.displayDate))
-                    .foregroundStyle(SetupTheme.ink)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+            if let selection {
+                RuleMark(x: .value("Selected", selection.day))
+                    .foregroundStyle(Daybook.cobalt.opacity(0.6))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .accessibilityHidden(true)
             }
         }
-        .chartYScale(domain: low...high)
-        .chartYAxis(.hidden)
+        .chartXScale(domain: trend.domain, range: .plotDimension(startPadding: 5, endPadding: 5))
+        .chartYScale(domain: base...(maximum + padding))
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) {
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3])).foregroundStyle(Daybook.edge)
+                AxisValueLabel().foregroundStyle(Daybook.muted)
+            }
+        }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
-                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+            AxisMarks(values: ticks) { tick in
+                AxisValueLabel(format: dateStyle, anchor: ticks.count == 1 ? .top : (tick.index == 0 ? .topLeading : .topTrailing))
+                    .foregroundStyle(Daybook.muted)
             }
         }
-        .chartXSelection(value: $selectedDate)
-        .frame(height: 190)
-        .accessibilityIdentifier("progress.weight.chart")
+        .frame(height: isOverview ? 84 : 174)
+    }
+}
+
+private struct WeightTrend {
+    enum Period: String, CaseIterable {
+        case week = "1W", month = "1M", quarter = "3M", all = "All"
+
+        var days: Int? {
+            switch self {
+            case .week: 7
+            case .month: 30
+            case .quarter: 90
+            case .all: nil
+            }
+        }
+        var title: String { days.map { "Last \($0) days" } ?? "All time" }
     }
 
-    private var recent: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(entries.reversed().prefix(5).enumerated()), id: \.element.id) { index, entry in
-                if index > 0 { Divider().overlay(SetupTheme.border) }
-                HStack {
-                    Text(Calendar.current.isDate(entry.displayDate, inSameDayAs: store.referenceDate) ? "Today" : day(entry))
-                        .font(.body).foregroundStyle(SetupTheme.muted)
-                    Spacer()
-                    Text("\(text(value(entry))) \(unit.rawValue)").font(.system(.body, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                }
-                .padding(.vertical, 14)
-                .accessibilityElement(children: .combine)
-            }
+    struct Reading: Identifiable {
+        let entry: WeightEntry
+        let day: Date
+        var id: UUID { entry.id }
+    }
+
+    let readings: [Reading]
+    let visible: [Reading]
+    let domain: ClosedRange<Date>
+
+    init(entries: [WeightEntry], period: Period, ending: Date, calendar: Calendar = .current) {
+        readings = entries.map { entry in
+            let date = DayIdentity.displayDate(key: entry.dateKey, rawDate: entry.date, timeZone: calendar.timeZone)
+            return Reading(entry: entry, day: calendar.startOfDay(for: date))
+        }.sorted { $0.day < $1.day }
+
+        let today = calendar.startOfDay(for: ending)
+        if let days = period.days, let start = calendar.date(byAdding: .day, value: 1 - days, to: today) {
+            let window = start...today
+            domain = window
+            visible = readings.filter { window.contains($0.day) }
+        } else {
+            visible = readings
+            let start = readings.first?.day ?? today
+            let end = readings.last?.day ?? today
+            // A single observation still needs a nonzero time axis.
+            domain = start == end ? start.addingTimeInterval(-43_200)...end.addingTimeInterval(43_200) : start...end
         }
-        .padding(.horizontal, 18).padding(.vertical, 2)
-        .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
-        .accessibilityIdentifier("progress.weight.entries")
     }
 }
 

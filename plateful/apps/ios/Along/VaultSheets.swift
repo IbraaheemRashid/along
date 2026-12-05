@@ -394,6 +394,7 @@ struct VaultOpenBottleSheet: View {
 struct VaultAddSheet: View {
     enum Kind: Hashable { case vials, bacWater }
     var initialKind: Kind = .vials
+    var onSaved: (Kind) -> Void = { _ in }
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var kind: Kind?
@@ -517,6 +518,7 @@ struct VaultAddSheet: View {
                 if store.addVials(peptideID: peptide.id, count: count, labelAmount: amount, unit: unit,
                                   addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
                     store.showToast(count == 1 ? "1 vial added" : "\(count) vials added")
+                    onSaved(.vials)
                     dismiss()
                 }
             }
@@ -559,6 +561,7 @@ struct VaultAddSheet: View {
             guard let size else { return }
             if store.addBottles(count: count, sizeML: size, addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
                 store.showToast(count == 1 ? "1 bottle added" : "\(count) bottles added")
+                onSaved(.bacWater)
                 dismiss()
             }
         }

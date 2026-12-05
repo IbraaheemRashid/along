@@ -11,32 +11,23 @@ struct SettingsView: View {
     @State private var showPaywall = false
     @State private var showPeptides = false
     @State private var showSignIn = false
+    @State private var restoreAfterSignIn = false
+    @State private var showReminders = false
     @State private var confirmDelete = false
-
-    private var tracksWeight: Bool {
-        store.journal.showWeight || store.journal.setupProfile?.tracksWeightGoal == true
-    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Text("Settings")
-                    .font(.system(size: 30, weight: .bold))
-                    .tracking(-0.6)
-                    .foregroundStyle(SetupTheme.ink)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 8)
+            VStack(alignment: .leading, spacing: 28) {
+                DaybookTitle(title: "Settings", motif: .stamp, titleID: "settings.title")
 
-                account
                 protocolSection
+                preferences
                 remindersSection
-                if tracksWeight { preferences }
                 data
+                account
+                membership
                 about
-                Text("Along tracks your protocol. It never recommends peptides, doses or sites.")
-                    .font(.caption)
-                    .foregroundStyle(SetupTheme.muted)
-                    .padding(.top, 2)
+                disclaimer
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 40)
@@ -47,13 +38,25 @@ struct SettingsView: View {
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showPaywall) { MembershipView(canClose: true) }
         .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
-        .sheet(isPresented: $showSignIn) {
-            SetupSignInSheet(restoreBackup: { showSignIn = false; showBackup = true })
+        .sheet(isPresented: $showReminders) {
+            NavigationStack {
+                ScrollView { ReminderSettingsView().padding(20) }
+                    .navigationTitle("Reminders")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { showReminders = false }.accessibilityIdentifier("settings.reminders.close")
+                    } }
+            }
+        }
+        .sheet(isPresented: $showSignIn, onDismiss: {
+            if restoreAfterSignIn { restoreAfterSignIn = false; showBackup = true }
+        }) {
+            SetupSignInSheet(restoreBackup: { restoreAfterSignIn = true; showSignIn = false })
         }
         .confirmationDialog("Delete this journal from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
         } message: {
-            Text("Clears protocol and history on this device. Export a backup first if you want to keep it. App Store subscriptions stay unchanged.")
+            Text("This clears your protocol, dose history, weight records and setup on this device. Export a backup first if you want to keep them. Your App Store subscription is unchanged.")
         }
     }
 
@@ -79,16 +82,11 @@ struct SettingsView: View {
             } else {
                 SettingsRow(
                     title: "Sign in",
-                    detail: "Sync across devices",
+                    detail: auth.isConfigured ? "Sync your protocol across devices" : "Accounts aren’t configured in this build",
                     symbol: "person.crop.circle"
                 ) { showSignIn = true }
+                .accessibilityIdentifier("settings.sign-in")
             }
-            SettingsDivider()
-            SettingsRow(
-                title: "Membership",
-                detail: billing.isEntitled ? "Active" : (store.journal.isDesignPreview == true ? "Preview unlock" : "Manage plan"),
-                symbol: "creditcard"
-            ) { showPaywall = true }
         }
     }
 
@@ -96,9 +94,19 @@ struct SettingsView: View {
         if cloudSync.isSyncing { return "Syncing…" }
         if let message = cloudSync.message ?? auth.message { return message }
         if let synced = cloudSync.lastSyncedAt {
-            return "Synced \(synced.formatted(date: .abbreviated, time: .shortened))"
+            return "Last synced \(synced.formatted(date: .abbreviated, time: .shortened))"
         }
         return auth.isConfigured ? "Cloud backup on" : "Saved on this iPhone"
+    }
+
+    private var membership: some View {
+        SettingsGroup(title: "Membership") {
+            SettingsRow(
+                title: billing.isEntitled ? "Along Membership" : "Manage membership",
+                detail: billing.isEntitled ? "Active on this Apple ID" : "Yearly or monthly · no free trial",
+                symbol: "creditcard"
+            ) { showPaywall = true }
+        }
     }
 
     private var protocolSection: some View {
@@ -106,7 +114,7 @@ struct SettingsView: View {
             SettingsRow(
                 title: "Your peptides",
                 detail: store.journal.protocolPeptides.isEmpty
-                    ? "Add schedules"
+                    ? "Add the schedules you follow"
                     : "\(store.journal.protocolPeptides.count) tracked",
                 symbol: "list.bullet.rectangle.portrait"
             ) { showPeptides = true }
@@ -114,9 +122,13 @@ struct SettingsView: View {
     }
 
     private var preferences: some View {
-        SettingsGroup(title: "Weight") {
+        SettingsGroup(title: "Preferences") {
             HStack {
-                Text("Unit").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Weight unit").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                    Text(store.journal.weightUnit == .kg ? "Kilograms" : "Pounds")
+                        .font(.caption).foregroundStyle(SetupTheme.muted)
+                }
                 Spacer()
                 SetupUnitToggle(
                     left: "kg",
@@ -137,7 +149,10 @@ struct SettingsView: View {
                 get: { store.journal.showWeight },
                 set: { value in store.updateJournal { $0.showWeight = value } }
             )) {
-                Text("Show in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show weight in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                    Text("Hiding weight keeps existing records.").font(.caption).foregroundStyle(SetupTheme.muted)
+                }
             }
             .tint(SetupTheme.ink)
             .frame(minHeight: 52)
@@ -146,17 +161,20 @@ struct SettingsView: View {
     }
 
     private var remindersSection: some View {
-        SettingsGroup(title: "Reminders") { ReminderSettingsView() }
+        SettingsGroup(title: "Notifications") {
+            SettingsRow(title: "Reminders", detail: reminders.statusText, symbol: "bell") { showReminders = true }
+                .accessibilityIdentifier("settings.reminders")
+        }
     }
 
     private var data: some View {
-        SettingsGroup(title: "Data") {
-            SettingsRow(title: "Privacy", symbol: "lock") { showPrivacy = true }
+        SettingsGroup(title: "Your data") {
+            SettingsRow(title: "Privacy & your data", symbol: "lock") { showPrivacy = true }
             SettingsDivider()
             SettingsRow(title: "Backup & restore", symbol: "externaldrive") { showBackup = true }
             SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
-                SettingsRowLabel(title: "Export", symbol: "square.and.arrow.up")
+                SettingsRowLabel(title: "Export a readable copy", symbol: "square.and.arrow.up")
             }
             .buttonStyle(.plain)
             SettingsDivider()
@@ -176,7 +194,7 @@ struct SettingsView: View {
             if let config = billing.configuration.value {
                 SettingsDivider()
                 Link(destination: config.termsURL) {
-                    SettingsRowLabel(title: "Terms", symbol: "doc.text")
+                    SettingsRowLabel(title: "Terms of use", symbol: "doc.text")
                 }
                 SettingsDivider()
                 Link(destination: config.privacyURL) {
@@ -184,11 +202,18 @@ struct SettingsView: View {
                 }
             } else {
                 SettingsDivider()
-                SettingsRow(title: "Terms", symbol: "doc.text") { showPrivacy = true }
+                SettingsRow(title: "Terms of use", symbol: "doc.text") { showPrivacy = true }
                 SettingsDivider()
                 SettingsRow(title: "Privacy policy", symbol: "hand.raised") { showPrivacy = true }
             }
         }
+    }
+
+    private var disclaimer: some View {
+        Text("Along is a peptide protocol tracker for adults. It never recommends peptides, doses or schedules, and it is not medical advice. Records stay on this iPhone, with optional cloud backup when you’re signed in.")
+            .font(.caption)
+            .foregroundStyle(SetupTheme.muted)
+            .padding(.top, 4)
     }
 
     private func deleteLocalData() {
@@ -234,8 +259,7 @@ private struct SettingsGroup<Content: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard()
         }
     }
 }

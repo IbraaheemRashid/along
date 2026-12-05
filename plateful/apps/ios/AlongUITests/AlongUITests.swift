@@ -276,10 +276,12 @@ final class AlongUITests: XCTestCase {
     func testBackupAndReminderScreensAreAvailableInPreview() {
         launchSampleJourney()
         navigationTab("Settings").tap()
+        tap("settings.reminders")
         reveal(app.staticTexts["reminders.status"])
         XCTAssertTrue(app.staticTexts["reminders.status"].label.contains("disabled"))
         XCTAssertFalse(app.buttons["reminders.save"].isEnabled, "Preview must never schedule real notifications")
         capture("release-reminder-controls")
+        tap("settings.reminders.close")
         tap("Backup & restore")
         XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
         reveal(app.buttons["backup.export"])

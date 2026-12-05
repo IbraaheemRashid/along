@@ -32,7 +32,7 @@ struct VaultView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                AppSegmentedPicker(options: [(Segment.peptides, "Peptides", "vault.segment.peptides"),
+                AppSegmentedPicker(options: [(Segment.peptides, "Vials", "vault.segment.peptides"),
                                              (Segment.bac, "Bac water", "vault.segment.bac")],
                                    selection: $segment)
                 if isEmpty {
@@ -49,7 +49,10 @@ struct VaultView: View {
         .appBackground()
         .sheet(item: $sheet) { item in
             switch item {
-            case .add: VaultAddSheet(initialKind: segment == .bac ? .bacWater : .vials)
+            case .add:
+                VaultAddSheet(initialKind: segment == .bac ? .bacWater : .vials) { savedKind in
+                    segment = savedKind == .bacWater ? .bac : .peptides
+                }
             case .update(let target): VaultAmountSheet(target: target)
             case .mix(let id): VaultMixSheet(vialID: id)
             case .open(let id): VaultOpenBottleSheet(bottleID: id)
@@ -61,15 +64,12 @@ struct VaultView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            Text("Vault").font(.system(size: 30, weight: .bold)).tracking(-0.6).foregroundStyle(SetupTheme.ink)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("vault.title")
-            Spacer()
+            DaybookTitle(title: "Vault", motif: .file, titleID: "vault.title")
             Button { sheet = .add } label: {
                 Label("Add", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(SetupTheme.inverseInk)
-                    .padding(.horizontal, 16).frame(minHeight: 40)
-                    .background(SetupTheme.ink, in: Capsule())
+                    .foregroundStyle(Daybook.onCobalt)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(Daybook.cobalt, in: Capsule())
             }
             .buttonStyle(SetupPressStyle())
             .accessibilityLabel("Add to Vault")
@@ -130,13 +130,12 @@ struct VaultView: View {
     private func mixedCard(_ vial: VaultVial) -> some View {
         let total = vial.bacWaterAddedML ?? 0
         let left = vial.remainingML ?? 0
-        let fraction = total > 0 ? left / total : 0
         let details = [vial.mixedKey.map { "Mixed \(Self.short($0))" }, vial.discardByKey.map { "discard by \(Self.short($0))" }]
             .compactMap { $0 }.joined(separator: " · ")
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 layout(spacing: 16) {
-                    VialDrawing(fraction: fraction, tint: vial.displayColor.color).frame(width: 46, height: 82)
+                    DaybookArt(motif: .file, size: 62)
                     VStack(alignment: .leading, spacing: 4) {
                         nameLine(vial.peptideName, color: vial.displayColor, sample: vial.isSample)
                         amountLine(left: left, total: total)
@@ -174,7 +173,7 @@ struct VaultView: View {
         let amount = "\(Vault.ml(first.labelAmount)) \(first.labelUnit.title)"
         return layout(spacing: 14) {
             HStack(spacing: 14) {
-                VialDrawing(fraction: nil, tint: first.displayColor.color).frame(width: 24, height: 44)
+                PeptideBadge(name: first.peptideName, color: first.displayColor, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     nameLine(first.peptideName, color: first.displayColor, sample: group.vials.contains(where: \.isSample), dot: false)
                     Text("\(count) \(count == 1 ? "vial" : "vials") · \(amount) each")
@@ -190,7 +189,7 @@ struct VaultView: View {
                     .accessibilityHidden(true)
                 Button { sheet = .mix(first.id) } label: {
                     Text("Mix one").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                        .padding(.horizontal, 16).frame(minHeight: 40)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
                         .background(SetupTheme.tile, in: Capsule())
                 }
                 .buttonStyle(SetupPressStyle())
@@ -243,7 +242,7 @@ struct VaultView: View {
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 layout(spacing: 16) {
-                    BacBottleDrawing(fraction: left / bottle.sizeML).frame(width: 62, height: 94)
+                    DaybookArt(motif: .file, size: 62)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Image(systemName: "drop.fill").font(.caption).foregroundStyle(VaultArt.bacCap)
@@ -274,7 +273,8 @@ struct VaultView: View {
         let first = group[0]
         return layout(spacing: 14) {
             HStack(spacing: 14) {
-                BacBottleDrawing(fraction: nil).frame(width: 32, height: 48)
+                Image(systemName: "drop").foregroundStyle(Daybook.cobalt)
+                    .frame(width: 36, height: 36).background(Daybook.paper, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text("\(Vault.ml(first.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
@@ -288,7 +288,7 @@ struct VaultView: View {
             .accessibilityLabel("\(group.count) unopened \(Vault.ml(first.sizeML)) millilitre \(group.count == 1 ? "bottle" : "bottles"), added \(Self.long(first.addedKey))")
             Button { sheet = .open(first.id) } label: {
                 Text("Open").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    .padding(.horizontal, 18).frame(minHeight: 40)
+                    .padding(.horizontal, 18).frame(minHeight: 44)
                     .background(SetupTheme.tile, in: Capsule())
             }
             .buttonStyle(SetupPressStyle())
@@ -318,8 +318,7 @@ struct VaultView: View {
     private func listCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, 18).padding(.vertical, 4)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard()
     }
 
     private func nameLine(_ name: String, color: PeptideColor, sample: Bool, dot: Bool = true) -> some View {
