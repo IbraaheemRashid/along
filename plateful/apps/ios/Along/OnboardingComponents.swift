@@ -28,7 +28,7 @@ struct SetupChoice: View {
             .background(selected ? Theme.softAccent : Theme.card, in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Theme.accent.opacity(0.65) : Theme.line, lineWidth: selected ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 22))
-        }.buttonStyle(.plain).accessibilityIdentifier(identifier)
+        }.buttonStyle(SetupPressStyle()).accessibilityIdentifier(identifier)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityElement(children: .combine)
     }
@@ -62,20 +62,20 @@ struct MembershipPlans: View {
                 let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 9))
                 layout {
                     HStack(spacing: 9) {
-                        Image(systemName: selection == plan ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(Theme.accent)
-                        Text(title).font(.headline)
+                        Image(systemName: selection == plan ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(Daybook.cobalt)
+                        Text(title).font(.headline).foregroundStyle(Daybook.ink)
                         if let badge { Text(badge).font(.system(size: 8, weight: .bold)).tracking(0.5).padding(.horizontal, 7).padding(.vertical, 5).background(Theme.softApricot, in: Capsule()) }
                     }
                     if !dynamicType.isAccessibilitySize { Spacer(minLength: 0) }
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
-                        Text(price).font(.title3.weight(.semibold))
-                        Text(period).font(.caption).foregroundStyle(Theme.secondaryInk)
+                        Text(price).font(.title3.bold()).foregroundStyle(Daybook.ink)
+                        Text(period).font(.subheadline).foregroundStyle(Daybook.muted)
                     }
                 }
-                Text(detail).font(.caption).foregroundStyle(Theme.secondaryInk).padding(.leading, 30)
-            }.padding(17).background(selection == plan ? Theme.softAccent : Theme.card, in: RoundedRectangle(cornerRadius: 19))
-                .overlay(RoundedRectangle(cornerRadius: 19).stroke(selection == plan ? Theme.accent : Theme.line, lineWidth: selection == plan ? 2 : 1))
-        }.buttonStyle(.plain).accessibilityIdentifier("onboarding.plan.\(plan.rawValue)")
+                Text(detail).font(.subheadline).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
+            }.padding(17).background(selection == plan ? Daybook.sage : Daybook.surface, in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(selection == plan ? Daybook.cobalt : Daybook.edge, lineWidth: selection == plan ? 2 : 1))
+        }.buttonStyle(SetupPressStyle()).accessibilityIdentifier("onboarding.plan.\(plan.rawValue)")
             .accessibilityAddTraits(selection == plan ? .isSelected : [])
     }
 }
@@ -85,6 +85,6 @@ struct MembershipDisclosure: View {
     var plan: OnboardingPlan
     var body: some View {
         Text(billing.product(for: plan.billingPlan).map { "\($0.displayPrice) charged when you subscribe, then every \($0.plan.periodLabel) until cancelled. No free trial. Manage or cancel in your App Store subscription settings." } ?? "App Store prices appear when plans are available. No free trial. Payment begins when you subscribe and renews until cancelled.")
-            .font(.caption).foregroundStyle(Theme.secondaryInk).multilineTextAlignment(.center).lineSpacing(3)
+            .font(.subheadline).foregroundStyle(Daybook.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
 }
