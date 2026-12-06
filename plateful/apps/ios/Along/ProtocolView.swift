@@ -30,7 +30,7 @@ struct ProtocolPeptidesView: View {
             }
             .scrollIndicators(.hidden)
             .background(SetupTheme.tile.ignoresSafeArea())
-            .navigationTitle("Your peptides")
+            .navigationTitle("Protocol")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }

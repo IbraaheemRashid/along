@@ -648,12 +648,12 @@ struct SetupFlowView: View {
 
     @ViewBuilder private var doseTimeScreen: some View {
         if draft.compounds.isEmpty {
-            SetupQuestionPage(title: "Set your schedule later", subtitle: "When you add your first peptide in Your peptides, you can choose its days and times.") {
+            SetupQuestionPage(title: "Set your schedule later", subtitle: "When you add your first peptide in View protocol, you can choose its days and times.") {
                 Image(systemName: "calendar").font(.largeTitle).foregroundStyle(SetupTheme.muted)
                     .accessibilityHidden(true)
             }
         } else if draft.frequency == .varies {
-            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose the days and time you follow for each peptide. Leave the days blank to set a schedule later in Your peptides, including intervals or multiple times a day.") {
+            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose the days and time you follow for each peptide. Leave the days blank to set a schedule later in View protocol, including intervals or multiple times a day.") {
                 ForEach(draft.compounds, id: \.self) { name in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(name).font(.headline)

@@ -1018,7 +1018,7 @@ final class AlongUITests: XCTestCase {
         launchSandbox(arguments: ["--setup-complete"])
         // Wipe peptides via Settings so the empty CTA appears.
         app.tabBars.buttons["Settings"].tap()
-        app.buttons["Your peptides"].tap()
+        app.buttons["View protocol"].tap()
         // Sample setup still has peptides — open add path from Today empty state instead
         // by using a blank protocol scenario when available; otherwise verify Settings peptides.
         XCTAssertTrue(element("protocol.peptide.BPC-157").waitForExistence(timeout: 4)
@@ -1027,7 +1027,7 @@ final class AlongUITests: XCTestCase {
         navigationTab("Home").tap()
         if app.buttons["today.add-peptide"].waitForExistence(timeout: 3) {
             tap("today.add-peptide")
-            XCTAssertTrue(app.navigationBars["Your peptides"].waitForExistence(timeout: 4)
+            XCTAssertTrue(app.navigationBars["Protocol"].waitForExistence(timeout: 4)
                           || element("peptide.search").waitForExistence(timeout: 4)
                           || app.buttons["protocol.empty-add"].waitForExistence(timeout: 2)
                           || app.buttons["protocol.add"].waitForExistence(timeout: 2))
@@ -1169,7 +1169,7 @@ final class AlongUITests: XCTestCase {
         launchSandbox(arguments: ["--setup-complete"])
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
         app.tabBars.buttons["Settings"].tap()
-        app.buttons["Your peptides"].tap()
+        app.buttons["View protocol"].tap()
         XCTAssertTrue(element("protocol.peptide.BPC-157").waitForExistence(timeout: 4))
         capture("protocol-list")
 
@@ -1195,8 +1195,8 @@ final class AlongUITests: XCTestCase {
 
     private func openPeptideList() {
         navigationTab("Settings").tap()
-        // The row's label includes its detail, e.g. "Your peptides, 2 tracked".
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Your peptides")).firstMatch
+        // The row's label includes its detail, e.g. "View protocol, 2 tracked".
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "View protocol")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 4))
         reveal(row)
         row.tap()

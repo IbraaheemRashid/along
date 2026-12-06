@@ -79,7 +79,7 @@ enum AskTopic: String, CaseIterable, Codable {
         switch self {
         case .nextScheduled:
             guard let next = ProtocolSchedule.nextDose(after: now, peptides: peptides, logs: logs) else {
-                return "Your saved schedule has no upcoming entry for \(scope) in the next 60 days. You can review it in Settings → Your peptides."
+                return "Your saved schedule has no upcoming entry for \(scope) in the next 60 days. You can review it in Settings → View protocol."
             }
             return "Next on your saved schedule: \(next.slot.peptide.name), \(next.at.formatted(date: .abbreviated, time: .shortened))."
         case .lastLogged, .lastSite:
@@ -108,9 +108,9 @@ enum AskTopic: String, CaseIterable, Codable {
         case .logHelp: return "Open Home and find the scheduled entry. Mark it taken or skipped, or tap the row to record the time, site and a note. Use Extra dose for an entry outside the saved schedule."
         case .historyHelp: return "Open Progress → History, choose the date, then tap the entry you want to review or edit."
         case .sitesHelp: return "Open Progress → Sites to see the spots you’ve recorded. You can add a site when you open a dose entry."
-        case .reminders: return "In Settings → Your peptides, open a peptide and check its schedule and reminder switch. In Settings → Reminders, check that Along has permission to notify you."
+        case .reminders: return "In Settings → View protocol, open a peptide and check its schedule and reminder switch. In Settings → Reminders, check that Along has permission to notify you."
         case .vaultHelp: return "Open Vault and use the add button to record a vial or BAC water bottle. You update each container yourself. Logging a dose leaves the inventory as you entered it."
-        case .scheduleHelp: return "In Settings → Your peptides, choose a peptide to edit the days and times you want to track. Save the schedule to see it on Home."
+        case .scheduleHelp: return "In Settings → View protocol, choose a peptide to edit the days and times you want to track. Save the schedule to see it on Home."
         case .notes: return "Open Progress → Notes to write or find a note. To attach a note to a particular dose, open that entry from Home or History."
         case .backup: return "Go to Settings → Data → Backup & restore for a journal backup. Choose Export in Settings if you want a readable copy to share."
         case .peptideDefinition: return "A peptide is a molecule made of amino acids linked together. Amino acids are also the building blocks of proteins."

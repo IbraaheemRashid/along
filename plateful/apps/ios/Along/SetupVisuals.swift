@@ -225,7 +225,7 @@ struct SetupPlanView<Referral: View>: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
                                         let schedule = draft.schedule(for: name)
-                                        Text(schedule.kind == .unscheduled ? "Set schedule in Your peptides" : "\(schedule.summary) · \(schedule.timesSummary)").font(.caption).foregroundStyle(SetupTheme.muted)
+                                        Text(schedule.kind == .unscheduled ? "Set schedule in View protocol" : "\(schedule.summary) · \(schedule.timesSummary)").font(.caption).foregroundStyle(SetupTheme.muted)
                                         if let last = draft.lastInjections[name] {
                                             Text("Last logged: \(DayIdentity.formatted(key: last.dayKey, rawDate: last.takenAt)) · \(last.takenAt.formatted(date: .omitted, time: .shortened))")
                                                 .font(.subheadline)
@@ -286,7 +286,7 @@ struct SetupPlanView<Referral: View>: View {
 
             referral
 
-            Text("You can edit your schedule in Settings → Your peptides.").font(.footnote).foregroundStyle(SetupTheme.muted)
+            Text("You can edit your schedule in Settings → View protocol.").font(.footnote).foregroundStyle(SetupTheme.muted)
                 .frame(maxWidth: .infinity).padding(.top, 16)
         }
         .accessibilityIdentifier("setup.plan")

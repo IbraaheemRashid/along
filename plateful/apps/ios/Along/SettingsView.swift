@@ -113,7 +113,7 @@ struct SettingsView: View {
     private var protocolSection: some View {
         SettingsGroup(title: "Protocol") {
             SettingsRow(
-                title: "Your peptides",
+                title: "View protocol",
                 detail: store.journal.protocolPeptides.isEmpty
                     ? "Add the schedules you follow"
                     : "\(store.journal.protocolPeptides.count) tracked",
