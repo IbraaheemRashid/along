@@ -23,14 +23,6 @@ struct ProgressScreen: View {
     private var today: String { store.todayKey }
     private var peptides: [TrackedPeptide] { store.journal.protocolPeptides }
     private var logs: [DoseLog] { store.journal.protocolLogs }
-    private var week: Adherence {
-        let start = ProtocolSchedule.key(today, adding: -6) ?? today
-        return ProtocolSchedule.adherence(from: start, to: today, peptides: peptides, logs: logs, now: store.referenceDate)
-    }
-    private var month: Adherence {
-        let start = ProtocolSchedule.key(today, adding: -29) ?? today
-        return ProtocolSchedule.adherence(from: start, to: today, peptides: peptides, logs: logs, now: store.referenceDate)
-    }
     private var historyLogs: [DoseLog] {
         logs.filter { selectedPeptide == nil || $0.peptideID == selectedPeptide }
             .sorted { $0.takenAt > $1.takenAt }
@@ -62,7 +54,7 @@ struct ProgressScreen: View {
                     } else {
                         calendar
                         history
-                        adherenceCards
+                        marksSection
                         batchSection
                     }
                 case .sites:
@@ -130,22 +122,104 @@ struct ProgressScreen: View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Nothing to chart yet").font(.headline).foregroundStyle(SetupTheme.ink)
-                Text("Log doses on Today. Adherence, calendar and pin-site patterns show up here.")
+                Text("Log doses on Today. Marks, the calendar and pin-site patterns show up here.")
                     .font(.subheadline).foregroundStyle(SetupTheme.muted)
             }
         }
     }
 
-    private var adherenceCards: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                AdherenceCard(title: "7 days", adherence: week)
-                AdherenceCard(title: "30 days", adherence: month)
-            }
-            Text("Doses count towards these percentages once their scheduled time arrives.")
-                .font(.caption).foregroundStyle(SetupTheme.muted)
+    private var loggedDays: Set<String> {
+        Set(logs.filter { $0.status == .taken }.map(\.dayKey))
+    }
+
+    /// Consecutive days with a recorded dose, counting back from today.
+    /// Yesterday still counts while today is unfinished. A gap simply starts again.
+    private var loggingStreak: Int {
+        let days = loggedDays
+        guard !days.isEmpty else { return 0 }
+        let cursor: String
+        if days.contains(today) {
+            cursor = today
+        } else if let yesterday = ProtocolSchedule.key(today, adding: -1), days.contains(yesterday) {
+            cursor = yesterday
+        } else {
+            return 0
         }
-        .accessibilityIdentifier("progress.adherence")
+        var count = 0
+        var day: String? = cursor
+        while let current = day, days.contains(current), count < 5000 {
+            count += 1
+            day = ProtocolSchedule.key(current, adding: -1)
+        }
+        return count
+    }
+
+    private var marks: [ProgressMark] {
+        let days = loggedDays.count
+        let taken = logs.filter { $0.status == .taken }
+        let sites = Set(taken.compactMap { $0.spot?.id ?? $0.site?.rawValue }).count
+        return [
+            ProgressMark(id: "first", title: "First log", detail: "One dose recorded", symbol: "checkmark.seal", earned: !taken.isEmpty),
+            ProgressMark(id: "three", title: "Three days", detail: "Logged on 3 days", symbol: "book.closed", earned: days >= 3),
+            ProgressMark(id: "week", title: "A week", detail: "Logged on 7 days", symbol: "calendar", earned: days >= 7),
+            ProgressMark(id: "row", title: "Seven in a row", detail: "A week without a gap", symbol: "seal", earned: loggingStreak >= 7),
+            ProgressMark(id: "month", title: "A month", detail: "Logged on 30 days", symbol: "star.circle", earned: days >= 30),
+            ProgressMark(id: "sites", title: "Site notes", detail: "4 different pin sites", symbol: "mappin.and.ellipse", earned: sites >= 4)
+        ]
+    }
+
+    private var marksSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AppSectionTitle(title: "Marks")
+            AppCard(padding: 18) {
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(loggingStreak)")
+                            .font(.system(size: 40, weight: .regular, design: .serif))
+                            .foregroundStyle(Daybook.ink)
+                            .contentTransition(.numericText())
+                        Text(loggingStreak == 1 ? "day in a row" : "days in a row")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.ink)
+                        Text(loggingStreak == 0
+                             ? "A mark appears each day you record a dose."
+                             : "Days you recorded a dose, counting back from today.")
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "seal.fill")
+                        .font(.system(size: 36))
+                        .foregroundStyle(loggingStreak > 0 ? Daybook.cobalt : Daybook.muted)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(loggingStreak) \(loggingStreak == 1 ? "day" : "days") in a row")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                ForEach(marks) { mark in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Image(systemName: mark.symbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(mark.earned ? Daybook.cobalt : Daybook.muted)
+                        Text(mark.title)
+                            .font(.system(.subheadline, design: .serif))
+                            .foregroundStyle(Daybook.ink)
+                        Text(mark.detail)
+                            .font(.caption2)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+                    .daybookCard(fill: mark.earned ? Daybook.sage : Daybook.surface, raised: mark.earned, radius: 18)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(mark.title), \(mark.earned ? "earned" : "still ahead"). \(mark.detail)")
+                }
+            }
+        }
+        .accessibilityIdentifier("progress.marks")
     }
 
     private var siteInsightSection: some View {
@@ -445,31 +519,12 @@ struct ProgressScreen: View {
     }
 }
 
-private struct AdherenceCard: View {
+private struct ProgressMark: Identifiable {
+    var id: String
     var title: String
-    var adherence: Adherence
-    var body: some View {
-        AppCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.muted)
-                if let fraction = adherence.fraction {
-                    Text("\(Int((fraction * 100).rounded()))%")
-                        .font(.system(size: 34, weight: .bold)).tracking(-1).foregroundStyle(SetupTheme.ink)
-                        .contentTransition(.numericText())
-                } else {
-                    Text("—").font(.system(size: 34, weight: .bold)).foregroundStyle(SetupTheme.muted)
-                }
-                Text(caption).font(.caption).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-    private var caption: String {
-        if adherence.due == 0 { return "No doses due yet" }
-        var parts = ["\(adherence.taken) logged"]
-        if adherence.skipped > 0 { parts.append("\(adherence.skipped) skipped") }
-        if adherence.unlogged > 0 { parts.append("\(adherence.unlogged) not logged") }
-        return parts.joined(separator: " · ")
-    }
+    var detail: String
+    var symbol: String
+    var earned: Bool
 }
 
 private struct DayCell: View {

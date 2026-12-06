@@ -1400,7 +1400,7 @@ final class AlongUITests: XCTestCase {
         let history = app.buttons["progress.segment.history"]
         XCTAssertTrue(history.waitForExistence(timeout: 8))
         XCTAssertTrue(history.isSelected, "Progress opens on History")
-        XCTAssertTrue(element("progress.calendar").exists && element("progress.adherence").exists)
+        XCTAssertTrue(element("progress.calendar").exists && element("progress.marks").exists)
         capture("progress-history")
 
         tap("progress.segment.weight")

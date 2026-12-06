@@ -18,7 +18,7 @@ enum AppTutorialStep: Int, CaseIterable, Identifiable {
         switch self {
         case .today: "Today shows what’s due. Open a dose to record amount, time and an optional pin site."
         case .logDose: "Use + for an extra dose, or tap a row to mark it taken. Sites help you review rotation later."
-        case .progress: "Adherence, calendar and pin-site history build from what you log — nothing is guessed."
+        case .progress: "Marks, the calendar and pin-site history build from what you log — nothing is guessed."
         case .settings: "Edit peptides, reminders and account sync from Settings whenever you need."
         }
     }
