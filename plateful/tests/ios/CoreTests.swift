@@ -347,12 +347,12 @@ import Foundation
             expect(quick.progress == progressBeforeSelection, "Selecting a peptide cannot send the progress bar backwards")
             quick.frequency = .weekly
             quick.sharedWeekdays = [2]
-            expect(quick.steps == [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .ready, .plan, .account, .paywall], "A weekly quick setup visits only relevant steps")
-            expect(quick.step(after: .ready) == .plan && quick.step(before: .plan) == .ready, "Preview opens immediately and Back returns to the past entry")
+            expect(quick.steps == [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall], "A weekly quick setup visits only relevant steps")
+            expect(quick.step(after: .reminders) == .plan && quick.step(before: .plan) == .reminders, "Reminders open the plan, and Back returns to reminders")
             quick.frequency = .later
-            expect(!quick.steps.contains(.doseTime) && !quick.steps.contains(.reminders) && quick.steps.contains(.ready), "A tracked peptide can record history without a dose time or reminder")
+            expect(!quick.steps.contains(.doseTime) && !quick.steps.contains(.reminders) && !quick.steps.contains(.ready), "Deferring a schedule skips dose time, reminders and a past injection")
             expect(quick.initialPeptides(startKey: "2026-11-01").allSatisfy { $0.schedule == .unscheduled }, "Deferring clears a previously selected weekly schedule from the resulting protocol")
-            quick.step = .ready
+            quick.step = .plan
             let data = try JSONEncoder().encode(quick)
             let restored = try JSONDecoder().decode(SetupDraft.self, from: data)
             expect(restored == quick && restored.isAdult() && restored.birthDate == nil, "A quick setup resumes with age confirmation and no date of birth")

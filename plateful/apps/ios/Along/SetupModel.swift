@@ -396,16 +396,16 @@ struct SetupDraft: Codable, Equatable {
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) || goals.contains(.muscle) }
 
-    /// Screens no longer shown in the guided onboarding. Quick setup still
-    /// visits dose time, the preview, plan and account. The cases stay so a
-    /// saved draft that stopped on one of them moves to the next screen.
+    /// Screens no longer shown. Quick setup still visits dose time, plan and
+    /// account. The cases stay so a saved draft that stopped on one of them
+    /// moves to the next screen.
     static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .ready, .plan, .account]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 
     private var route: [SetupStep] {
         if quickSetup {
-            return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .ready, .plan, .account, .paywall]
+            return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
         }
         return SetupStep.allCases.filter { !Self.retiredSteps.contains($0) }
     }
@@ -414,7 +414,7 @@ struct SetupDraft: Codable, Equatable {
         if quickSetup {
             return route.filter { candidate in
                 switch candidate {
-                case .frequency, .ready: !compounds.isEmpty
+                case .frequency: !compounds.isEmpty
                 case .doseTime: !compounds.isEmpty && frequency != .later
                 case .reminders: hasScheduledPeptides
                 default: true

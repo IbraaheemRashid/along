@@ -113,7 +113,7 @@ struct SetupFlowView: View {
     }
 
     @ViewBuilder private var footer: some View {
-        if step != .building {
+        if step != .building && step != .ready {
             let primary = primaryAction
             VStack(spacing: 6) {
                 SetupPrimaryButton(title: primary.title, symbol: primary.symbol, enabled: primary.enabled,
@@ -295,7 +295,7 @@ struct SetupFlowView: View {
         case .trust: trustScreen
         case .reminders: remindersScreen
         case .referral: referralScreen
-        case .ready: readyScreen
+        case .ready: Color.clear.task { advance() }
         case .building: Color.clear.task { advance() }
         case .plan:
             SetupPlanView(draft: draft, editSchedule: {
@@ -777,41 +777,6 @@ struct SetupFlowView: View {
                 .accessibilityIdentifier("setup.referral")
             if !draft.canContinue(at: .referral) {
                 Text("Use letters, numbers, - or _ only.").font(.footnote).foregroundStyle(SetupTheme.highlight).frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    private var readyScreen: some View {
-        SetupQuestionPage(title: draft.compounds.isEmpty ? "Your schedule preview" : "When was your last injection?",
-                          subtitle: draft.compounds.isEmpty ? "You can add your first peptide and its schedule later." : "Optional. Add a past injection for any peptide, or continue if you haven’t started.") {
-            ForEach(draft.compounds, id: \.self) { name in
-                SetupCard {
-                    Text(name).font(.headline)
-                    if let entry = draft.lastInjections[name] {
-                        DatePicker("Last injection", selection: Binding(get: { entry.takenAt }, set: { date in
-                            guard let key = DayIdentity.key(for: date) else { return }
-                            var updated = entry
-                            updated.takenAt = date
-                            updated.dayKey = key
-                            store.setup.lastInjections[name] = updated
-                        }), in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
-                        Picker("Site (optional)", selection: Binding(get: { entry.site }, set: { store.setup.lastInjections[name]?.site = $0 })) {
-                            Text("Unspecified").tag(InjectionSite?.none)
-                            ForEach(InjectionSite.allCases) { site in Text(site.title).tag(Optional(site)) }
-                        }
-                        Button("Remove entry") { store.setup.lastInjections[name] = nil }
-                            .accessibilityLabel("Remove last injection for \(name)")
-                    } else {
-                        Button {
-                            let now = Date.now
-                            if let key = DayIdentity.key(for: now) {
-                                store.setup.lastInjections[name] = SetupInjection(takenAt: now, dayKey: key)
-                            }
-                        } label: { Label("Add last injection", systemImage: "plus") }
-                        .accessibilityLabel("Add last injection for \(name)")
-                        .accessibilityIdentifier("setup.last-injection.\(name)")
-                    }
-                }
             }
         }
     }
