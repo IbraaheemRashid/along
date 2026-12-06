@@ -57,9 +57,7 @@ struct BodyMapView: View {
             .accessibilityIdentifier("body.map")
             .onAppear {
                 guard autoRotate, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 4.8).repeatForever(autoreverses: true)) {
-                    yaw = -18
-                }
+                withAnimation(DaybookMotion.inOut(0.32).delay(0.3)) { yaw = -10 }
             }
 
             legend
@@ -69,20 +67,34 @@ struct BodyMapView: View {
     private var drag: some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                if dragStart == nil { dragStart = yaw }
-                yaw = (dragStart ?? 0) + value.translation.width * 0.45
-            }
-            .onEnded { _ in
-                dragStart = nil
-                // Settle near front (±20) or back (±180) so hotspots stay readable.
-                let target: Double
-                if showingBack {
-                    target = yaw >= 0 ? 180 : -180
-                } else {
-                    target = yaw >= 0 ? 18 : -18
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    if dragStart == nil { dragStart = yaw }
+                    yaw = (dragStart ?? 0) + value.translation.width * 0.45
                 }
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { yaw = target }
             }
+            .onEnded { value in
+                let origin = dragStart ?? yaw
+                dragStart = nil
+                let current = origin + value.translation.width * 0.45
+                let speed = abs(value.velocity.width) < 120 ? 0 : value.velocity.width * 0.45
+                // Snappier than scroll (0.998): this snaps to a face, it does not travel a page.
+                let deceleration = 0.995
+                let coast = (speed / 1000) * deceleration / (1 - deceleration)
+                let target = readableYaw(current + coast)
+                if reduceMotion { yaw = target }
+                else { withAnimation(.spring(duration: 0.4, bounce: 0.15)) { yaw = target } }
+            }
+    }
+
+    /// Front (±18°) or back (±180°), chosen from where the flick is going.
+    private func readableYaw(_ yaw: Double) -> Double {
+        var folded = yaw.truncatingRemainder(dividingBy: 360)
+        if folded > 180 { folded -= 360 }
+        if folded < -180 { folded += 360 }
+        if abs(folded) > 90 { return folded >= 0 ? 180 : -180 }
+        return folded >= 0 ? 18 : -18
     }
 
     private var figure: some View {
@@ -131,12 +143,12 @@ struct BodyMapView: View {
             }
             .contentShape(Circle().scale(1.4))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupPressStyle())
         .position(x: point.x * size.width, y: point.y * size.height)
         .accessibilityLabel(site.title + (site == lastSite ? ", used last time" : "") + heatLabel(site))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("\(accessibilityPrefix).\(site.rawValue)")
-        .sensoryFeedback(.selection, trigger: selection)
+        .sensoryFeedback(.selection, trigger: selected)
     }
 
     private func heatColor(_ intensity: Double) -> Color {
@@ -165,7 +177,7 @@ struct BodyMapView: View {
     private func legendSwatch(_ color: Color, _ title: String) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 10, height: 10)
-            Text(title).font(.caption2.weight(.medium)).foregroundStyle(SetupTheme.muted)
+            Text(title).font(.caption).foregroundStyle(SetupTheme.muted)
         }
     }
 }

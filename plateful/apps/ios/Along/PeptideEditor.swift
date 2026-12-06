@@ -136,12 +136,7 @@ struct PeptideEditor: View {
             Text(editing == nil ? "Add a peptide" : "Edit peptide").font(.headline).foregroundStyle(SetupTheme.ink)
             HStack {
                 Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                        .frame(width: 32, height: 32).background(SetupTheme.tile, in: Circle())
-                }
-                .frame(width: 44, height: 44)
-                .accessibilityLabel("Close").accessibilityIdentifier("peptide.close")
+                SheetCloseButton(identifier: "peptide.close") { dismiss() }
             }
         }
         .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
@@ -162,8 +157,14 @@ struct PeptideEditor: View {
                         .onSubmit(addCustomName)
                         .accessibilityIdentifier("peptide.search")
                     if !search.isEmpty {
-                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(SetupTheme.muted) }
-                            .accessibilityLabel("Clear search")
+                        Button { search = "" } label: {
+                            Label("Clear search", systemImage: "xmark.circle.fill")
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(SetupTheme.muted)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16).frame(minHeight: 50)
@@ -278,23 +279,14 @@ struct PeptideEditor: View {
     private var scheduleKind: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("Schedule")
-            HStack(spacing: 0) {
-                ForEach(DoseSchedule.Kind.allCases) { value in
-                    Button { kind = value } label: {
-                        Text(value == .unscheduled ? "Set later" : value.title).font(.system(.caption, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                            .foregroundStyle(kind == value ? SetupTheme.inverseInk : SetupTheme.ink)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(kind == value ? SetupTheme.ink : .clear, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(kind == value ? .isSelected : [])
-                    .accessibilityIdentifier("peptide.schedule.\(value.rawValue)")
-                }
-            }
-            .padding(4).background(SetupTheme.tile, in: Capsule())
-            .sensoryFeedback(.selection, trigger: kind)
-            .animation(.easeOut(duration: 0.15), value: kind)
+            AlongChoice(
+                options: DoseSchedule.Kind.allCases.map { value in
+                    (value: value, title: value == .unscheduled ? "Set later" : value.title, identifier: "peptide.schedule.\(value.rawValue)")
+                },
+                selection: $kind,
+                fill: SetupTheme.ink,
+                font: .system(.caption, weight: .semibold)
+            )
         }
     }
 

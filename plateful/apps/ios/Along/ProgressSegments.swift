@@ -21,7 +21,7 @@ struct ProgressWeightView: View {
             Button(action: openDetails) {
                 WeightTrendCard(trend: trend, unit: unit, period: period, isOverview: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SetupPressStyle())
             .accessibilityHint("Open weight history and logging")
             .accessibilityIdentifier("progress.weight.overview")
         case .detail(let logWeight):
@@ -253,7 +253,7 @@ struct ProgressNotesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !peptides.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal) {
                     HStack(spacing: 8) {
                         FilterChip(title: "All", selected: filter == nil) { filter = nil }
                             .accessibilityIdentifier("progress.notes.filter.all")
@@ -265,6 +265,7 @@ struct ProgressNotesView: View {
                         }
                     }
                 }
+                .scrollIndicators(.hidden)
                 .scrollClipDisabled()
             }
             let list = items
@@ -301,7 +302,7 @@ struct ProgressNotesView: View {
                     if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
                     Text(peptide?.name ?? "General").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
                     if item.isSample {
-                        Text("Sample").font(.caption2.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+                        Text("Sample").font(.caption.bold()).foregroundStyle(SetupTheme.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2).background(SetupTheme.tile, in: Capsule())
                     }
                     Spacer()
@@ -315,7 +316,7 @@ struct ProgressNotesView: View {
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupPressStyle())
         .accessibilityHint({ if case .dose = item { return "Opens this dose" } else { return "Edit this note" } }())
         .accessibilityIdentifier("progress.\(item.id)")
     }
@@ -371,7 +372,7 @@ struct NoteEditorSheet: View {
                             HStack(spacing: 6) {
                                 if let peptide = peptideID.flatMap(store.peptide) { PeptideDot(color: peptide.displayColor, size: 9) }
                                 Text(peptideID.flatMap(store.peptide)?.name ?? "General").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(SetupTheme.muted)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(SetupTheme.muted)
                             }
                         }
                         .accessibilityIdentifier("note.peptide")

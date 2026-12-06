@@ -33,14 +33,14 @@ struct ProtocolPeptidesView: View {
             .navigationTitle("Protocol")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
             .overlay(alignment: .bottomTrailing) {
                 if store.journal.protocolPeptides.count < TrackedPeptide.limit {
                     Button { editor = .add } label: {
                         Image(systemName: "plus").font(.system(size: 22, weight: .semibold)).foregroundStyle(SetupTheme.inverseInk)
                             .frame(width: 58, height: 58).background(SetupTheme.ink, in: Circle())
-                            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                            .daybookLift()
                     }
                     .buttonStyle(SetupPressStyle())
                     .accessibilityLabel("Add a peptide").accessibilityIdentifier("protocol.add")

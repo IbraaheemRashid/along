@@ -39,6 +39,7 @@ struct InjectionSitePicker: View {
             areaChips
                 .padding(.top, 12)
             footer
+                .animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.out(0.22), value: model.focusedArea?.id)
         }
         .background(SetupTheme.surface)
         .onAppear {
@@ -46,8 +47,13 @@ struct InjectionSitePicker: View {
             if let initial {
                 selected = initial
                 side = initial.side
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.focus(areaID: initial.areaID) }
             }
+        }
+        .task(id: initial?.id) {
+            guard let initial else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            model.focus(areaID: initial.areaID)
         }
     }
 
@@ -64,11 +70,15 @@ struct InjectionSitePicker: View {
                     Text("Injection site").font(.headline).foregroundStyle(SetupTheme.ink)
                     HStack {
                         Button(action: onCancel) {
-                            Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                                .frame(width: 36, height: 36).background(SetupTheme.tile, in: Circle())
+                            Label("Back", systemImage: "chevron.left")
+                                .labelStyle(.iconOnly)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(SetupTheme.ink)
+                                .frame(width: 44, height: 44)
+                                .background(SetupTheme.tile, in: Circle())
+                                .contentShape(Circle())
                         }
-                        .frame(width: 44, height: 44)
-                        .accessibilityLabel("Back").accessibilityIdentifier("site.cancel")
+                        .accessibilityIdentifier("site.cancel")
                         Spacer()
                         Button("Skip") { onFinish(nil) }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.muted)
@@ -123,8 +133,9 @@ struct InjectionSitePicker: View {
                             .background(SetupTheme.surface, in: Capsule())
                             .overlay(Capsule().strokeBorder(SetupTheme.border))
                         }
+                        .buttonStyle(SetupPressStyle())
                         .accessibilityIdentifier("site.whole-body")
-                        .transition(.opacity)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                     }
                     Spacer()
                 }
@@ -135,12 +146,12 @@ struct InjectionSitePicker: View {
                 }
             }
             .padding(12)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : DaybookMotion.out(0.16), value: model.focusedArea?.id)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SetupTheme.tile)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(SetupTheme.border))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.focusedArea?.id)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("site.body")
     }
@@ -149,24 +160,23 @@ struct InjectionSitePicker: View {
         ZStack {
             if model.spotsVisible, let area = model.focusedArea {
                 if area.region == .abdomen { quadrantLabels(area) }
-                ForEach(Array(area.spots.enumerated()), id: \.element.id) { offset, raw in
+                ForEach(area.spots, id: \.id) { raw in
                     if let spot = InjectionSpot(id: raw.id), let point = model.spotPoints[raw.id] {
                         Button { selected = spot } label: {
                             SpotDot(count: heat.count(for: spot), isLast: spot == lastSpot, isSelected: spot == selected)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SetupPressStyle())
                         .accessibilityAddTraits(spot == selected ? .isSelected : [])
                         .accessibilityLabel(spot.title)
                         .accessibilityValue(heat.historyText(for: spot) + (spot == lastSpot ? ", used last time" : ""))
                         .accessibilityIdentifier("site.spot.\(spot.id)")
                         .position(point)
-                        .transition(.scale(scale: 0.2).combined(with: .opacity))
-                        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7).delay(Double(offset) * 0.025), value: model.spotsVisible)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                     }
                 }
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75), value: model.spotsVisible)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : DaybookMotion.out(0.2), value: model.spotsVisible)
     }
 
     /// A dark count on each area with logs in the window; none on unused areas.
@@ -191,7 +201,6 @@ struct InjectionSitePicker: View {
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: model.yaw)
     }
 
     private func quadrantLabels(_ area: BodySiteManifest.Area) -> some View {
@@ -214,7 +223,7 @@ struct InjectionSitePicker: View {
     // MARK: Areas
 
     private var areaChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(BodyRegion.allCases) { region in
                     SetupChip(title: region.title, selected: focusedRegion == region, leading: "circle.fill",
@@ -226,6 +235,7 @@ struct InjectionSitePicker: View {
             }
             .padding(.horizontal, 16)
         }
+        .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }
 
@@ -235,7 +245,7 @@ struct InjectionSitePicker: View {
     private var footer: some View {
         if let area = model.focusedArea {
             card(area)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
@@ -322,7 +332,7 @@ struct InjectionSitePicker: View {
     private func legend(_ color: Color, _ title: String) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 10, height: 10)
-            Text(title).font(.caption2.weight(.medium)).foregroundStyle(SetupTheme.muted)
+            Text(title).font(.caption).foregroundStyle(SetupTheme.muted)
         }
     }
 }
@@ -343,14 +353,15 @@ private struct SpotDot: View {
         }
     }
 
+    @Environment(\.alongReducedMotion) private var reduceMotion
+
     var body: some View {
-        let size: CGFloat = isSelected ? 38 : 32
         ZStack {
             Circle().fill(fill)
                 .overlay(Circle().strokeBorder(isSelected ? InjectionSitePicker.onBody : .white, lineWidth: isSelected ? 3 : 2))
                 .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
             if isSelected {
-                Circle().strokeBorder(InjectionSitePicker.onBody, lineWidth: 2).frame(width: size + 12, height: size + 12)
+                Circle().strokeBorder(InjectionSitePicker.onBody, lineWidth: 2).frame(width: 44, height: 44)
                 Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
             } else if isLast {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 13, weight: .bold)).foregroundStyle(InjectionSitePicker.onBody)
@@ -358,10 +369,11 @@ private struct SpotDot: View {
                 Text("\(count)").font(.system(size: 13, weight: .bold)).foregroundStyle(InjectionSitePicker.onBody)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: 32, height: 32)
+        .scaleEffect(reduceMotion || !isSelected ? 1 : 1.08)
         .frame(width: 48, height: 48)
         .contentShape(Circle())
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSelected)
+        .animation(reduceMotion ? nil : DaybookMotion.out(0.16), value: isSelected)
         .sensoryFeedback(.selection, trigger: isSelected)
     }
 }

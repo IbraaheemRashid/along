@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var showAskAlong = false
     @State private var showPeptides = false
     @State private var addPeptide: PeptideEditor.Mode?
+    @ScaledMetric(relativeTo: .largeTitle) private var summaryFigure: CGFloat = 44
+    @ScaledMetric(relativeTo: .title2) private var summaryRest: CGFloat = 22
 
     private var today: String { store.todayKey }
     private var day: String { selectedDay ?? today }
@@ -23,23 +25,28 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 Button { showAskAlong = true } label: {
-                    HStack(alignment: .center, spacing: 12) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Daybook.ink)
+                            .frame(width: 36, height: 36)
+                            .background(Daybook.sage, in: Circle())
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Ask Along")
-                                .font(.system(size: 34, weight: .regular, design: .serif))
-                                .tracking(-1.1)
+                                .font(.system(.title3, design: .serif))
                                 .foregroundStyle(Daybook.ink)
                             Text("Questions about your records")
                                 .font(.subheadline)
                                 .foregroundStyle(Daybook.muted)
                         }
                         Spacer(minLength: 8)
-                        DaybookArt(motif: .book, size: 76)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Daybook.muted)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-                    .daybookCard()
+                    .padding(14)
+                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                    .daybookCard(raised: false, radius: 18)
                 }
                 .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("Ask Along")
@@ -56,8 +63,14 @@ struct HomeView: View {
                     nextDose(next.slot, at: next.at)
                 }
                 if isToday && store.journal.protocolPeptides.contains(where: { !$0.isPaused && $0.schedule.kind == .unscheduled }) {
-                    Button("Set a peptide schedule") { showPeptides = true }
-                        .accessibilityIdentifier("today.set-schedule")
+                    Button { showPeptides = true } label: {
+                    Text("Set a peptide schedule")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(SetupPressStyle())
+                .accessibilityIdentifier("today.set-schedule")
                 }
                 if !scheduled.isEmpty { summary }
                 if isToday { progressBridge }
@@ -73,7 +86,7 @@ struct HomeView: View {
                     Button { sheet = .extra(dayKey: day) } label: {
                         Label("Extra dose", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.onCobalt)
                             .padding(.horizontal, 16).frame(minHeight: 48).background(Daybook.cobalt, in: Capsule())
-                            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                            .daybookLift()
                     }
                     .buttonStyle(SetupPressStyle())
                     .accessibilityLabel("Log an extra dose").accessibilityIdentifier("today.log-extra")
@@ -96,13 +109,15 @@ struct HomeView: View {
                          titleID: "today.title")
             if !store.journal.protocolPeptides.isEmpty && store.journal.protocolPeptides.count < TrackedPeptide.limit {
                 Button { addPeptide = .add } label: {
-                    Image(systemName: "plus").font(.body.weight(.semibold))
+                    Label("Add a peptide", systemImage: "plus")
+                        .labelStyle(.iconOnly)
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(Daybook.cobalt)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                         .daybookCard(radius: 22)
                 }
                 .buttonStyle(SetupPressStyle())
-                .accessibilityLabel("Add a peptide")
                 .accessibilityIdentifier("today.add-another-peptide")
                 .padding(.bottom, 2)
             }
@@ -133,9 +148,9 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(dayTitle).font(.subheadline.weight(.medium)).foregroundStyle(Daybook.muted)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(isFuture ? scheduled.count : recorded)").font(.system(size: 44, weight: .bold)).contentTransition(.numericText())
+                        Text("\(isFuture ? scheduled.count : recorded)").font(.system(size: summaryFigure, weight: .bold)).contentTransition(.numericText())
                         if !isFuture {
-                            Text("/ \(scheduled.count)").font(.system(size: 22, weight: .semibold)).foregroundStyle(Daybook.muted)
+                            Text("/ \(scheduled.count)").font(.system(size: summaryRest, weight: .semibold)).foregroundStyle(Daybook.muted)
                         }
                     }.tracking(-1)
                     Text(isFuture ? "planned" : "\(taken) taken · \(skipped) skipped")
@@ -166,7 +181,7 @@ struct HomeView: View {
         } label: {
             NextDoseLabel(date: date, time: time, medicine: slot.peptide.name, amount: slot.peptide.amountText)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupPressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("today.next")
     }
@@ -401,7 +416,7 @@ private struct DoseRow: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SetupPressStyle())
                 .accessibilityLabel([slot.peptide.name, detail, lastSite].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityValue(stateLabel)
                 .accessibilityHint(slot.log == nil ? "Opens dose details and skip options" : "Opens this saved record for editing")
@@ -423,12 +438,14 @@ private struct DoseRow: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Daybook.cobalt)
                     .frame(minWidth: 44, minHeight: 44)
+                    .buttonStyle(SetupPressStyle())
                     .accessibilityLabel("Undo \(slot.peptide.name)")
                     .accessibilityIdentifier("\(rowID).toggle")
             }
         }
         .padding(.horizontal, 17).padding(.vertical, 15)
         .daybookCard(fill: slot.log == nil ? Daybook.surface : Daybook.sage, raised: slot.log == nil)
+        .animation(DaybookMotion.out(0.16), value: slot.log == nil)
         .contextMenu {
             if !isFuture, slot.log == nil, !slot.isExtra {
                 Button(action: skip) { Label("Skip this dose", systemImage: "forward") }
@@ -470,7 +487,7 @@ struct DayStrip: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 HStack(spacing: 4) {
                     ForEach(days, id: \.self) { key in
                         cell(key)
@@ -481,6 +498,7 @@ struct DayStrip: View {
                     }
                 }
             }
+            .scrollIndicators(.hidden)
             .defaultScrollAnchor(.trailing)
             .onChange(of: selected, initial: true) { _, day in
                 proxy.scrollTo(day, anchor: .center)
@@ -514,7 +532,8 @@ struct DayStrip: View {
             }
             .padding(.vertical, 4).frame(maxWidth: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupPressStyle())
+        .animation(DaybookMotion.out(0.12), value: isSelected)
         .accessibilityLabel(DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.wide).day().month(.wide)))
         .accessibilityValue(completion.map { "\(Int(($0 * 100).rounded())) percent recorded" } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])

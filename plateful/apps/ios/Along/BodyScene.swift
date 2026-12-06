@@ -94,7 +94,7 @@ enum BodyAsset {
 final class BodySceneModel {
     static let fullCenter = SIMD2<Float>(0, 0.86)
     static let fullHalfHeight: Double = 0.95
-    static let focusDuration: Double = 0.85
+    static let focusDuration: Double = 0.42
 
     private(set) var isAvailable = false
     private(set) var focusedArea: BodySiteManifest.Area?
@@ -219,18 +219,27 @@ final class BodySceneModel {
 
     func drag(translation: CGFloat) {
         guard focusedArea == nil, !isAnimating else { return }
-        if dragStartYaw == nil { dragStartYaw = yaw }
+        if dragStartYaw == nil {
+            // A coast may still be in flight. Start from the on-screen angle, not the target.
+            let presented = Double(bodyRoot.presentation.eulerAngles.y)
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0
+            bodyRoot.eulerAngles.y = Float(presented)
+            SCNTransaction.commit()
+            dragStartYaw = presented
+            yaw = presented
+        }
         setYaw((dragStartYaw ?? 0) + Double(translation) * 0.012)
     }
 
     func endDrag(velocity: CGFloat) {
         guard dragStartYaw != nil else { return }
         dragStartYaw = nil
-        guard !reduceMotion else { return }
+        guard !reduceMotion, abs(velocity) >= 120 else { return }
         let target = yaw + Double(velocity) * 0.012 * 0.22
         SCNTransaction.begin()
-        SCNTransaction.animationDuration = 0.6
-        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeOut)
+        SCNTransaction.animationDuration = 0.35
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
         bodyRoot.eulerAngles.y = Float(target)
         SCNTransaction.commit()
         yaw = target
@@ -307,7 +316,7 @@ final class BodySceneModel {
         isAnimating = true
         SCNTransaction.begin()
         SCNTransaction.animationDuration = reduceMotion ? 0 : Self.focusDuration
-        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(controlPoints: 0.77, 0, 0.175, 1)
         SCNTransaction.completionBlock = {
             Task { @MainActor in
                 self.isAnimating = false
@@ -414,6 +423,8 @@ struct BodySceneView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         var parent: BodySceneView
+        /// Recent drag samples, so a pause before lift does not coast.
+        private var samples: [(time: TimeInterval, x: CGFloat)] = []
         init(_ parent: BodySceneView) { self.parent = parent }
 
         @objc func tap(_ recognizer: UITapGestureRecognizer) {
@@ -424,10 +435,33 @@ struct BodySceneView: UIViewRepresentable {
         @objc func pan(_ recognizer: UIPanGestureRecognizer) {
             guard let view = recognizer.view else { return }
             switch recognizer.state {
-            case .changed: parent.model.drag(translation: recognizer.translation(in: view).x)
-            case .ended, .cancelled, .failed: parent.model.endDrag(velocity: recognizer.velocity(in: view).x)
-            default: break
+            case .began:
+                samples.removeAll()
+            case .changed:
+                let x = recognizer.translation(in: view).x
+                samples.append((ProcessInfo.processInfo.systemUptime, x))
+                if samples.count > 6 { samples.removeFirst(samples.count - 6) }
+                parent.model.drag(translation: x)
+            case .ended:
+                parent.model.endDrag(velocity: releaseVelocity())
+                samples.removeAll()
+            case .cancelled, .failed:
+                parent.model.endDrag(velocity: 0)
+                samples.removeAll()
+            default:
+                break
             }
+        }
+
+        /// Points per second from the last 80ms. Zero after a rest, and zero for a tiny lift.
+        private func releaseVelocity() -> CGFloat {
+            guard let last = samples.last else { return 0 }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - last.time > 0.08 { return 0 }
+            let window = samples.filter { last.time - $0.time <= 0.08 }
+            guard let first = window.first, last.time - first.time > 0.008 else { return 0 }
+            let velocity = (last.x - first.x) / (last.time - first.time)
+            return abs(velocity) < 120 ? 0 : velocity
         }
     }
 }

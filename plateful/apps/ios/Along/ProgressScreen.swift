@@ -17,6 +17,7 @@ struct ProgressScreen: View {
 
     @State private var selectedDay: HistoryDay?
     @State private var historyLimit = 20
+    @ScaledMetric(relativeTo: .largeTitle) private var streakFigure: CGFloat = 40
 
     private struct HistoryDay: Identifiable { let id: String }
 
@@ -108,12 +109,13 @@ struct ProgressScreen: View {
                     set: { enabled in store.updateJournal { $0.showWeight = enabled } }
                 ))
             } label: {
-                Image(systemName: "slider.horizontal.3")
+                Label("Customize Progress", systemImage: "slider.horizontal.3")
+                    .labelStyle(.iconOnly)
                     .foregroundStyle(Daybook.ink)
                     .frame(width: 44, height: 44)
                     .background(Daybook.surface, in: Circle())
+                    .contentShape(Circle())
             }
-            .accessibilityLabel("Customize Progress")
             .accessibilityIdentifier("progress.customize")
         }
     }
@@ -175,7 +177,7 @@ struct ProgressScreen: View {
                 HStack(alignment: .center, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(loggingStreak)")
-                            .font(.system(size: 40, weight: .regular, design: .serif))
+                            .font(.system(size: streakFigure, weight: .regular, design: .serif))
                             .foregroundStyle(Daybook.ink)
                             .contentTransition(.numericText())
                         Text(loggingStreak == 1 ? "day in a row" : "days in a row")
@@ -207,7 +209,7 @@ struct ProgressScreen: View {
                             .font(.system(.subheadline, design: .serif))
                             .foregroundStyle(Daybook.ink)
                         Text(mark.detail)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(Daybook.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -277,20 +279,20 @@ struct ProgressScreen: View {
                 HStack(spacing: 4) {
                     Button { monthOffset -= 1 } label: {
                         Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Previous month").accessibilityIdentifier("progress.month.prev")
+                    }.buttonStyle(SetupPressStyle()).accessibilityLabel("Previous month").accessibilityIdentifier("progress.month.prev")
                     Button { monthOffset = 0 } label: {
                         Text("Today").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityIdentifier("progress.month.today")
+                    }.buttonStyle(SetupPressStyle()).accessibilityIdentifier("progress.month.today")
                     Button { monthOffset += 1 } label: {
                         Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.disabled(monthOffset >= 0).accessibilityLabel("Next month").accessibilityIdentifier("progress.month.next")
+                    }.buttonStyle(SetupPressStyle()).disabled(monthOffset >= 0).accessibilityLabel("Next month").accessibilityIdentifier("progress.month.next")
                 }
             }
             .foregroundStyle(SetupTheme.ink)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
                 ForEach(DayIdentity.weekdays(in: calendar), id: \.self) { weekday in
-                    Text(calendar.veryShortWeekdaySymbols[weekday - 1]).font(.caption2.weight(.semibold)).foregroundStyle(SetupTheme.muted).frame(maxWidth: .infinity)
+                    Text(calendar.veryShortWeekdaySymbols[weekday - 1]).font(.caption.bold()).foregroundStyle(SetupTheme.muted).frame(maxWidth: .infinity)
                 }
                 ForEach(days, id: \.self) { key in
                     let inMonth = isInDisplayedMonth(key, monthStart)
@@ -298,7 +300,7 @@ struct ProgressScreen: View {
                         DayCell(key: key, today: today, fraction: fraction(on: key), inMonth: inMonth,
                                 taken: taken[key] ?? [], hasSkipped: skipped.contains(key))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SetupPressStyle())
                     .disabled(!inMonth || key > today)
                     .accessibilityIdentifier("progress.day.\(key)")
                 }
@@ -452,7 +454,7 @@ struct ProgressScreen: View {
     }
 
     private func peptideChips(selection: Binding<UUID?>, prefix: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 FilterChip(title: "All", selected: selection.wrappedValue == nil) { selection.wrappedValue = nil }
                     .accessibilityIdentifier("\(prefix).all")
@@ -464,13 +466,14 @@ struct ProgressScreen: View {
                 }
             }
         }
+        .scrollIndicators(.hidden)
         .scrollClipDisabled()
     }
 
     private var history: some View {
         VStack(alignment: .leading, spacing: 12) {
             AppSectionTitle(title: "Dose history")
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     FilterChip(title: "All", selected: selectedPeptide == nil) { selectedPeptide = nil }
                     ForEach(peptides) { peptide in
@@ -480,6 +483,7 @@ struct ProgressScreen: View {
                     }
                 }
             }
+            .scrollIndicators(.hidden)
             let records = historyLogs
             if records.isEmpty {
                 AppCard {
@@ -584,7 +588,7 @@ struct FilterChip: View {
                 Text(title).font(.system(.subheadline, weight: .semibold)).lineLimit(1)
             }
             .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
-            .padding(.horizontal, 14).frame(minHeight: 36)
+            .padding(.horizontal, 14).frame(minHeight: 44)
             .background(selected ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border))
         }
@@ -604,7 +608,7 @@ private struct DoseHistoryRow: View {
             guard let peptide else { return }
             editor = .slot(DoseSlot(peptide: peptide, dayKey: log.dayKey, time: log.scheduledTime, log: log))
         } label: { content }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupPressStyle())
         .accessibilityHint("Edit this dose record")
         .accessibilityIdentifier((inCalendar ? "progress.day-entry." : "progress.entry.") + log.id.uuidString)
         .sheet(item: $editor) { DoseSheet(mode: $0) }
@@ -640,6 +644,7 @@ struct WeightLogSheet: View {
     @State private var text = ""
     @State private var date = Date.now
     @State private var unit: WeightUnit = .kg
+    @ScaledMetric(relativeTo: .title) private var weightSize: CGFloat = 28
 
     var body: some View {
         VStack(spacing: 0) {
@@ -647,10 +652,7 @@ struct WeightLogSheet: View {
                 Text("Log weight").font(.headline).foregroundStyle(SetupTheme.ink)
                 HStack {
                     Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
-                            .frame(width: 32, height: 32).background(SetupTheme.tile, in: Circle())
-                    }.frame(width: 44, height: 44)
+                    SheetCloseButton(identifier: "progress.weight.close") { dismiss() }
                 }
             }
             .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
@@ -659,7 +661,7 @@ struct WeightLogSheet: View {
                 VStack(alignment: .leading, spacing: 18) {
                     SetupUnitToggle(left: "kg", right: "lb", isRight: Binding(get: { unit == .lb }, set: { unit = $0 ? .lb : .kg }))
                     TextField("Weight", text: $text).keyboardType(.decimalPad)
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.system(size: weightSize, weight: .bold))
                         .padding(.horizontal, 16).frame(minHeight: 56)
                         .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .accessibilityIdentifier("progress.weight.value")

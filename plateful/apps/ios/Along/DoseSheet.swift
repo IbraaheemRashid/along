@@ -112,12 +112,7 @@ struct DoseSheet: View {
             }
             HStack {
                 Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                        .frame(width: 32, height: 32).background(SetupTheme.tile, in: Circle())
-                }
-                .frame(width: 44, height: 44)
-                .accessibilityLabel("Close").accessibilityIdentifier("dose.close")
+                SheetCloseButton(identifier: "dose.close") { dismiss() }
             }
         }
         .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
@@ -154,23 +149,13 @@ struct DoseSheet: View {
     }
 
     private var statusPicker: some View {
-        HStack(spacing: 0) {
-            ForEach([DoseLog.Status.taken, .skipped], id: \.self) { value in
-                Button { status = value } label: {
-                    Text(value == .taken ? "Taken" : "Skipped").font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(status == value ? Daybook.onCobalt : SetupTheme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(status == value ? Daybook.cobalt : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(status == value ? .isSelected : [])
-                .accessibilityIdentifier("dose.status.\(value.rawValue)")
-            }
-        }
-        .padding(4).background(SetupTheme.tile, in: Capsule())
-        .sensoryFeedback(.selection, trigger: status)
-        .animation(.easeOut(duration: 0.15), value: status)
+        AlongChoice(
+            options: [
+                (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
+                (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
+            ],
+            selection: $status
+        )
     }
 
     private var amountField: some View {
@@ -237,7 +222,7 @@ struct DoseSheet: View {
                 .padding(12)
                 .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SetupPressStyle())
             .accessibilityValue(spot?.title ?? site?.title ?? "None")
             .accessibilityIdentifier("dose.site.choose")
             Text("Optional. Heat shows where you’ve logged recently so you can rotate sites yourself — Along never picks one for you.")

@@ -60,6 +60,7 @@ struct AppTutorialOverlay: View {
     var step: AppTutorialStep
     var onNext: () -> Void
     var onSkip: () -> Void
+    @Environment(\.alongReducedMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -87,7 +88,7 @@ struct AppTutorialOverlay: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tutorial.overlay")
-        .animation(.easeInOut(duration: 0.28), value: step)
+        .animation(reduceMotion ? nil : DaybookMotion.inOut(0.26), value: step)
     }
 
     private var callout: some View {
@@ -107,6 +108,7 @@ struct AppTutorialOverlay: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SetupTheme.muted)
                     .frame(minHeight: 44)
+                    .buttonStyle(SetupPressStyle())
                     .accessibilityIdentifier("tutorial.skip")
                 Spacer()
                 Button(step == .settings ? "Done" : "Next") { onNext() }
@@ -115,13 +117,14 @@ struct AppTutorialOverlay: View {
                     .padding(.horizontal, 18)
                     .frame(minHeight: 44)
                     .background(SetupTheme.ink, in: Capsule())
+                    .buttonStyle(SetupPressStyle())
                     .accessibilityIdentifier("tutorial.next")
             }
         }
         .padding(22)
         .frame(maxWidth: 420)
         .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.18), radius: 20, y: 8)
+        .shadow(color: Daybook.shade.opacity(0.22), radius: 16, y: 8)
     }
 }
 

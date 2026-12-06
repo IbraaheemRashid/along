@@ -58,7 +58,7 @@ struct HealthDashboardView: View {
             LinearGradient(
                 colors: [
                     SetupTheme.surface,
-                    Color(red: 0.96, green: 0.97, blue: 0.99),
+                    Daybook.paper,
                     SetupTheme.tile
                 ],
                 startPoint: .top,
@@ -69,7 +69,7 @@ struct HealthDashboardView: View {
         .task { await health.refresh() }
         .onAppear {
             guard !reduceMotion else { appeared = true; return }
-            withAnimation(.easeOut(duration: 0.7)) { appeared = true }
+            withAnimation(DaybookMotion.out(0.22)) { appeared = true }
         }
         .accessibilityIdentifier("health.dashboard")
     }
@@ -92,7 +92,7 @@ struct HealthDashboardView: View {
         HStack(spacing: 0) {
             ForEach(Window.allCases) { option in
                 Button {
-                    withAnimation(.easeOut(duration: 0.25)) { window = option }
+                    withAnimation(reduceMotion ? nil : DaybookMotion.out(0.16)) { window = option }
                 } label: {
                     Text(option.title)
                         .font(.caption.weight(.semibold))
@@ -100,7 +100,7 @@ struct HealthDashboardView: View {
                         .padding(.horizontal, 12).padding(.vertical, 7)
                         .background(window == option ? SetupTheme.ink : .clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SetupPressStyle())
                 .accessibilityAddTraits(window == option ? .isSelected : [])
                 .accessibilityIdentifier("health.window.\(option.rawValue)")
             }
@@ -122,7 +122,6 @@ struct HealthDashboardView: View {
                         .foregroundStyle(SetupTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .opacity(appeared ? 1 : 0)
-                        .offset(y: appeared ? 0 : 8)
                     Text(insight.detail)
                         .font(.subheadline)
                         .foregroundStyle(SetupTheme.muted)
@@ -155,7 +154,7 @@ struct HealthDashboardView: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SetupPressStyle())
                 .foregroundStyle(SetupTheme.ink)
                 .background(SetupTheme.surface.opacity(0.55))
                 .accessibilityIdentifier("health.connect")

@@ -25,7 +25,7 @@ struct SetupPhoneDemo: View {
             guard !reduceMotion else { logged = 2; return }
             while !Task.isCancelled {
                 for count in 0...doses.count {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { logged = count }
+                    withAnimation(DaybookMotion.out(0.28)) { logged = count }
                     try? await Task.sleep(for: .seconds(count == doses.count ? 2.4 : 1.3))
                 }
             }
@@ -62,7 +62,7 @@ struct SetupPhoneDemo: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Weight").font(.system(size: 10, weight: .medium)).foregroundStyle(Color(white: 0.5))
                 Text("84.2 kg").font(.system(size: 17, weight: .bold)).foregroundStyle(.black)
-                Text("↓ 4.2 kg in 6 weeks").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(red: 0.13, green: 0.6, blue: 0.33))
+                Text("From your weigh-ins").font(.system(size: 10, weight: .medium)).foregroundStyle(Color(white: 0.5))
             }
             Spacer(minLength: 0)
             Path { path in
@@ -102,7 +102,7 @@ struct SetupPhoneDemo: View {
             Spacer()
             ZStack {
                 Circle().strokeBorder(Color(white: 0.85), lineWidth: 1.5)
-                if done { Circle().fill(Color.black); Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).transition(.scale) }
+                if done { Circle().fill(Color.black); Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).transition(.opacity.combined(with: .scale(scale: 0.92))) }
             }.frame(width: 24, height: 24)
         }
         .padding(.horizontal, 10).frame(height: 52)
@@ -151,7 +151,7 @@ struct SetupWeekCard: View {
             try? await Task.sleep(for: .seconds(0.4))
             for count in 1...max(1, total) {
                 try? await Task.sleep(for: .seconds(0.28))
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) { revealed = count }
+                withAnimation(DaybookMotion.out(0.22)) { revealed = count }
             }
         }
     }
@@ -166,7 +166,7 @@ struct SetupWeekCard: View {
                     Image(systemName: "syringe.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(SetupTheme.ink)
                 } else if done {
                     Circle().fill(SetupTheme.ink)
-                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(SetupTheme.inverseInk).transition(.scale)
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(SetupTheme.inverseInk).transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
             } else {
                 Circle().fill(SetupTheme.border).frame(width: 6, height: 6)
@@ -177,17 +177,21 @@ struct SetupWeekCard: View {
 
 struct SetupRingArtwork: View {
     var symbol: String
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var appeared = false
     var body: some View {
         ZStack {
             Circle().stroke(AngularGradient(colors: [Color(red: 0.96, green: 0.84, blue: 0.88), Color(red: 0.84, green: 0.88, blue: 0.97), Color(red: 0.93, green: 0.90, blue: 0.97), Color(red: 0.96, green: 0.84, blue: 0.88)], center: .center), lineWidth: 26)
             Circle().fill(SetupTheme.surface).padding(13)
             Image(systemName: symbol).font(.system(size: 64, weight: .thin)).foregroundStyle(SetupTheme.ink)
-                .scaleEffect(appeared ? 1 : 0.7).opacity(appeared ? 1 : 0)
+                .scaleEffect(reduceMotion || appeared ? 1 : 0.96).opacity(appeared ? 1 : 0)
         }
         .frame(width: 190, height: 190)
         .accessibilityHidden(true)
-        .onAppear { withAnimation(.spring(response: 0.55, dampingFraction: 0.65).delay(0.1)) { appeared = true } }
+        .onAppear {
+            if reduceMotion { appeared = true }
+            else { withAnimation(DaybookMotion.out(0.32).delay(0.08)) { appeared = true } }
+        }
     }
 }
 
@@ -328,6 +332,7 @@ struct SetupGoalLine: View {
     var start: String
     var end: String
     var descending: Bool
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var drawn = false
     var body: some View {
         GeometryReader { proxy in
@@ -348,6 +353,9 @@ struct SetupGoalLine: View {
             }
         }
         .accessibilityElement().accessibilityLabel("From \(start) to \(end)")
-        .onAppear { withAnimation(.easeInOut(duration: 1.1).delay(0.2)) { drawn = true } }
+        .onAppear {
+            if reduceMotion { drawn = true }
+            else { withAnimation(DaybookMotion.out(0.6).delay(0.12)) { drawn = true } }
+        }
     }
 }
