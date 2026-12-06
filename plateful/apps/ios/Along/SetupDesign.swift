@@ -509,6 +509,7 @@ struct SetupSignInSheet: View {
         }
         .background(SetupTheme.surface)
         .ignoresSafeArea(.keyboard)
+        .alongKeyboardDismiss()
         .presentationDetents([.large])
         .presentationCornerRadius(32)
         .presentationDragIndicator(.visible)

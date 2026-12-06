@@ -112,6 +112,7 @@ struct AskAlongView: View {
                 Text("Each question you send and the previous topic go through Cloudflare and OpenRouter to the AI provider. Keep personal details out of your message. Your saved entries stay on this device during chat.")
             }
         }
+        .alongKeyboardDismiss()
         .onDisappear { cancel() }
     }
 

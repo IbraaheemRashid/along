@@ -42,6 +42,7 @@ struct SetupFlowView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         // Keyboard must not resize the setup chrome — that layout thrash was crashing email fields.
         .ignoresSafeArea(.keyboard)
+        .alongKeyboardDismiss()
         .tint(SetupTheme.ink)
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showLocalData) { LocalDataView() }
