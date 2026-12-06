@@ -32,8 +32,10 @@ struct SetupFlowView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("setup.screen.\(step.rawValue)")
                     .id(step)
-                    .transition(.asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                                            removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+                    .transition(reduceMotion
+                        ? .opacity
+                        : .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+                                      removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
@@ -189,7 +191,7 @@ struct SetupFlowView: View {
                 SignedInSetupActions()
             } else {
                 Button { showSignIn = true } label: {
-                    (Text("Already have an account? ").foregroundStyle(SetupTheme.muted) + Text("Sign in").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))
+                    Text("\(Text("Already have an account? ").foregroundStyle(SetupTheme.muted))\(Text("Sign in").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))")
                         .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
                 }.accessibilityIdentifier("setup.sign-in")
             }
@@ -226,7 +228,7 @@ struct SetupFlowView: View {
         next.step = finishedEditing ? .plan : destination
         if finishedEditing { previousPlan = nil }
         forward = true
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) { store.setup = next }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.inOut(0.26)) { store.setup = next }
         reminderError = nil
         _ = store.saveSetup()
     }
@@ -236,7 +238,7 @@ struct SetupFlowView: View {
         fieldFocused = false
         guard let previous = draft.step(before: step) else { return }
         forward = false
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.inOut(0.26)) {
             if step == .frequency, let original = previousPlan {
                 store.setup = original
                 previousPlan = nil
@@ -568,7 +570,14 @@ struct SetupFlowView: View {
                     .onSubmit { fieldFocused = false }
                     .accessibilityIdentifier("setup.compounds.search")
                 if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(SetupTheme.muted) }.accessibilityLabel("Clear search")
+                    Button { search = "" } label: {
+                        Label("Clear search", systemImage: "xmark.circle.fill")
+                            .labelStyle(.iconOnly)
+                            .foregroundStyle(SetupTheme.muted)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16).frame(minHeight: 50)
@@ -953,14 +962,14 @@ struct SetupFlowView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 18) { paywallLinks }
                 VStack(spacing: 0) { paywallLinks }
-            }.font(.caption).foregroundStyle(SetupTheme.muted).tint(SetupTheme.muted).frame(minHeight: 32)
+            }.font(.caption).foregroundStyle(SetupTheme.muted).tint(SetupTheme.muted).frame(minHeight: 44)
             #if DEBUG
             Button("Open design preview") {
                 Task { await completeSkippedPaywall() }
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(SetupTheme.ink)
-            .frame(minHeight: 32)
+            .frame(minHeight: 44)
             .disabled(auth.isBusy)
             .accessibilityIdentifier("setup.skip-paywall")
             #endif
@@ -976,8 +985,8 @@ struct SetupFlowView: View {
                 if billing.isEntitled { await completePaidSetup() }
             }
         }
-            .disabled(billing.isBusy || auth.isBusy).frame(minHeight: 32).accessibilityIdentifier("setup.restore")
-        Button("Your data") { showLocalData = true }.frame(minHeight: 32).accessibilityIdentifier("setup.local-data")
+            .disabled(billing.isBusy || auth.isBusy).frame(minHeight: 44).accessibilityIdentifier("setup.restore")
+        Button("Your data") { showLocalData = true }.frame(minHeight: 44).accessibilityIdentifier("setup.local-data")
     }
 }
 
