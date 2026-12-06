@@ -323,8 +323,9 @@ import Foundation
         var setup = SetupDraft()
         expect(setup.step == .welcome && setup.progress == 0, "Peptide setup starts on the welcome screen")
         expect(SetupStep.allCases.first == .welcome && SetupStep.allCases.last == .paywall, "Peptide setup ends on the paywall")
-        expect(!setup.canContinue(at: .experience) && !setup.canContinue(at: .goals) && !setup.canContinue(at: .birthday)
-               && !setup.canContinue(at: .frequency), "Required setup choices need an explicit answer")
+        expect(setup.goals == [.weightLoss], "Weight loss starts selected on the goals screen")
+        expect(!setup.canContinue(at: .experience) && setup.canContinue(at: .goals) && !setup.canContinue(at: .birthday)
+               && !setup.canContinue(at: .frequency), "Required setup choices need an explicit answer, except the weight default")
         expect(setup.canContinue(at: .source) && setup.canContinue(at: .obstacles), "Guided personalisation and attribution questions are optional")
         setup.goals = [.recovery]
         expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .birthday) == .commitment, "Weight is only asked for weight goals")

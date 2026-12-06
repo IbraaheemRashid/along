@@ -295,7 +295,7 @@ struct SetupDraft: Codable, Equatable {
     var step: SetupStep = .welcome
     var quickSetup = false
     var experience: PeptideExperience?
-    var goals: Set<SetupGoal> = []
+    var goals: Set<SetupGoal> = [.weightLoss]
     var heardFrom: HeardFrom?
     /// New setups store only the adult confirmation. Keep dates from earlier journals readable.
     var birthDate: Date?
