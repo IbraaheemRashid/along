@@ -27,13 +27,14 @@ enum AppTutorialStep: Int, CaseIterable, Identifiable {
         switch self {
         case .today, .logDose: 0
         case .progress: 1
-        case .settings: 2
+        case .settings: 3
         }
     }
 
     /// Approximate highlight in the root coordinate space (tab bar at bottom).
     func spotlight(in size: CGSize) -> CGRect {
         let pad: CGFloat = 12
+        let tabW = size.width / 4
         switch self {
         case .today:
             return CGRect(x: pad, y: 100, width: size.width - pad * 2, height: 168)
@@ -41,11 +42,9 @@ enum AppTutorialStep: Int, CaseIterable, Identifiable {
             let side: CGFloat = 72
             return CGRect(x: size.width - side - 16, y: size.height - 168, width: side, height: side)
         case .progress:
-            let tabW = size.width / 3
-            return CGRect(x: tabW + 8, y: size.height - 78, width: tabW - 16, height: 54)
+            return CGRect(x: tabW + 6, y: size.height - 78, width: tabW - 12, height: 54)
         case .settings:
-            let tabW = size.width / 3
-            return CGRect(x: tabW * 2 + 8, y: size.height - 78, width: tabW - 16, height: 54)
+            return CGRect(x: tabW * 3 + 6, y: size.height - 78, width: tabW - 12, height: 54)
         }
     }
 

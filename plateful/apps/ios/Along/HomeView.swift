@@ -62,20 +62,23 @@ struct HomeView: View {
                 if !scheduled.isEmpty { summary }
                 if isToday { progressBridge }
             }
-            .padding(.horizontal, 20).padding(.bottom, 96)
+            .padding(.horizontal, 20).padding(.bottom, 12)
         }
         .scrollIndicators(.hidden)
         .appBackground()
-        .overlay(alignment: .bottomTrailing) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !store.journal.protocolPeptides.isEmpty && !isFuture {
-                Button { sheet = .extra(dayKey: day) } label: {
-                    Label("Extra dose", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.onCobalt)
-                        .padding(.horizontal, 16).frame(minHeight: 48).background(Daybook.cobalt, in: Capsule())
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                HStack {
+                    Spacer(minLength: 0)
+                    Button { sheet = .extra(dayKey: day) } label: {
+                        Label("Extra dose", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.onCobalt)
+                            .padding(.horizontal, 16).frame(minHeight: 48).background(Daybook.cobalt, in: Capsule())
+                            .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                    }
+                    .buttonStyle(SetupPressStyle())
+                    .accessibilityLabel("Log an extra dose").accessibilityIdentifier("today.log-extra")
                 }
-                .buttonStyle(SetupPressStyle())
-                .accessibilityLabel("Log an extra dose").accessibilityIdentifier("today.log-extra")
-                .padding(.trailing, 20).padding(.bottom, 16)
+                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 12)
             }
         }
         .sheet(isPresented: $showAskAlong) { AskAlongView() }
