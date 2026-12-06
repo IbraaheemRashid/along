@@ -399,7 +399,7 @@ struct SetupDraft: Codable, Equatable {
     /// Screens no longer shown in the guided onboarding. Quick setup still
     /// visits dose time, the preview, plan and account. The cases stay so a
     /// saved draft that stopped on one of them moves to the next screen.
-    static let retiredSteps: Set<SetupStep> = [.doseTime, .ready, .plan, .account]
+    static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .ready, .plan, .account]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 

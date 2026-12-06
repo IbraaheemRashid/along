@@ -119,7 +119,7 @@ final class AlongUITests: XCTestCase {
         if step == "reminders" { tap("setup.reminders.skip") } else { tap("setup.continue") }
     }
 
-    private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "pinMap", "birthday", "weight", "target",
+    private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "birthday", "weight", "target",
                               "commitment", "compounds", "frequency", "obstacles", "trust", "reminders", "referral"]
 
     /// Walks the guided route from welcome through the loader to the paywall.
@@ -627,7 +627,7 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("goals")
         selectIfPresent("setup.goal.skin")
         tap("setup.continue")
-        for step in ["source", "showcase", "pinMap", "birthday"] { assertSetupStep(step); answerAndContinue(step) }
+        for step in ["source", "showcase", "birthday"] { assertSetupStep(step); answerAndContinue(step) }
         assertSetupStep("commitment")
         tap("setup.back")
         assertSetupStep("birthday")
@@ -866,8 +866,6 @@ final class AlongUITests: XCTestCase {
         app.terminate()
         launchSandbox(reset: false)
         assertSetupStep("birthday")
-        tap("setup.back")
-        assertSetupStep("pinMap")
         tap("setup.back")
         assertSetupStep("showcase")
         tap("setup.back")

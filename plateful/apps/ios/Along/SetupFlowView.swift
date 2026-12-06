@@ -283,7 +283,7 @@ struct SetupFlowView: View {
         case .goals: goalsScreen
         case .source: sourceScreen
         case .showcase: showcaseScreen
-        case .pinMap: pinMapScreen
+        case .pinMap: Color.clear.task { advance() }
         case .birthday: birthdayScreen
         case .weight: weightScreen
         case .target: targetScreen
@@ -462,26 +462,6 @@ struct SetupFlowView: View {
     private var showcaseScreen: some View {
         SetupQuestionPage(title: "Know exactly what you took, and when", subtitle: "Log each dose in one tap: the peptide, the amount and the time. Your whole week, at a glance.") {
             SetupWeekCard(pattern: [true, true, false, true, true, false, true], animated: !reduceMotion, footnote: "Next · BPC-157, tomorrow at 8:00")
-        }
-    }
-
-    private var pinMapScreen: some View {
-        SetupQuestionPage(
-            title: "Pin sites, remembered",
-            subtitle: "Mark a spot when you log. Progress shows your own pattern over time — Along never picks a site for you."
-        ) {
-            InjectionSitePicker(
-                peptideName: "Your dose",
-                heat: SpotHeat(),
-                lastSpot: nil,
-                initial: nil,
-                isDemo: true,
-                onFinish: { _ in },
-                onCancel: {}
-            )
-            .frame(minHeight: 460)
-            .padding(.horizontal, -8)
-            .accessibilityIdentifier("setup.pinMap.demo")
         }
     }
 
