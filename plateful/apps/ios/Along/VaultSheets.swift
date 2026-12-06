@@ -200,6 +200,7 @@ struct VaultAmountSheet: View {
             .padding(.horizontal, 22).padding(.vertical, 12)
         }
         .background(SetupTheme.surface)
+        .alongKeyboardDismiss()
         .presentationDetents([.large])
         .onAppear { if text.isEmpty { text = Vault.ml(info.last) } }
         .confirmationDialog(info.isVial ? "Is this vial finished?" : "Is this bottle finished?", isPresented: $askFinish, titleVisibility: .visible) {
@@ -332,6 +333,7 @@ struct VaultMixSheet: View {
             .padding(.horizontal, 22).padding(.vertical, 12)
         }
         .background(SetupTheme.surface)
+        .alongKeyboardDismiss()
         .presentationDetents([.large])
         .onAppear { if labelText.isEmpty { labelText = Vault.ml(vial.labelAmount) } }
     }
@@ -422,6 +424,7 @@ struct VaultAddSheet: View {
             if current == .vials { vialsForm } else { bacForm }
         }
         .background(SetupTheme.surface)
+        .alongKeyboardDismiss()
         .presentationDetents([.large])
         .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
         .onAppear { if peptideID == nil, let first = peptides.first { choose(first) } }

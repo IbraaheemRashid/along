@@ -78,6 +78,22 @@ struct AlongTextField: UIViewRepresentable {
     }
 }
 
+extension View {
+    /// Number pads have no return key. Setup also ignores keyboard safe area, so
+    /// Done is the way to uncover a field or the button underneath.
+    func alongKeyboardDismiss() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+                .accessibilityIdentifier("keyboard.done")
+            }
+        }
+    }
+}
+
 struct AlongFormField: View {
     @Binding var text: String
     var kind: AlongTextField.Kind

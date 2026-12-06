@@ -655,26 +655,31 @@ struct WeightLogSheet: View {
             }
             .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
 
-            VStack(alignment: .leading, spacing: 18) {
-                SetupUnitToggle(left: "kg", right: "lb", isRight: Binding(get: { unit == .lb }, set: { unit = $0 ? .lb : .kg }))
-                TextField("Weight", text: $text).keyboardType(.decimalPad)
-                    .font(.system(size: 28, weight: .bold))
-                    .padding(.horizontal, 16).frame(minHeight: 56)
-                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .accessibilityIdentifier("progress.weight.value")
-                DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
-                    .labelsHidden()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    SetupUnitToggle(left: "kg", right: "lb", isRight: Binding(get: { unit == .lb }, set: { unit = $0 ? .lb : .kg }))
+                    TextField("Weight", text: $text).keyboardType(.decimalPad)
+                        .font(.system(size: 28, weight: .bold))
+                        .padding(.horizontal, 16).frame(minHeight: 56)
+                        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityIdentifier("progress.weight.value")
+                    DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
+                        .labelsHidden()
+                }
+                .padding(22)
             }
-            .padding(22)
-
-            Spacer()
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .safeAreaInset(edge: .bottom) {
             SetupPrimaryButton(title: "Save weight", enabled: parsed != nil, identifier: "progress.weight.save") {
                 if let parsed, store.addWeight(value: parsed, unit: unit, date: date) { dismiss() }
             }
-            .padding(.horizontal, 22).padding(.bottom, 12)
+            .padding(.horizontal, 22).padding(.vertical, 12)
+            .background(SetupTheme.surface)
         }
         .background(SetupTheme.surface)
-        .presentationDetents([.medium])
+        .alongKeyboardDismiss()
+        .presentationDetents([.medium, .large])
         .onAppear { unit = store.journal.weightUnit }
     }
 

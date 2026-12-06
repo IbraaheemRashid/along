@@ -399,6 +399,7 @@ struct NoteEditorSheet: View {
                 .background(SetupTheme.surface)
             }
             .background(SetupTheme.surface)
+            .alongKeyboardDismiss()
             .navigationTitle(existing == nil ? "New note" : "Edit note").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier("note.cancel") } }
             .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
