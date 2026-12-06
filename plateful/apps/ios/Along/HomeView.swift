@@ -23,10 +23,27 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 Button { showAskAlong = true } label: {
-                    Label("Ask Along", systemImage: "bubble.left.and.text.bubble.right")
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ask Along")
+                                .font(.system(size: 34, weight: .regular, design: .serif))
+                                .tracking(-1.1)
+                                .foregroundStyle(Daybook.ink)
+                            Text("Questions about your records")
+                                .font(.subheadline)
+                                .foregroundStyle(Daybook.muted)
+                        }
+                        Spacer(minLength: 8)
+                        DaybookArt(motif: .book, size: 76)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+                    .daybookCard()
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("today.ask-along")
+                .buttonStyle(SetupPressStyle())
+                .accessibilityLabel("Ask Along")
+                .accessibilityIdentifier("today.ask-along")
                 DayStrip(selected: day, today: today, fraction: fraction(on:)) { selectedDay = $0 }
                 doses
                 if scheduled.isEmpty && !store.journal.protocolPeptides.isEmpty {

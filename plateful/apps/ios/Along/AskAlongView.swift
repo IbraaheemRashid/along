@@ -34,10 +34,19 @@ struct AskAlongView: View {
                             Label("Sample journal", systemImage: "book").font(.caption.bold())
                         }
                         if turns.isEmpty {
-                            Text("What would you like to know?")
-                                .font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                            Text("Ask about your saved entries, using Along, or peptide terminology.")
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 10) {
+                                DaybookArt(motif: .book, size: 96)
+                                Text("Ask Along")
+                                    .font(.system(size: 40, weight: .regular, design: .serif))
+                                    .tracking(-1.2)
+                                    .foregroundStyle(Daybook.ink)
+                                    .accessibilityAddTraits(.isHeader)
+                                Text("Ask about your saved entries, using Along, or peptide terminology.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Daybook.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 8)
                         }
                         ForEach(turns) { turn in
                             Text(verbatim: turn.question)
@@ -76,8 +85,13 @@ struct AskAlongView: View {
                 .onChange(of: turns.count) { _, _ in scroll.scrollTo("end", anchor: .bottom) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-            .navigationTitle("Ask Along").navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Ask Along")
+                        .font(.system(size: 22, weight: .regular, design: .serif))
+                        .foregroundStyle(Daybook.ink)
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("ask.close") }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
