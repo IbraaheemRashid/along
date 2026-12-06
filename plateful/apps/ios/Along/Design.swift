@@ -43,7 +43,7 @@ struct PrimaryButton: View {
             HStack(spacing: 10) { Text(title).font(.system(.headline, design: .rounded)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 8); Image(systemName: symbol).font(.headline) }
                 .padding(.horizontal, 22).padding(.vertical, 16).frame(minHeight: 56).foregroundStyle(Daybook.onCobalt)
                 .background(Theme.plum, in: RoundedRectangle(cornerRadius: 19))
-        }.buttonStyle(.plain)
+        }.buttonStyle(SetupPressStyle())
     }
 }
 struct Pill: View {
@@ -145,6 +145,6 @@ struct SettingsAction: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption)
             }.frame(minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.buttonStyle(SetupPressStyle()).accessibilityLabel(title)
     }
 }

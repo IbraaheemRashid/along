@@ -21,6 +21,23 @@ enum Daybook {
     static let shade = Color(red: 0.24, green: 0.19, blue: 0.12)
 }
 
+/// One motion family for the whole app. Curves are the strong custom beziers
+/// (built-in ease-in-out starts too late). Press is faster than release.
+enum DaybookMotion {
+    static func out(_ duration: Double) -> Animation {
+        .timingCurve(0.23, 1, 0.32, 1, duration: duration)
+    }
+
+    static func inOut(_ duration: Double) -> Animation {
+        .timingCurve(0.77, 0, 0.175, 1, duration: duration)
+    }
+
+    static let pressDown = out(0.1)
+    static let pressUp = out(0.16)
+    /// Toast travel matches a 400ms standard ease, from the same edge it leaves.
+    static let toast = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)
+}
+
 extension View {
     func daybookCard(fill: Color = Daybook.surface, raised: Bool = true, radius: CGFloat = 22) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -28,6 +45,11 @@ extension View {
             .overlay(shape.strokeBorder(Daybook.edge, lineWidth: 0.6))
             .shadow(color: Daybook.shade.opacity(raised ? 0.08 : 0.02), radius: 8, y: 4)
             .shadow(color: Daybook.shade.opacity(0.035), radius: 1.25, y: 1)
+    }
+
+    /// Floating actions (extra dose, add peptide). Warm ink shade, not a gray drop shadow.
+    func daybookLift() -> some View {
+        shadow(color: Daybook.shade.opacity(0.16), radius: 10, y: 4)
     }
 }
 
@@ -158,7 +180,7 @@ struct DoseRing<Center: View>: View {
             }
             center
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85), value: fraction)
+        .animation(reduceMotion ? nil : DaybookMotion.out(0.2), value: fraction)
     }
 }
 
@@ -166,6 +188,8 @@ struct DoseRing<Center: View>: View {
 /// any number of segments, with an identifier on each.
 struct AppSegmentedPicker<Value: Hashable>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    @Namespace private var selectionSpace
     var options: [(value: Value, title: String, identifier: String)]
     @Binding var selection: Value
     var body: some View {
@@ -175,22 +199,82 @@ struct AppSegmentedPicker<Value: Hashable>: View {
         layout {
             ForEach(options, id: \.value) { option in
                 let active = option.value == selection
-                Button { selection = option.value } label: {
+                Button {
+                    guard option.value != selection else { return }
+                    if reduceMotion {
+                        selection = option.value
+                    } else {
+                        withAnimation(DaybookMotion.out(0.18)) { selection = option.value }
+                    }
+                } label: {
                     Text(option.title).font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(active ? Daybook.cobalt : Daybook.muted)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 4).padding(.vertical, 4)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(active ? Daybook.surface : .clear, in: shape)
-                        .overlay(shape.strokeBorder(active ? SetupTheme.border : .clear))
+                        .background {
+                            if active {
+                                shape.fill(Daybook.surface)
+                                    .overlay(shape.strokeBorder(SetupTheme.border))
+                                    .matchedGeometryEffect(id: "segment", in: selectionSpace)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SetupPressStyle())
                 .accessibilityAddTraits(active ? .isSelected : [])
                 .accessibilityIdentifier(option.identifier)
             }
         }
         .padding(3).background(Daybook.edge.opacity(0.65), in: shape)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+/// Capsule choice used on dose status and peptide schedule. The fill slides from the previous choice.
+struct AlongChoice<Value: Hashable>: View {
+    var options: [(value: Value, title: String, identifier: String)]
+    @Binding var selection: Value
+    var fill: Color = Daybook.cobalt
+    var activeInk: Color = Daybook.onCobalt
+    var idleInk: Color = Daybook.ink
+    var track: Color = SetupTheme.tile
+    var minHeight: CGFloat = 40
+    var font: Font = .system(.subheadline, weight: .semibold)
+
+    @Namespace private var selectionSpace
+    @Environment(\.alongReducedMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options, id: \.value) { option in
+                let active = option.value == selection
+                Button {
+                    guard option.value != selection else { return }
+                    if reduceMotion {
+                        selection = option.value
+                    } else {
+                        withAnimation(DaybookMotion.out(0.16)) { selection = option.value }
+                    }
+                } label: {
+                    Text(option.title).font(font)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(active ? activeInk : idleInk)
+                        .frame(maxWidth: .infinity, minHeight: minHeight)
+                        .background {
+                            if active {
+                                Capsule().fill(fill).matchedGeometryEffect(id: "choice", in: selectionSpace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(SetupPressStyle())
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier(option.identifier)
+            }
+        }
+        .padding(4)
+        .background(track, in: Capsule())
         .sensoryFeedback(.selection, trigger: selection)
     }
 }

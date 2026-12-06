@@ -142,10 +142,12 @@ struct SetupGridOption: View {
 }
 
 struct SetupPressStyle: ButtonStyle {
+    @Environment(\.alongReducedMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.97 : 1)
+            .opacity(reduceMotion && configuration.isPressed ? 0.72 : 1)
+            .animation(configuration.isPressed ? DaybookMotion.pressDown : DaybookMotion.pressUp, value: configuration.isPressed)
     }
 }
 
@@ -170,7 +172,7 @@ struct SetupPrimaryButton: View {
         }
         .buttonStyle(SetupPressStyle())
         .disabled(!enabled)
-        .animation(.easeOut(duration: 0.15), value: enabled)
+        .animation(DaybookMotion.out(0.15), value: enabled)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -191,11 +193,35 @@ struct SetupBackButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.left").font(.system(size: 17, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                .frame(width: 44, height: 44).background(SetupTheme.tile, in: Circle())
+            Label("Back", systemImage: "arrow.left")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(SetupTheme.ink)
+                .frame(width: 44, height: 44)
+                .background(SetupTheme.tile, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(SetupPressStyle())
-        .accessibilityLabel("Back").accessibilityIdentifier("setup.back")
+        .accessibilityIdentifier("setup.back")
+    }
+}
+
+/// Sheet dismiss control. The title stays available to VoiceOver while the control stays icon-only.
+struct SheetCloseButton: View {
+    var identifier: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label("Close", systemImage: "xmark")
+                .labelStyle(.iconOnly)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(SetupTheme.ink)
+                .frame(width: 44, height: 44)
+                .background(SetupTheme.tile, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -209,7 +235,7 @@ struct SetupProgressBar: View {
             }
         }
         .frame(height: 4)
-        .animation(.easeInOut(duration: 0.3), value: progress)
+        .animation(DaybookMotion.out(0.22), value: progress)
         .accessibilityElement().accessibilityLabel("Setup progress").accessibilityValue("\(Int(progress * 100)) percent")
     }
 }
@@ -218,24 +244,36 @@ struct SetupUnitToggle: View {
     var left: String
     var right: String
     @Binding var isRight: Bool
+    @Namespace private var selectionSpace
+    @Environment(\.alongReducedMotion) private var reduceMotion
     var body: some View {
         HStack(spacing: 0) {
-            segment(left, active: !isRight) { isRight = false }
-            segment(right, active: isRight) { isRight = true }
+            segment(left, active: !isRight) { choose(false) }
+            segment(right, active: isRight) { choose(true) }
         }
         .padding(3).background(SetupTheme.tile, in: Capsule())
         .frame(width: 240)
         .sensoryFeedback(.selection, trigger: isRight)
     }
+    private func choose(_ right: Bool) {
+        guard isRight != right else { return }
+        if reduceMotion { isRight = right }
+        else { withAnimation(DaybookMotion.out(0.16)) { isRight = right } }
+    }
     private func segment(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.system(.subheadline, weight: .medium)).foregroundStyle(active ? SetupTheme.ink : SetupTheme.muted)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(active ? SetupTheme.surface : .clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(active ? SetupTheme.border : .clear))
+                .background {
+                    if active {
+                        Capsule().fill(SetupTheme.surface)
+                            .overlay(Capsule().strokeBorder(SetupTheme.border))
+                            .matchedGeometryEffect(id: "unit", in: selectionSpace)
+                    }
+                }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SetupPressStyle())
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
@@ -257,11 +295,12 @@ struct SetupRuler: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(0...count, id: \.self) { tick($0).id($0) }
                 }.scrollTargetLayout()
             }
+            .scrollIndicators(.hidden)
             .contentMargins(.horizontal, proxy.size.width / 2 - spacing / 2, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $position, anchor: .center)
@@ -389,7 +428,7 @@ struct SetupChip: View {
                 if let detail { Text(detail).font(.caption).foregroundStyle(selected ? SetupTheme.inverseInk.opacity(0.7) : SetupTheme.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
             }
             .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
-            .padding(.horizontal, 14).frame(minHeight: 40)
+            .padding(.horizontal, 14).frame(minHeight: 44)
             .background(selected ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border))
             .contentShape(Capsule())
@@ -497,7 +536,7 @@ struct SetupSignInSheet: View {
             }
             if let restoreBackup {
                 Button(action: restoreBackup) {
-                    (Text("Have a backup file? ").foregroundStyle(SetupTheme.muted) + Text("Restore it").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))
+                    Text("\(Text("Have a backup file? ").foregroundStyle(SetupTheme.muted))\(Text("Restore it").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))")
                         .font(.footnote).frame(maxWidth: .infinity, minHeight: 44)
                 }.accessibilityIdentifier("setup.restore-backup")
                 .padding(.bottom, 6)
