@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Vault: the vials and bac water the person has on hand, with amounts they
+/// Vault: the vials and BAC water the person has on hand, with amounts they
 /// enter themselves. Storage only — nothing here is calculated from doses,
-/// and Along never works out concentration or how much bac water to add.
+/// and Along never works out concentration or how much BAC water to add.
 struct VaultView: View {
     enum Segment: Hashable { case peptides, bac }
     enum Sheet: Identifiable {
@@ -33,7 +33,7 @@ struct VaultView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 AppSegmentedPicker(options: [(Segment.peptides, "Vials", "vault.segment.peptides"),
-                                             (Segment.bac, "Bac water", "vault.segment.bac")],
+                                             (Segment.bac, "BAC water", "vault.segment.bac")],
                                    selection: $segment)
                 if isEmpty {
                     emptyState
@@ -81,7 +81,7 @@ struct VaultView: View {
     private var emptyState: some View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Nothing in your Vault yet. Add the vials and bac water you have so you can keep track of what’s left.")
+                Text("Nothing in your Vault yet. Add the vials and BAC water you have so you can keep track of what’s left.")
                     .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
                 AppCapsuleButton(title: "Add to Vault", primary: true, identifier: "vault.empty.add") { sheet = .add }
             }
@@ -200,7 +200,7 @@ struct VaultView: View {
         .padding(.vertical, 12)
     }
 
-    // MARK: Bac water
+    // MARK: BAC water
 
     @ViewBuilder private var bacWater: some View {
         let open = bottles.filter { $0.state == .open }.sorted { ($0.openedKey ?? "") > ($1.openedKey ?? "") }
@@ -208,7 +208,7 @@ struct VaultView: View {
         let usedUp = bottles.filter { $0.state == .finished }.count
         tiles([("Open", open.count), ("Unopened", unopened.count), ("Used up", usedUp)])
         if open.isEmpty && unopened.isEmpty {
-            sectionNote("No bac water in use. Add bottles to keep track of what you have.")
+            sectionNote("No BAC water in use. Add bottles to keep track of what you have.")
         }
         if !open.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
@@ -246,7 +246,7 @@ struct VaultView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Image(systemName: "drop.fill").font(.caption).foregroundStyle(VaultArt.bacCap)
-                            Text("Bac water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                            Text("BAC water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
                             if bottle.isSample { sampleTag }
                         }
                         amountLine(left: left, total: bottle.sizeML)
@@ -255,7 +255,7 @@ struct VaultView: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Bac water, \(Vault.ml(left)) millilitres left of \(Vault.ml(bottle.sizeML))" + (bottle.openedKey.map { ", opened \(Self.long($0))" } ?? "") + (bottle.discardByKey.map { ", discard by \(Self.long($0))" } ?? "") + (bottle.isSample ? ", sample" : ""))
+                .accessibilityLabel("BAC water, \(Vault.ml(left)) millilitres left of \(Vault.ml(bottle.sizeML))" + (bottle.openedKey.map { ", opened \(Self.long($0))" } ?? "") + (bottle.discardByKey.map { ", discard by \(Self.long($0))" } ?? "") + (bottle.isSample ? ", sample" : ""))
                 .accessibilityIdentifier("vault.bottle.\(bottle.id.uuidString)")
                 layout(spacing: 10) {
                     AppCapsuleButton(title: "Update amount", primary: true, identifier: "vault.bottle.\(bottle.id.uuidString).update") {

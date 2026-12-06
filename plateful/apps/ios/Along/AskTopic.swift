@@ -17,7 +17,7 @@ enum AskTopic: String, CaseIterable, Codable {
         case .historyHelp: "How do I correct a past entry?"
         case .sitesHelp: "Where can I see my site history?"
         case .reminders: "How do I set a reminder?"
-        case .vaultHelp: "How do I track a bac water bottle?"
+        case .vaultHelp: "How do I track a BAC water bottle?"
         case .scheduleHelp: "How do I edit my schedule?"
         case .notes: "Where can I write a note?"
         case .backup: "How do I back up my records?"
@@ -104,12 +104,12 @@ enum AskTopic: String, CaseIterable, Codable {
             return "Today’s record for \(scope): \(today.filter { $0.status == .taken }.count) marked taken, \(today.filter { $0.status == .skipped }.count) marked skipped. \(scheduled.filter { $0.log == nil }.count) scheduled entries have no log."
         case .inventory:
             let vials = journal.vault.filter { peptideID == nil || $0.peptideID == peptideID }
-            return "Saved in Vault: \(vials.count) vial records for \(scope) and \(journal.bottles.count) bac water bottle records overall. These totals include finished containers."
+            return "Saved in Vault: \(vials.count) vial records for \(scope) and \(journal.bottles.count) BAC water bottle records overall. These totals include finished containers."
         case .logHelp: return "Open Home and find the scheduled entry. Mark it taken or skipped, or tap the row to record the time, site and a note. Use Extra dose for an entry outside the saved schedule."
         case .historyHelp: return "Open Progress → History, choose the date, then tap the entry you want to review or edit."
         case .sitesHelp: return "Open Progress → Sites to see the spots you’ve recorded. You can add a site when you open a dose entry."
         case .reminders: return "In Settings → Your peptides, open a peptide and check its schedule and reminder switch. In Settings → Reminders, check that Along has permission to notify you."
-        case .vaultHelp: return "Open Vault and use the add button to record a vial or bac water bottle. You update each container yourself. Logging a dose leaves the inventory as you entered it."
+        case .vaultHelp: return "Open Vault and use the add button to record a vial or BAC water bottle. You update each container yourself. Logging a dose leaves the inventory as you entered it."
         case .scheduleHelp: return "In Settings → Your peptides, choose a peptide to edit the days and times you want to track. Save the schedule to see it on Home."
         case .notes: return "Open Progress → Notes to write or find a note. To attach a note to a particular dose, open that entry from Home or History."
         case .backup: return "Go to Settings → Data → Backup & restore for a journal backup. Choose Export in Settings if you want a readable copy to share."

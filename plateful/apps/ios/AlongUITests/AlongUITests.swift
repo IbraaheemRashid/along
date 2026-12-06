@@ -1374,7 +1374,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 4), "Unopened bottles can be opened")
         open.tap()
         tap("vault.open.save")
-        let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'vault.bottle.' AND label BEGINSWITH 'Bac water'")).firstMatch
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'vault.bottle.' AND label BEGINSWITH 'BAC water'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 4))
         XCTAssertTrue(card.label.contains("30 millilitres left of 30"), card.label)
         XCTAssertTrue(vaultControl(prefix: "vault.bottle.", suffix: ".open").exists, "The second bottle stays unopened")

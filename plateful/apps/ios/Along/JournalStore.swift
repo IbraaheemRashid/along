@@ -569,13 +569,13 @@ private struct OnboardingArchive: Codable {
         }
         for vial in journal.vault.sorted(by: { $0.addedKey < $1.addedKey }) {
             var parts = ["Vial", vial.peptideName, "\(Vault.ml(vial.labelAmount)) \(vial.labelUnit.title) on label", vial.state.rawValue, "added \(vial.addedKey)"]
-            if let mixed = vial.mixedKey, let water = vial.bacWaterAddedML { parts.append("mixed \(mixed) with \(Vault.ml(water)) ml bac water") }
+            if let mixed = vial.mixedKey, let water = vial.bacWaterAddedML { parts.append("mixed \(mixed) with \(Vault.ml(water)) ml BAC water") }
             if let left = vial.remainingML, let water = vial.bacWaterAddedML { parts.append("\(Vault.ml(left)) ml left of \(Vault.ml(water)) ml as entered") }
             if let discard = vial.discardByKey { parts.append("discard by \(discard)") }
             lines.append((vial.isSample ? "[SAMPLE] " : "") + parts.joined(separator: " · "))
         }
         for bottle in journal.bottles.sorted(by: { $0.addedKey < $1.addedKey }) {
-            var parts = ["Bac water", "\(Vault.ml(bottle.sizeML)) ml", bottle.state.rawValue, "added \(bottle.addedKey)"]
+            var parts = ["BAC water", "\(Vault.ml(bottle.sizeML)) ml", bottle.state.rawValue, "added \(bottle.addedKey)"]
             if let opened = bottle.openedKey { parts.append("opened \(opened)") }
             if let left = bottle.remainingML { parts.append("\(Vault.ml(left)) ml left as entered") }
             if let discard = bottle.discardByKey { parts.append("discard by \(discard)") }

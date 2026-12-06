@@ -35,7 +35,7 @@ extension JournalStore {
         item.discardByKey = discardByKey
         if let labelAmount { item.labelAmount = labelAmount }
         if let note { item.note = note.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard item.isValid(now: now) else { error = "Enter the bac water you added (up to \(Vault.ml(VaultLimits.maximumML)) ml) and a mixing date no later than today."; return false }
+        guard item.isValid(now: now) else { error = "Enter the BAC water you added (up to \(Vault.ml(VaultLimits.maximumML)) ml) and a mixing date no later than today."; return false }
         return replace(item)
     }
 

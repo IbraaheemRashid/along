@@ -119,7 +119,7 @@ struct VaultAmountSheet: View {
             return Info(name: vial.peptideName, total: total, last: vial.remainingML ?? 0, lastDate: vial.remainingUpdatedAt, tint: vial.displayColor.color, isVial: true)
         case .bottle(let id):
             guard let bottle = store.bottle(id) else { return nil }
-            return Info(name: "Bac water · \(Vault.ml(bottle.sizeML)) ml", total: bottle.sizeML, last: bottle.remainingML ?? 0, lastDate: bottle.remainingUpdatedAt, tint: VaultArt.bacLiquid, isVial: false)
+            return Info(name: "BAC water · \(Vault.ml(bottle.sizeML)) ml", total: bottle.sizeML, last: bottle.remainingML ?? 0, lastDate: bottle.remainingUpdatedAt, tint: VaultArt.bacLiquid, isVial: false)
         }
     }
 
@@ -294,7 +294,7 @@ struct VaultMixSheet: View {
                         VaultNumberField(placeholder: "0", text: $labelText, suffix: vial.labelUnit.title, identifier: "vault.mix.label")
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        VaultRow(title: "Bac water you added") {
+                        VaultRow(title: "BAC water you added") {
                             VaultNumberField(placeholder: "Required", text: $waterText, suffix: "ml", identifier: "vault.mix.water")
                         }
                         Text("Recorded as you enter it. Along never suggests how much to add.")
@@ -355,7 +355,7 @@ struct VaultOpenBottleSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 14) {
                             BacBottleDrawing(fraction: nil).frame(width: 34, height: 52)
-                            Text("Bac water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                            Text("BAC water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
                         }
                         .accessibilityElement(children: .combine)
                         VaultRow(title: "Date opened") {
@@ -416,7 +416,7 @@ struct VaultAddSheet: View {
             VaultSheetHeader(title: "Add to Vault") { dismiss() }
             HStack(spacing: 10) {
                 kindButton("Peptide vials", .vials, identifier: "vault.add.kind.vials")
-                kindButton("Bac water", .bacWater, identifier: "vault.add.kind.bac")
+                kindButton("BAC water", .bacWater, identifier: "vault.add.kind.bac")
             }
             .padding(.horizontal, 22).padding(.bottom, 8)
             if current == .vials { vialsForm } else { bacForm }
@@ -597,7 +597,7 @@ struct VaultUsedUpSheet: View {
                         let items = store.journal.bottles.filter { $0.state == .finished }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
                         if items.isEmpty { emptyLine }
                         ForEach(items) { bottle in
-                            row(id: bottle.id, title: "Bac water · \(Vault.ml(bottle.sizeML)) ml", color: nil,
+                            row(id: bottle.id, title: "BAC water · \(Vault.ml(bottle.sizeML)) ml", color: nil,
                                 detail: detail(finished: bottle.finishedKey, last: bottle.remainingML, of: bottle.sizeML, fallback: "unopened")) {
                                 _ = store.restoreBottle(bottle.id)
                             }
