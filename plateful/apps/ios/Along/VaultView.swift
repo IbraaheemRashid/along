@@ -330,7 +330,7 @@ struct VaultView: View {
     }
 
     private var sampleTag: some View {
-        Text("Sample").font(.caption2.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+        Text("Sample").font(.caption.bold()).foregroundStyle(SetupTheme.muted)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(SetupTheme.tile, in: Capsule())
     }

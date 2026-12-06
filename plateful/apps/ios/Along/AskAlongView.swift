@@ -12,6 +12,7 @@ struct AskAlongView: View {
     @State private var consent = false
     @State private var sending: String?
     @State private var failure: String?
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 40
 
     private struct Turn: Identifiable {
         let id = UUID()
@@ -37,7 +38,7 @@ struct AskAlongView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 DaybookArt(motif: .book, size: 96)
                                 Text("Ask Along")
-                                    .font(.system(size: 40, weight: .regular, design: .serif))
+                                    .font(.system(size: titleSize, weight: .regular, design: .serif))
                                     .tracking(-1.2)
                                     .foregroundStyle(Daybook.ink)
                                     .accessibilityAddTraits(.isHeader)
@@ -79,6 +80,7 @@ struct AskAlongView: View {
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: 44)
                                     .background(Daybook.sage, in: Capsule())
+                                    .buttonStyle(SetupPressStyle())
                                     .disabled(!draft.isEmpty)
                                     .accessibilityIdentifier("ask.suggest.\(topic.rawValue)")
                             }
@@ -102,15 +104,15 @@ struct AskAlongView: View {
                 }
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("ask.close") }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu {
+                    Menu("Chat options", systemImage: "ellipsis.circle") {
                         Button("Clear conversation", systemImage: "trash") { reset() }
                         if AskService.endpoint != nil, store.accountID != nil {
                             Button(online ? "Use on-device help" : "Use online AI") {
                                 if online { cancel(); online = false; failure = nil } else { consent = true }
                             }
                         }
-                    } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
-                    .accessibilityLabel("Chat options")
+                    }
+                    .labelStyle(.iconOnly)
                 }
             }
             .alert("Use online AI for this chat?", isPresented: $consent) {
@@ -139,6 +141,7 @@ struct AskAlongView: View {
                 Button { send(draft) } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(Daybook.cobalt).frame(minWidth: 44, minHeight: 44)
                 }
+                .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("Send question").accessibilityIdentifier("ask.send")
                 .disabled(pending != nil || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf8.count > 1800)
             }

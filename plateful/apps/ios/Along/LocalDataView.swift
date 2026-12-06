@@ -30,7 +30,7 @@ struct LocalDataView: View {
                 }.padding(22).frame(maxWidth: 620)
             }.frame(maxWidth: .infinity).background(Daybook.paper)
                 .navigationTitle("Your data & reminders").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
                 .sheet(isPresented: $backup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
                 .sheet(isPresented: $privacy) { PrivacyView() }
                 .confirmationDialog("Delete all local data?", isPresented: $confirmDelete, titleVisibility: .visible) {

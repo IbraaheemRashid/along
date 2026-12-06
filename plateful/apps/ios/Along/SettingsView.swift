@@ -181,7 +181,7 @@ struct SettingsView: View {
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
                 SettingsRowLabel(title: "Export a readable copy", symbol: "square.and.arrow.up")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SetupPressStyle())
             SettingsDivider()
             SettingsRow(title: store.accountID == nil ? "Delete on-device journal" : "Delete this account’s local data", symbol: "trash", destructive: true) {
                 confirmDelete = true
@@ -395,7 +395,7 @@ struct PrivacyView: View {
             .background(SetupTheme.tile)
             .navigationTitle("Privacy")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
         }
     }
 

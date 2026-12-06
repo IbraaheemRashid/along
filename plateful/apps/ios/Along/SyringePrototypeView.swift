@@ -126,7 +126,7 @@ private struct SampleSyringeScale: View {
                     ticks.move(to: CGPoint(x: x, y: barrel.minY))
                     ticks.addLine(to: CGPoint(x: x, y: barrel.minY + height))
                     if major {
-                        context.draw(Text("\(mark)").font(.caption2).foregroundColor(SetupTheme.ink),
+                        context.draw(Text("\(mark)").font(.caption).foregroundStyle(SetupTheme.ink),
                                      at: CGPoint(x: x, y: barrel.maxY + 14))
                     }
                 }

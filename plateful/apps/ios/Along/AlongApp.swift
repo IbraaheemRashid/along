@@ -121,15 +121,21 @@ private struct DeviceJournalChoice: View {
     @State private var showSignIn = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Open a journal").font(.largeTitle.bold())
-            Text("Sign in for your account history, or open the separate journal saved on this iPhone.")
-                .foregroundStyle(.secondary)
-            SetupPrimaryButton(title: "Sign in", identifier: "account.choose-sign-in") { showSignIn = true }
-            Button("Open journal on this iPhone", action: openLocal)
-                .frame(maxWidth: .infinity, minHeight: 44)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Open a journal").setupTitleFont().foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+                Text("Sign in for your account history, or open the separate journal saved on this iPhone.")
+                    .font(.body).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
+                SetupPrimaryButton(title: "Sign in", identifier: "account.choose-sign-in") { showSignIn = true }
+                Button("Open journal on this iPhone", action: openLocal)
+                    .font(.body).foregroundStyle(Daybook.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .padding(24)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(24)
+        .appBackground()
         .sheet(isPresented: $showSignIn) { SetupSignInSheet(restoreBackup: nil) }
     }
 }
@@ -294,10 +300,10 @@ struct RootView: View {
         #endif
         .overlay(alignment: .top) {
             if let toast = store.toast {
-                Label(toast, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.medium)).padding(15).background(.regularMaterial, in: Capsule()).padding(.horizontal, 20).padding(.top, 5).transition(.move(edge: .top).combined(with: .opacity)).accessibilityAddTraits(.updatesFrequently)
+                Label(toast, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.medium)).padding(15).background(.regularMaterial, in: Capsule()).padding(.horizontal, 20).padding(.top, 5).transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)).accessibilityAddTraits(.updatesFrequently)
                     .accessibilityIdentifier("journal.toast")
             }
-        }.animation(reduceMotion ? nil : .spring(response: 0.35), value: store.toast)
+        }.animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.toast, value: store.toast)
             .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                 Button("OK") { store.error = nil }
                 if !store.journal.hasOnboarded {

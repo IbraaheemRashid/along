@@ -78,7 +78,7 @@ struct JournalBackupView: View {
             }
             .scrollContentBackground(.hidden).background(Theme.paper).tint(Theme.accent)
             .navigationTitle("Backup & restore").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.disabled(isReading) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(isReading) } }
             .fileExporter(isPresented: $showExporter, document: document, contentType: .json,
                           defaultFilename: filename) { result in
                 switch result {

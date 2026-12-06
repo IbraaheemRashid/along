@@ -60,17 +60,29 @@ private struct VaultCountStepper: View {
     var noun: String
     var identifier: String
     var body: some View {
-        HStack(spacing: 14) {
-            Button { value = max(range.lowerBound, value - 1) } label: { Image(systemName: "minus").frame(width: 36, height: 36) }
-                .disabled(value <= range.lowerBound)
-                .accessibilityLabel("Fewer \(noun)").accessibilityIdentifier("\(identifier).minus")
-            Text("\(value)").font(.system(.title3, weight: .semibold)).monospacedDigit().frame(minWidth: 28)
+        HStack(spacing: 8) {
+            Button { value = max(range.lowerBound, value - 1) } label: {
+                Label("Fewer \(noun)", systemImage: "minus")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(value <= range.lowerBound)
+            .accessibilityIdentifier("\(identifier).minus")
+            Text("\(value)").font(.title3.bold()).monospacedDigit().frame(minWidth: 28)
                 .accessibilityIdentifier("\(identifier).value")
-            Button { value = min(range.upperBound, value + 1) } label: { Image(systemName: "plus").frame(width: 36, height: 36) }
-                .disabled(value >= range.upperBound)
-                .accessibilityLabel("More \(noun)").accessibilityIdentifier("\(identifier).plus")
+            Button { value = min(range.upperBound, value + 1) } label: {
+                Label("More \(noun)", systemImage: "plus")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(value >= range.upperBound)
+            .accessibilityIdentifier("\(identifier).plus")
         }
-        .font(.system(size: 15, weight: .bold)).foregroundStyle(SetupTheme.ink)
+        .font(.body.bold()).foregroundStyle(SetupTheme.ink)
         .accessibilityElement(children: .contain)
         .accessibilityValue("\(value)")
     }
@@ -109,6 +121,8 @@ struct VaultAmountSheet: View {
     @State private var text = ""
     @State private var askFinish = false
     @FocusState private var focused: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 64
+    @ScaledMetric(relativeTo: .title) private var unitSize: CGFloat = 26
 
     private struct Info { var name: String; var total: Double; var last: Double; var lastDate: Date?; var tint: Color; var isVial: Bool }
 
@@ -149,15 +163,18 @@ struct VaultAmountSheet: View {
                             TextField("0", text: $text)
                                 .keyboardType(.decimalPad)
                                 .focused($focused)
-                                .font(.system(size: 64, weight: .bold)).tracking(-2)
+                                .font(.system(size: amountSize, weight: .bold)).tracking(-2)
                                 .multilineTextAlignment(.center)
                                 .fixedSize()
                                 .foregroundStyle(SetupTheme.ink)
                                 .accessibilityLabel("Millilitres left")
                                 .accessibilityIdentifier("vault.amount.field")
-                            Text("ml").font(.system(size: 26, weight: .bold)).foregroundStyle(SetupTheme.muted)
-                                .onTapGesture { focused = true }
-                                .accessibilityHidden(true)
+                            Button { focused = true } label: {
+                                Text("ml").font(.system(size: unitSize, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHidden(true)
                         }
                         stepButton("plus", label: "More", identifier: "vault.amount.plus") { step(0.1, info) }
                     }
@@ -173,7 +190,7 @@ struct VaultAmountSheet: View {
                         else { BacBottleDrawing(fraction: shown / info.total) }
                     }
                     .frame(height: 190)
-                    .animation(.easeOut(duration: 0.2), value: shown)
+                    .animation(DaybookMotion.out(0.2), value: shown)
                     Text("Tap the number to type it, or use − and + (0.1 ml)")
                         .font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
                     VaultRow(title: "Last entry") {
@@ -306,7 +323,7 @@ struct VaultMixSheet: View {
                         DatePicker("Date mixed", selection: $mixedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                     }
                     VaultRow(title: "Discard by · you choose") {
-                        Toggle("Discard by", isOn: $hasDiscard.animation()).labelsHidden().accessibilityIdentifier("vault.mix.discard.toggle")
+                        Toggle("Discard by", isOn: $hasDiscard.animation(DaybookMotion.out(0.2))).labelsHidden().accessibilityIdentifier("vault.mix.discard.toggle")
                     }
                     if hasDiscard {
                         VaultRow(title: "Discard by") {
@@ -364,7 +381,7 @@ struct VaultOpenBottleSheet: View {
                             DatePicker("Date opened", selection: $openedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                         }
                         VaultRow(title: "Discard by · you choose") {
-                            Toggle("Discard by", isOn: $hasDiscard.animation()).labelsHidden()
+                            Toggle("Discard by", isOn: $hasDiscard.animation(DaybookMotion.out(0.2))).labelsHidden()
                         }
                         if hasDiscard {
                             VaultRow(title: "Discard by") {
@@ -472,7 +489,7 @@ struct VaultAddSheet: View {
                             HStack(spacing: 6) {
                                 PeptideDot(color: peptide.displayColor, size: 9)
                                 Text(peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(SetupTheme.muted)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(SetupTheme.muted)
                             }
                         }
                         .accessibilityIdentifier("vault.add.peptide")
