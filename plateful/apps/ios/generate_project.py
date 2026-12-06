@@ -91,10 +91,16 @@ if reversed_client_id:
     # URL types must be a plist array of dictionaries for iOS to register the callback.
     with (root / info_plist).open("rb") as handle:
         build_info = plistlib.load(handle)
-    build_info["CFBundleURLTypes"] = [{
-        "CFBundleTypeRole": "Editor",
-        "CFBundleURLSchemes": [reversed_client_id],
-    }]
+    # Keep the app scheme (`along`) and add the Google callback beside it.
+    url_types = list(build_info.get("CFBundleURLTypes") or [])
+    existing = [scheme for item in url_types for scheme in item.get("CFBundleURLSchemes") or []]
+    if reversed_client_id not in existing:
+        url_types.append({
+            "CFBundleTypeRole": "Editor",
+            "CFBundleURLName": "google-sign-in",
+            "CFBundleURLSchemes": [reversed_client_id],
+        })
+    build_info["CFBundleURLTypes"] = url_types
     info_plist = Path(".build/Along-Google-Info.plist")
     (root / info_plist).parent.mkdir(exist_ok=True)
     (root / info_plist).write_bytes(plistlib.dumps(build_info))
@@ -135,8 +141,9 @@ for scope in ["project", "target"]:
                     ' ALONG_BILLING_MONTHLY_PRODUCT_ID = "dev.along.membership.monthly";'
                     ' ALONG_SUPERWALL_PUBLIC_KEY = "pk_local_storekit";'
                     ' ALONG_BILLING_ENTITLEMENT_ID = "along.membership";'
-                    ' ALONG_TERMS_URL = "https://example.com/terms";'
-                    ' ALONG_PRIVACY_URL = "https://example.com/privacy";'
+                    ' ALONG_TERMS_URL = "https://propernoun.studio/legal/terms";'
+                    ' ALONG_PRIVACY_URL = "https://propernoun.studio/legal/privacy";'
+                    ' ALONG_EULA_URL = "https://propernoun.studio/legal/eula";'
                 )
         else:
             settings += ' SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";'

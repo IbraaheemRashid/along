@@ -65,7 +65,8 @@ import Foundation
             "ALONG_SUPERWALL_PUBLIC_KEY": "pk_public_configuration_fixture",
             "ALONG_BILLING_ENTITLEMENT_ID": "membership",
             "ALONG_TERMS_URL": "https://along.test/terms",
-            "ALONG_PRIVACY_URL": "https://along.test/privacy"
+            "ALONG_PRIVACY_URL": "https://along.test/privacy",
+            "ALONG_EULA_URL": "https://along.test/eula"
         ]
         expect(BillingConfiguration.load(values: values).value?.productIDs == ids, "Complete public configuration maps only the two approved products")
         expect(BillingConfiguration.load(values: [:]).value == nil, "A clean install with no keys remains unconfigured")
@@ -89,6 +90,11 @@ import Foundation
             expect(BillingConfiguration.load(values: invalid).value == nil, "Legal URLs must be public HTTPS without credentials")
         }
         let configuration = BillingConfiguration.load(values: values).value!
+        expect(configuration.eulaURL.absoluteString == "https://along.test/eula", "The EULA is required with the other legal URLs")
+        expect(AppLegalLinks.load(values: values)?.privacyURL.absoluteString == "https://along.test/privacy", "Legal links load without a purchase configuration")
+        var placeholder = values
+        placeholder["ALONG_TERMS_URL"] = "https://example.com/terms"
+        expect(AppLegalLinks.load(values: placeholder) == nil, "example.com is not a published legal page")
         expect(configuration.plan(for: "other") == nil, "Remote Superwall products outside the allowlist cannot choose a plan")
         expect(configuration.productID(for: .annual) != configuration.productID(for: .monthly), "Annual and monthly map independently")
         print("\(count) billing checks passed")

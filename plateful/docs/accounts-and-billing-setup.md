@@ -49,7 +49,7 @@ service cloud.firestore {
 - `ALONG_BILLING_MONTHLY_PRODUCT_ID`
 - `ALONG_SUPERWALL_PUBLIC_KEY`
 - `ALONG_BILLING_ENTITLEMENT_ID`
-- `ALONG_TERMS_URL` / `ALONG_PRIVACY_URL` (public HTTPS, not example.com)
+- `ALONG_TERMS_URL` / `ALONG_PRIVACY_URL` / `ALONG_EULA_URL` (public HTTPS on propernoun.studio, not example.com)
 
 ## 3. After files are in place
 

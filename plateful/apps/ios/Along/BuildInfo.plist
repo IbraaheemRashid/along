@@ -2,6 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>dev.along.prototype</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>along</string>
+			</array>
+		</dict>
+	</array>
 	<key>ALONG_ANALYTICS_URL</key>
 	<string>$(ALONG_ANALYTICS_URL)</string>
 	<key>ALONG_ASK_URL</key>
@@ -14,6 +27,8 @@
 	<string>$(ALONG_BILLING_ENTITLEMENT_ID)</string>
 	<key>ALONG_BILLING_MONTHLY_PRODUCT_ID</key>
 	<string>$(ALONG_BILLING_MONTHLY_PRODUCT_ID)</string>
+	<key>ALONG_EULA_URL</key>
+	<string>$(ALONG_EULA_URL)</string>
 	<key>ALONG_PRIVACY_URL</key>
 	<string>$(ALONG_PRIVACY_URL)</string>
 	<key>ALONG_SUPERWALL_PUBLIC_KEY</key>

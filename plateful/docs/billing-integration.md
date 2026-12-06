@@ -58,6 +58,7 @@ Supply these strings in the application's Info.plist, or generated `INFOPLIST_KE
 | `ALONG_BILLING_ENTITLEMENT_ID` | Superwall entitlement identifier mapped to both products |
 | `ALONG_TERMS_URL` | Published HTTPS subscription/app terms URL |
 | `ALONG_PRIVACY_URL` | Published HTTPS privacy policy URL |
+| `ALONG_EULA_URL` | Published HTTPS end-user licence URL |
 
 Before enabling purchases, configure the final bundle ID, signing team, paid-app agreement, tax/banking details, approved products, localized names/descriptions, territories, and actual prices in App Store Connect. Enable In-App Purchase for the target/App ID. Use the same bundle ID/products in Superwall, map both products to the configured entitlement, and verify the public SDK key. Leave introductory, free-trial promotional, win-back, and free-trial offer-code campaigns disabled. The no-trial requirement applies to dashboard/App Store configuration as well as copy.
 

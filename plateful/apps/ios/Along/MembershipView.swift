@@ -29,11 +29,21 @@ struct MembershipLegalLinks: View {
     @State private var privacy = false
     @State private var terms = false
     var compact = false
+
+    private var links: AppLegalLinks? {
+        if let published = AppLegalLinks.load() { return published }
+        if let config = billing.configuration.value {
+            return AppLegalLinks(termsURL: config.termsURL, privacyURL: config.privacyURL, eulaURL: config.eulaURL)
+        }
+        return nil
+    }
+
     var body: some View {
         HStack(spacing: compact ? 18 : 24) {
-            if let config = billing.configuration.value {
-                Link("Terms", destination: config.termsURL)
-                Link("Privacy", destination: config.privacyURL)
+            if let links {
+                Link(compact ? "Terms" : "Terms of Service", destination: links.termsURL)
+                Link(compact ? "Privacy" : "Privacy Policy", destination: links.privacyURL)
+                Link("EULA", destination: links.eulaURL)
             } else {
                 Button("Terms") { terms = true }
                 Button("Privacy") { privacy = true }

@@ -196,14 +196,20 @@ struct SettingsView: View {
                 detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—",
                 symbol: "info.circle"
             )
-            if let config = billing.configuration.value {
+            if let legal = AppLegalLinks.load() ?? billing.configuration.value.map({
+                AppLegalLinks(termsURL: $0.termsURL, privacyURL: $0.privacyURL, eulaURL: $0.eulaURL)
+            }) {
                 SettingsDivider()
-                Link(destination: config.termsURL) {
-                    SettingsRowLabel(title: "Terms of use", symbol: "doc.text")
+                Link(destination: legal.termsURL) {
+                    SettingsRowLabel(title: "Terms of Service", symbol: "doc.text")
                 }
                 SettingsDivider()
-                Link(destination: config.privacyURL) {
-                    SettingsRowLabel(title: "Privacy policy", symbol: "hand.raised")
+                Link(destination: legal.privacyURL) {
+                    SettingsRowLabel(title: "Privacy Policy", symbol: "hand.raised")
+                }
+                SettingsDivider()
+                Link(destination: legal.eulaURL) {
+                    SettingsRowLabel(title: "EULA", symbol: "signature")
                 }
             } else {
                 SettingsDivider()
@@ -379,8 +385,8 @@ struct PrivacyView: View {
                         body: "Backups you share are unencrypted. Delete local data clears this iPhone only — not App Store billing."
                     )
                     if analytics.isEnabled { UsageAnalyticsToggle() }
-                    if let config = billing.configuration.value {
-                        Link("Full privacy policy", destination: config.privacyURL)
+                    if let privacyURL = AppLegalLinks.load()?.privacyURL ?? billing.configuration.value?.privacyURL {
+                        Link("Full privacy policy", destination: privacyURL)
                             .font(.subheadline.weight(.semibold))
                     }
                 }
