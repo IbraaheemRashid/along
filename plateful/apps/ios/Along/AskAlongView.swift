@@ -31,7 +31,7 @@ struct AskAlongView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if store.journal.hasSampleData || store.journal.isDesignPreview == true {
-                            Label("Sample journal", systemImage: "book").font(.caption.bold())
+                            Label("Sample journal", systemImage: "book").font(.caption.bold()).foregroundStyle(Daybook.muted)
                         }
                         if turns.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
@@ -50,12 +50,13 @@ struct AskAlongView: View {
                         }
                         ForEach(turns) { turn in
                             Text(verbatim: turn.question)
-                                .padding(12).background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16))
+                                .foregroundStyle(Daybook.ink)
+                                .padding(12).background(Daybook.sage, in: RoundedRectangle(cornerRadius: 16))
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .accessibilityLabel("You: \(turn.question)")
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(turn.mode.rawValue).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                Text(verbatim: turn.text).textSelection(.enabled).accessibilityIdentifier("ask.reply")
+                                Text(turn.mode.rawValue).font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
+                                Text(verbatim: turn.text).foregroundStyle(Daybook.ink).textSelection(.enabled).accessibilityIdentifier("ask.reply")
                                 if turn.topic == .peptideDefinition {
                                     Link("NCI Dictionary of Cancer Terms", destination: URL(string: "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/peptide")!)
                                         .font(.footnote)
@@ -63,17 +64,23 @@ struct AskAlongView: View {
                             }
                         }
                         if let sending {
-                            Text(verbatim: sending).padding(12)
-                                .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16))
+                            Text(verbatim: sending).foregroundStyle(Daybook.ink).padding(12)
+                                .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 16))
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         }
                         if let failure {
-                            Text(failure).foregroundStyle(.secondary).accessibilityIdentifier("ask.error")
+                            Text(failure).foregroundStyle(Daybook.muted).accessibilityIdentifier("ask.error")
                         }
                         if pending == nil {
                             ForEach(suggestions, id: \.self) { topic in
-                                Button(topic.example) { send(topic.example) }.disabled(!draft.isEmpty)
-                                    .buttonStyle(.bordered).frame(minHeight: 44).accessibilityIdentifier("ask.suggest.\(topic.rawValue)")
+                                Button(topic.example) { send(topic.example) }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Daybook.ink)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .background(Daybook.sage, in: Capsule())
+                                    .disabled(!draft.isEmpty)
+                                    .accessibilityIdentifier("ask.suggest.\(topic.rawValue)")
                             }
                         } else { ProgressView("Finding an answer…") }
                         Color.clear.frame(height: 1).id("end")
@@ -84,6 +91,7 @@ struct AskAlongView: View {
                 .onChange(of: sending) { _, question in if question != nil { scroll.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: turns.count) { _, _ in scroll.scrollTo("end", anchor: .bottom) }
             }
+            .appBackground()
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -120,20 +128,23 @@ struct AskAlongView: View {
         VStack(alignment: .leading, spacing: 7) {
             Divider()
             Text(defaultMode.rawValue + " · Chat clears when closed")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Daybook.muted)
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Ask a question", text: $draft, axis: .vertical)
-                    .lineLimit(1...4).textFieldStyle(.roundedBorder).focused($typing)
+                    .lineLimit(1...4).focused($typing)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Daybook.edge))
                     .accessibilityIdentifier("ask.question")
                 Button { send(draft) } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title).frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(Daybook.cobalt).frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Send question").accessibilityIdentifier("ask.send")
                 .disabled(pending != nil || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf8.count > 1800)
             }
             if draft.utf8.count > 1800 { Text("Shorten your question to send it.").font(.caption) }
         }
-        .padding(.horizontal, 16).padding(.bottom, 8).background(.regularMaterial)
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8).background(Daybook.paper)
     }
 
     private func send(_ input: String) {

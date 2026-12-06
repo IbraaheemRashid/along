@@ -22,7 +22,7 @@ struct ReminderSettingsView: View {
                     Text("Name and amount only — never notes or sites.").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
             }
-            .tint(SetupTheme.ink)
+            .tint(Daybook.cobalt)
             .frame(minHeight: 44)
             .accessibilityIdentifier("reminders.enabled")
 

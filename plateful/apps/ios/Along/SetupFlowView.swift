@@ -38,12 +38,12 @@ struct SetupFlowView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
         }
-        .background(SetupTheme.surface.ignoresSafeArea())
+        .background(Daybook.paper.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         // Keyboard must not resize the setup chrome — that layout thrash was crashing email fields.
         .ignoresSafeArea(.keyboard)
         .alongKeyboardDismiss()
-        .tint(SetupTheme.ink)
+        .tint(Daybook.cobalt)
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showLocalData) { LocalDataView() }
         .sheet(isPresented: $showSignIn) {
@@ -124,9 +124,9 @@ struct SetupFlowView: View {
             .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 8)
             .frame(maxWidth: 560).frame(maxWidth: .infinity)
             .background(alignment: .top) {
-                SetupTheme.surface.ignoresSafeArea(edges: .bottom)
+                Daybook.paper.ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .top) {
-                        LinearGradient(colors: [SetupTheme.surface.opacity(0), SetupTheme.surface], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(colors: [Daybook.paper.opacity(0), Daybook.paper], startPoint: .top, endPoint: .bottom)
                             .frame(height: 24).offset(y: -24).allowsHitTesting(false)
                     }
             }
@@ -391,9 +391,9 @@ struct SetupFlowView: View {
                 icon().frame(width: 22)
                 Text(title).font(.system(.body, weight: .semibold))
             }
-            .foregroundStyle(filled ? SetupTheme.inverseInk : SetupTheme.ink)
+            .foregroundStyle(filled ? Daybook.onCobalt : SetupTheme.ink)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(filled ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
+            .background(filled ? Daybook.cobalt : SetupTheme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(filled ? Color.clear : SetupTheme.border, lineWidth: 1.5))
             .contentShape(Capsule())
         }
@@ -824,13 +824,13 @@ struct SetupFlowView: View {
         return Button { store.setup.plan = plan } label: {
             VStack(spacing: 0) {
                 if let badge {
-                    Text(badge).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 28).background(selected ? SetupTheme.ink : SetupTheme.tile)
+                    Text(badge).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(selected ? Daybook.onCobalt : SetupTheme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 28).background(selected ? Daybook.cobalt : SetupTheme.tile)
                 }
                 HStack(spacing: 14) {
                     ZStack {
-                        Circle().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border, lineWidth: 1.5)
-                        if selected { Circle().fill(SetupTheme.ink); Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(SetupTheme.inverseInk) }
+                        Circle().strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: 1.5)
+                        if selected { Circle().fill(Daybook.cobalt); Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Daybook.onCobalt) }
                     }.frame(width: 24, height: 24)
                     detailsLayout {
                         VStack(alignment: .leading, spacing: 2) {
@@ -844,7 +844,7 @@ struct SetupFlowView: View {
             }
             .background(SetupTheme.surface)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? SetupTheme.ink : SetupTheme.border, lineWidth: selected ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: selected ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(SetupPressStyle())

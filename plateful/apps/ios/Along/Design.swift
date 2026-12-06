@@ -12,19 +12,19 @@ extension EnvironmentValues {
 }
 
 enum Theme {
-    static let paper = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.10, green: 0.09, blue: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1) })
-    static let card = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.15, green: 0.13, blue: 0.18, alpha: 1) : UIColor(red: 1, green: 0.995, blue: 0.98, alpha: 1) })
-    static let softAccent = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.24, green: 0.20, blue: 0.29, alpha: 1) : UIColor(red: 0.93, green: 0.89, blue: 0.95, alpha: 1) })
-    static let softApricot = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.29, green: 0.21, blue: 0.23, alpha: 1) : UIColor(red: 0.99, green: 0.91, blue: 0.85, alpha: 1) })
-    static let plum = Color(red: 0.24, green: 0.19, blue: 0.30)
-    static let accent = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.79, green: 0.72, blue: 0.91, alpha: 1) : UIColor(red: 0.24, green: 0.19, blue: 0.30, alpha: 1) })
-    static let sage = Color(red: 0.79, green: 0.84, blue: 0.74)
-    static let gold = Color(red: 0.95, green: 0.75, blue: 0.41)
-    static let peach = Color(red: 0.85, green: 0.58, blue: 0.50)
-    static let lilac = Color(red: 0.88, green: 0.84, blue: 0.93)
-    static let ink = Color(red: 0.23, green: 0.20, blue: 0.28)
-    static let secondaryInk = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.73, green: 0.70, blue: 0.77, alpha: 1) : UIColor(red: 0.43, green: 0.40, blue: 0.46, alpha: 1) })
-    static let line = Color.primary.opacity(0.07)
+    static let paper = Daybook.paper
+    static let card = Daybook.surface
+    static let softAccent = Daybook.sage
+    static let softApricot = Daybook.sage
+    static let plum = Daybook.cobalt
+    static let accent = Daybook.cobalt
+    static let sage = Daybook.sage
+    static let gold = Daybook.cobalt
+    static let peach = Daybook.cobalt
+    static let lilac = Daybook.sage
+    static let ink = Daybook.ink
+    static let secondaryInk = Daybook.muted
+    static let line = Daybook.edge
 }
 private struct AlongTitle: ViewModifier {
     @ScaledMetric private var size: CGFloat
@@ -41,7 +41,7 @@ struct PrimaryButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) { Text(title).font(.system(.headline, design: .rounded)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 8); Image(systemName: symbol).font(.headline) }
-                .padding(.horizontal, 22).padding(.vertical, 16).frame(minHeight: 56).foregroundStyle(.white)
+                .padding(.horizontal, 22).padding(.vertical, 16).frame(minHeight: 56).foregroundStyle(Daybook.onCobalt)
                 .background(Theme.plum, in: RoundedRectangle(cornerRadius: 19))
         }.buttonStyle(.plain)
     }

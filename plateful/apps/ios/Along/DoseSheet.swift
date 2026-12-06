@@ -81,7 +81,7 @@ struct DoseSheet: View {
             SetupPrimaryButton(title: existing == nil ? (status == .taken ? "Log dose" : "Mark as skipped") : "Save changes", enabled: canSave, identifier: "dose.save", action: save)
                 .padding(.horizontal, 22).padding(.vertical, 12)
         }
-        .background(SetupTheme.surface)
+        .background(Daybook.paper)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .onAppear(perform: prefill)
@@ -158,9 +158,9 @@ struct DoseSheet: View {
             ForEach([DoseLog.Status.taken, .skipped], id: \.self) { value in
                 Button { status = value } label: {
                     Text(value == .taken ? "Taken" : "Skipped").font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(status == value ? SetupTheme.inverseInk : SetupTheme.ink)
+                        .foregroundStyle(status == value ? Daybook.onCobalt : SetupTheme.ink)
                         .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(status == value ? SetupTheme.ink : .clear, in: Capsule())
+                        .background(status == value ? Daybook.cobalt : .clear, in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

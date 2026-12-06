@@ -29,7 +29,7 @@ struct ProtocolPeptidesView: View {
                 .padding(.horizontal, 20).padding(.bottom, 96)
             }
             .scrollIndicators(.hidden)
-            .background(SetupTheme.tile.ignoresSafeArea())
+            .appBackground()
             .navigationTitle("Protocol")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

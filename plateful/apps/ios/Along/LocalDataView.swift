@@ -15,7 +15,7 @@ struct LocalDataView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Text("Your protocol belongs to you.")
-                        .font(.system(size: 29, weight: .bold)).tracking(-0.5).foregroundStyle(SetupTheme.ink)
+                        .font(.system(size: 29, weight: .regular, design: .serif)).tracking(-0.6).foregroundStyle(Daybook.ink)
                     Text("You can keep a copy, manage reminders or clear this device without a membership.")
                         .foregroundStyle(SetupTheme.muted)
                     AlongSection(title: "Your data") {
@@ -28,7 +28,7 @@ struct LocalDataView: View {
                     ReminderSettingsView()
                     if let message { Text(message).font(.subheadline).foregroundStyle(SetupTheme.muted) }
                 }.padding(22).frame(maxWidth: 620)
-            }.frame(maxWidth: .infinity).background(SetupTheme.tile)
+            }.frame(maxWidth: .infinity).background(Daybook.paper)
                 .navigationTitle("Your data & reminders").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
                 .sheet(isPresented: $backup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }

@@ -1,27 +1,23 @@
 import SwiftUI
 
-/// Visual language for first-run setup: white surface, near-black ink, quiet
-/// grey tiles and a single warm highlight for personalised numbers.
+/// First-run setup uses the same Daybook paper, ink and cobalt as the rest of Along.
 enum SetupTheme {
-    private static func dynamic(_ light: UIColor, _ dark: UIColor) -> Color {
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
-    }
-    static let surface = dynamic(.white, .black)
-    static let ink = dynamic(UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1), .white)
-    static let inverseInk = dynamic(.white, UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1))
-    static let muted = dynamic(UIColor(red: 0.40, green: 0.40, blue: 0.43, alpha: 1), UIColor(red: 0.62, green: 0.62, blue: 0.66, alpha: 1))
-    static let tile = dynamic(UIColor(red: 0.965, green: 0.965, blue: 0.98, alpha: 1), UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1))
-    static let iconTile = dynamic(UIColor(red: 0.95, green: 0.95, blue: 0.975, alpha: 1), UIColor(red: 0.17, green: 0.17, blue: 0.19, alpha: 1))
-    static let border = dynamic(UIColor(red: 0.91, green: 0.91, blue: 0.93, alpha: 1), UIColor(red: 0.2, green: 0.2, blue: 0.22, alpha: 1))
-    static let disabled = dynamic(UIColor(red: 0.77, green: 0.77, blue: 0.79, alpha: 1), UIColor(red: 0.27, green: 0.27, blue: 0.29, alpha: 1))
-    static let highlight = Color(red: 0.88, green: 0.58, blue: 0.40)
+    static let surface = Daybook.surface
+    static let ink = Daybook.ink
+    static let inverseInk = Daybook.onCobalt
+    static let muted = Daybook.muted
+    static let tile = Daybook.sage
+    static let iconTile = Daybook.sage
+    static let border = Daybook.edge
+    static let disabled = Daybook.muted.opacity(0.45)
+    static let highlight = Daybook.cobalt
     static let success = Color(red: 0.16, green: 0.66, blue: 0.40)
 }
 
 private struct SetupTitleFont: ViewModifier {
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 32
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 34
     func body(content: Content) -> some View {
-        content.font(.system(size: size, weight: .bold)).tracking(-0.6)
+        content.font(.system(size: size, weight: .regular, design: .serif)).tracking(-0.8)
     }
 }
 
@@ -95,7 +91,7 @@ struct SetupOptionRow: View {
             .padding(.horizontal, 16).padding(.vertical, detail == nil ? 10 : 16)
             .frame(maxWidth: .infinity, minHeight: detail == nil ? 62 : 68, alignment: .leading)
             .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? SetupTheme.ink : SetupTheme.border, lineWidth: selected ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: selected ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(SetupPressStyle())
@@ -108,11 +104,11 @@ struct SetupOptionRow: View {
         if multiple {
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 23, weight: .regular))
-                .foregroundStyle(selected ? SetupTheme.ink : SetupTheme.border)
+                .foregroundStyle(selected ? Daybook.cobalt : SetupTheme.border)
         } else {
             ZStack {
-                Circle().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border, lineWidth: 1.5)
-                if selected { Circle().fill(SetupTheme.ink); Circle().fill(SetupTheme.inverseInk).frame(width: 8, height: 8) }
+                Circle().strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: 1.5)
+                if selected { Circle().fill(Daybook.cobalt); Circle().fill(Daybook.onCobalt).frame(width: 8, height: 8) }
             }.frame(width: 23, height: 23)
         }
     }
@@ -135,7 +131,7 @@ struct SetupGridOption: View {
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
             .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(selected ? SetupTheme.ink : SetupTheme.border, lineWidth: selected ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: selected ? 2 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(SetupPressStyle())
@@ -167,9 +163,9 @@ struct SetupPrimaryButton: View {
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
-            .foregroundStyle(enabled ? SetupTheme.inverseInk : Color.white)
+            .foregroundStyle(enabled ? Daybook.onCobalt : Daybook.muted)
             .frame(maxWidth: .infinity, minHeight: 60)
-            .background(enabled ? SetupTheme.ink : SetupTheme.disabled, in: Capsule())
+            .background(enabled ? Daybook.cobalt : SetupTheme.disabled, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(SetupPressStyle())
@@ -209,7 +205,7 @@ struct SetupProgressBar: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(SetupTheme.tile)
-                Capsule().fill(SetupTheme.ink).frame(width: max(6, proxy.size.width * progress))
+                Capsule().fill(Daybook.cobalt).frame(width: max(6, proxy.size.width * progress))
             }
         }
         .frame(height: 4)
@@ -270,7 +266,7 @@ struct SetupRuler: View {
             .scrollTargetBehavior(.viewAligned)
             .scrollPosition(id: $position, anchor: .center)
             .overlay {
-                Capsule().fill(SetupTheme.ink).frame(width: 3, height: 76).allowsHitTesting(false)
+                Capsule().fill(Daybook.cobalt).frame(width: 3, height: 76).allowsHitTesting(false)
             }
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18), .init(color: .black, location: 0.82), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
         }
@@ -411,7 +407,7 @@ struct SetupCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .padding(padding).frame(maxWidth: .infinity, alignment: .leading)
-            .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .daybookCard()
     }
 }
 

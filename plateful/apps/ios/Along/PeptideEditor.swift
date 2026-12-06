@@ -370,7 +370,7 @@ struct PeptideEditor: View {
                         .font(.caption).foregroundStyle(SetupTheme.muted)
                 }
             }
-            .tint(SetupTheme.ink)
+            .tint(Daybook.cobalt)
             .accessibilityIdentifier("peptide.batch.toggle")
             if tracksBatchExpiry {
                 HStack {
@@ -401,7 +401,7 @@ struct PeptideEditor: View {
                 Text("Keeps the history. Nothing is due while paused.").font(.caption).foregroundStyle(SetupTheme.muted)
             }
         }
-        .tint(SetupTheme.ink)
+        .tint(Daybook.cobalt)
         .accessibilityIdentifier("peptide.pause")
     }
 
