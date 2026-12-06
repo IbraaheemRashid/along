@@ -44,6 +44,7 @@ struct HomeView: View {
                 .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("Ask Along")
                 .accessibilityIdentifier("today.ask-along")
+                vaultBridge
                 DayStrip(selected: day, today: today, fraction: fraction(on:)) { selectedDay = $0 }
                 doses
                 if scheduled.isEmpty && !store.journal.protocolPeptides.isEmpty {
@@ -197,6 +198,46 @@ struct HomeView: View {
                 SetupPrimaryButton(title: "Add a peptide", symbol: "plus", identifier: "today.add-peptide") { addPeptide = .add }
             }
         }
+    }
+
+    /// Vault sits on Home so the inventory tab is part of the same day, not a separate place.
+    private var vaultBridge: some View {
+        let vials = store.journal.vault.filter { $0.state != .finished }.count
+        let bottles = store.journal.bottles.filter { $0.state != .finished }.count
+        let detail: String
+        if vials == 0 && bottles == 0 {
+            detail = "Keep vials and BAC water with today’s doses."
+        } else {
+            let vialText = vials == 1 ? "1 vial" : "\(vials) vials"
+            let bottleText = bottles == 1 ? "1 BAC water bottle" : "\(bottles) BAC water bottles"
+            detail = "\(vialText) · \(bottleText)"
+        }
+        return Button { store.selectedTab = 2 } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "archivebox")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Daybook.ink)
+                    .frame(width: 36, height: 36)
+                    .background(Daybook.sage, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Vault")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Daybook.ink)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(Daybook.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Daybook.muted)
+            }
+            .padding(12)
+            .daybookCard(raised: false, radius: 18)
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier("today.vault")
     }
 
     /// Light bridge into Progress so Today isn’t a dead-end tracker.
