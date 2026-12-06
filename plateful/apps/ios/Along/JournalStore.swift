@@ -417,7 +417,7 @@ private struct OnboardingArchive: Codable {
                 return nil
             }
         }
-        guard setup.tracksWeightGoal else { return candidate }
+        guard setup.tracksWeightGoal, setup.steps.contains(.weight) else { return candidate }
         candidate.showWeight = true
         if !candidate.weights.contains(where: { $0.isOn(now, calendar: calendar) && !$0.isSample }) {
             candidate.weights.removeAll { $0.isSample && $0.isOn(now, calendar: calendar) }
