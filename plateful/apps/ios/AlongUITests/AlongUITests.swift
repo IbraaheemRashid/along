@@ -120,9 +120,9 @@ final class AlongUITests: XCTestCase {
     }
 
     private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "birthday", "weight", "target",
-                              "commitment", "compounds", "frequency", "obstacles", "trust", "reminders", "referral"]
+                              "commitment", "compounds", "frequency", "obstacles", "trust", "reminders"]
 
-    /// Walks the guided route from welcome through the loader to the paywall.
+    /// Walks the guided route from welcome through the loader and plan reveal to the paywall.
     private func advanceThroughSetup(until last: String = "paywall") {
         for step in setupOrder {
             if step == last { assertSetupStep(step); return }
@@ -130,7 +130,9 @@ final class AlongUITests: XCTestCase {
             if step == "goals" { capture("setup-\(step)") }
             answerAndContinue(step)
         }
-        XCTAssertTrue(app.descendants(matching: .any)["setup.screen.building"].waitForExistence(timeout: 5))
+        assertSetupStep("plan")
+        if last == "plan" { return }
+        tap("setup.continue")
         assertSetupStep("paywall")
     }
 
@@ -710,7 +712,6 @@ final class AlongUITests: XCTestCase {
         extra.tap()
         XCTAssertFalse(app.buttons["dose.save"].isEnabled)
         tap("dose.peptide.BPC-157")
-        tap("site.skip")
         tap("dose.save")
 
         var signIn = URLRequest(url: authURL)
@@ -818,9 +819,12 @@ final class AlongUITests: XCTestCase {
         launchSandbox(reset: false)
         assertSetupStep("paywall")
         tap("setup.back")
-        assertSetupStep("referral")
+        assertSetupStep("plan")
+        tap("setup.back")
+        assertSetupStep("reminders")
+        tap("setup.reminders.skip")
+        assertSetupStep("plan")
         tap("setup.continue")
-        XCTAssertTrue(app.descendants(matching: .any)["setup.screen.building"].waitForExistence(timeout: 5))
         assertSetupStep("paywall")
     }
 
@@ -1135,7 +1139,10 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(app.buttons["dose.peptide.BPC-157"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["dose.save"].isEnabled, "An extra dose needs a named peptide when several are tracked")
         app.buttons["dose.peptide.BPC-157"].tap()
-        XCTAssertTrue(app.buttons["site.skip"].waitForExistence(timeout: 4), "Choosing a peptide opens the 3D site picker")
+        XCTAssertTrue(app.buttons["dose.save"].isEnabled, "Choosing a peptide stays on the dose sheet and enables saving")
+        XCTAssertFalse(app.buttons["site.skip"].exists, "Choosing a peptide must not auto-open the 3D site picker")
+        tap("dose.site.choose")
+        XCTAssertTrue(app.buttons["site.skip"].waitForExistence(timeout: 4), "Tapping Choose on the body opens the 3D site picker")
         capture("site-picker-whole-body")
         tap("site.skip")
         capture("dose-extra")

@@ -25,7 +25,7 @@ struct ProgressWeightView: View {
             .accessibilityHint("Open weight history and logging")
             .accessibilityIdentifier("progress.weight.overview")
         case .detail(let logWeight):
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 if !trend.readings.isEmpty {
                     AppSegmentedPicker(options: WeightTrend.Period.allCases.map { option in
                         (value: option, title: option.rawValue, identifier: "progress.weight.range.\(option.rawValue)")
@@ -33,25 +33,40 @@ struct ProgressWeightView: View {
                 }
                 WeightTrendCard(trend: trend, unit: unit, period: period, isOverview: false)
                     .id(period)
-                SetupPrimaryButton(title: "Log weight", identifier: "progress.weight.log", action: logWeight)
+                SetupPrimaryButton(title: "Log weight", symbol: "plus", identifier: "progress.weight.log", action: logWeight)
                 if !trend.readings.isEmpty {
-                    AppSectionTitle(title: "Recent weigh-ins")
-                    VStack(spacing: 0) {
-                        ForEach(Array(trend.readings.suffix(5).reversed().enumerated()), id: \.element.id) { index, reading in
-                            if index > 0 { Divider().overlay(SetupTheme.border) }
-                            HStack {
-                                Text(reading.entry.dateText()).font(.body).foregroundStyle(Daybook.muted)
-                                Spacer()
-                                Text("\(unit.display(reading.entry.kilograms), format: .number.precision(.fractionLength(1))) \(unit.rawValue)")
-                                    .font(.body.weight(.semibold)).foregroundStyle(Daybook.ink)
+                    VStack(alignment: .leading, spacing: 12) {
+                        AppSectionTitle(
+                            title: "Recent weigh-ins",
+                            trailing: "\(trend.readings.count) \(trend.readings.count == 1 ? "entry" : "entries")"
+                        )
+                        VStack(spacing: 0) {
+                            ForEach(Array(trend.readings.suffix(5).reversed().enumerated()), id: \.element.id) { index, reading in
+                                if index > 0 { Divider().overlay(Daybook.edge) }
+                                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                    Text(reading.entry.dateText())
+                                        .font(.subheadline)
+                                        .foregroundStyle(Daybook.muted)
+                                        .monospacedDigit()
+                                    Spacer()
+                                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                        Text(unit.display(reading.entry.kilograms), format: .number.precision(.fractionLength(1)))
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(Daybook.ink)
+                                            .monospacedDigit()
+                                        Text(unit.rawValue)
+                                            .font(.footnote.weight(.medium))
+                                            .foregroundStyle(Daybook.muted)
+                                    }
+                                }
+                                .padding(.vertical, 14)
+                                .accessibilityElement(children: .combine)
                             }
-                            .padding(.vertical, 14)
-                            .accessibilityElement(children: .combine)
                         }
+                        .padding(.horizontal, 18).padding(.vertical, 2)
+                        .daybookCard(radius: 22)
+                        .accessibilityIdentifier("progress.weight.entries")
                     }
-                    .padding(.horizontal, 18).padding(.vertical, 2)
-                    .daybookCard()
-                    .accessibilityIdentifier("progress.weight.entries")
                 }
             }
         }
@@ -64,6 +79,7 @@ private struct WeightTrendCard: View {
     let period: WeightTrend.Period
     let isOverview: Bool
     @State private var selectedDate: Date?
+    @ScaledMetric(relativeTo: .largeTitle) private var headlineFigure: CGFloat = 38
 
     private var selected: WeightTrend.Reading? {
         guard let selectedDate else { return nil }
@@ -72,41 +88,110 @@ private struct WeightTrendCard: View {
 
     var body: some View {
         let selection = selected
-        AppCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Weight trend").font(.headline)
+        AppCard(padding: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Weight trend")
+                        .font(.system(.headline, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
                     Spacer()
-                    if isOverview { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).accessibilityHidden(true) }
+                    if isOverview {
+                        HStack(spacing: 4) {
+                            Text(period.title)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Daybook.muted)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Daybook.muted)
+                                .accessibilityHidden(true)
+                        }
+                    } else if !trend.readings.isEmpty {
+                        Text(period.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Daybook.cobalt)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Daybook.sage, in: Capsule())
+                    }
                 }
-                .foregroundStyle(Daybook.ink)
+
                 if let reading = selection ?? trend.readings.last {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(selection == nil ? "Latest" : "Selected") · \(reading.entry.dateText())")
-                            .font(.subheadline).foregroundStyle(Daybook.muted)
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(formatted(value(reading))).font(.system(.largeTitle, design: .serif)).monospacedDigit()
-                            Text(unit.rawValue).font(.headline).foregroundStyle(Daybook.muted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(selection == nil ? "Latest" : "Selected")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(selection == nil ? Daybook.muted : Daybook.cobalt)
+                            Text("·")
+                                .font(.caption)
+                                .foregroundStyle(Daybook.muted)
+                            Text(reading.entry.dateText())
+                                .font(.caption)
+                                .foregroundStyle(Daybook.muted)
+                                .monospacedDigit()
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(formatted(value(reading)))
+                                .font(.system(size: headlineFigure, weight: .regular, design: .serif))
+                                .tracking(-0.8)
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                                .foregroundStyle(Daybook.ink)
+                            Text(unit.rawValue)
+                                .font(.headline.weight(.medium))
+                                .foregroundStyle(Daybook.muted)
                         }
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(selection == nil ? "progress.weight.latest" : "progress.weight.selected")
+
                     if trend.visible.isEmpty {
-                        Text("No weigh-ins in this period.").font(.subheadline).foregroundStyle(Daybook.muted)
+                        Text("No weigh-ins recorded in this period.")
+                            .font(.subheadline)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Daybook.sage.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     } else if isOverview {
                         chart(selection: nil)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     } else {
                         chart(selection: selection)
                             .chartXSelection(value: $selectedDate)
+                            .sensoryFeedback(.selection, trigger: selection?.id)
                             .accessibilityLabel("Weight chart, \(unit.rawValue)")
                             .accessibilityIdentifier("progress.weight.chart")
                     }
-                    Text(caption).font(.footnote).foregroundStyle(Daybook.muted)
-                        .accessibilityIdentifier("progress.weight.change")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(caption)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Daybook.muted)
+                            .monospacedDigit()
+                            .accessibilityIdentifier("progress.weight.change")
+                        if !isOverview {
+                            Text("Recorded weigh-ins only — no targets or predictions.")
+                                .font(.caption)
+                                .foregroundStyle(Daybook.muted.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 } else {
-                    Text("Log your first weigh-in to start your chart.")
-                        .font(.subheadline).foregroundStyle(Daybook.muted)
+                    HStack(alignment: .top, spacing: 12) {
+                        SetupIconTile(icon: .symbol("scalemass"), size: 38)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Log your first weigh-in to start your chart.")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Daybook.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("Recorded weigh-ins only — no predictions.")
+                                .font(.footnote)
+                                .foregroundStyle(Daybook.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, 2)
                 }
             }
             .foregroundStyle(Daybook.ink)
@@ -127,7 +212,7 @@ private struct WeightTrendCard: View {
     private func chart(selection: WeightTrend.Reading?) -> some View {
         let values = trend.visible.map(value)
         let minimum = values.min() ?? 0, maximum = values.max() ?? 0
-        let padding = max(unit.display(0.5), (maximum - minimum) * 0.15)
+        let padding = max(unit.display(0.5), (maximum - minimum) * 0.16)
         let base = max(0, minimum - padding)
         let start = trend.domain.lowerBound, end = trend.domain.upperBound
         let longSpan = end.timeIntervalSince(start) > 365 * 86_400
@@ -137,7 +222,13 @@ private struct WeightTrendCard: View {
             ForEach(trend.visible) { reading in
                 if trend.visible.count > 1 {
                     AreaMark(x: .value("Day", reading.day), yStart: .value("Base", base), yEnd: .value("Weight", value(reading)))
-                        .foregroundStyle(LinearGradient(colors: [Daybook.cobalt.opacity(0.14), Daybook.cobalt.opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Daybook.cobalt.opacity(0.16), Daybook.sage.opacity(0.32), Daybook.cobalt.opacity(0)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
                         .accessibilityHidden(true)
                     LineMark(x: .value("Day", reading.day), y: .value("Weight", value(reading)))
                         .foregroundStyle(Daybook.cobalt)
@@ -146,32 +237,36 @@ private struct WeightTrendCard: View {
                 }
                 PointMark(x: .value("Day", reading.day), y: .value("Weight", value(reading)))
                     .foregroundStyle(Daybook.cobalt)
-                    .symbolSize(reading.id == selection?.id ? 75 : (isOverview ? 22 : 32))
+                    .symbolSize(reading.id == selection?.id ? 88 : (isOverview ? 24 : 38))
                     .accessibilityLabel(reading.entry.dateText())
                     .accessibilityValue("\(formatted(value(reading))) \(unit.rawValue)")
             }
             if let selection {
                 RuleMark(x: .value("Selected", selection.day))
-                    .foregroundStyle(Daybook.cobalt.opacity(0.6))
+                    .foregroundStyle(Daybook.cobalt.opacity(0.5))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .accessibilityHidden(true)
             }
         }
-        .chartXScale(domain: trend.domain, range: .plotDimension(startPadding: 5, endPadding: 5))
+        .chartXScale(domain: trend.domain, range: .plotDimension(startPadding: 6, endPadding: 6))
         .chartYScale(domain: base...(maximum + padding))
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) {
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 3])).foregroundStyle(Daybook.edge)
-                AxisValueLabel().foregroundStyle(Daybook.muted)
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.7, dash: [3, 3]))
+                    .foregroundStyle(Daybook.edge)
+                AxisValueLabel()
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(Daybook.muted)
             }
         }
         .chartXAxis {
             AxisMarks(values: ticks) { tick in
                 AxisValueLabel(format: dateStyle, anchor: ticks.count == 1 ? .top : (tick.index == 0 ? .topLeading : .topTrailing))
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(Daybook.muted)
             }
         }
-        .frame(height: isOverview ? 84 : 174)
+        .frame(height: isOverview ? 88 : 186)
     }
 }
 
@@ -251,7 +346,7 @@ struct ProgressNotesView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if !peptides.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
@@ -270,9 +365,19 @@ struct ProgressNotesView: View {
             }
             let list = items
             if list.isEmpty {
-                AppCard {
-                    Text(filter == nil ? "Notes you write here, and notes you add to a dose, appear in one place." : "No notes for this peptide yet.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                AppCard(padding: 20) {
+                    HStack(alignment: .top, spacing: 12) {
+                        SetupIconTile(icon: .symbol("note.text"), size: 38)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(filter == nil ? "No notes yet" : "No notes for this peptide")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Daybook.ink)
+                            Text(filter == nil ? "Notes you write here, and notes you add to a dose, appear in one place." : "Add a note below or attach one to any dose entry.")
+                                .font(.footnote)
+                                .foregroundStyle(Daybook.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
                 .accessibilityIdentifier("progress.notes.empty")
             } else {
@@ -280,7 +385,7 @@ struct ProgressNotesView: View {
                     ForEach(list) { item in row(item) }
                 }
             }
-            SetupPrimaryButton(title: "New note", identifier: "progress.notes.new") { editor = .new(peptideID: filter) }
+            SetupPrimaryButton(title: "New note", symbol: "square.and.pencil", identifier: "progress.notes.new") { editor = .new(peptideID: filter) }
         }
         .sheet(item: $editor) { NoteEditorSheet(mode: $0) }
         .sheet(item: $doseEditor) { DoseSheet(mode: $0) }
@@ -289,6 +394,7 @@ struct ProgressNotesView: View {
     private func row(_ item: Item) -> some View {
         let peptide = item.peptideID.flatMap(store.peptide)
         let date = DayIdentity.formatted(key: item.dayKey, rawDate: item.time, style: .dateTime.month(.abbreviated).day())
+        let isDoseNote: Bool = { if case .dose = item { return true } else { return false } }()
         return Button {
             switch item {
             case .dose(let log):
@@ -297,27 +403,51 @@ struct ProgressNotesView: View {
             case .note(let note): editor = .edit(note)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
-                    Text(peptide?.name ?? "General").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                    if item.isSample {
-                        Text("Sample").font(.caption.bold()).foregroundStyle(SetupTheme.muted)
-                            .padding(.horizontal, 6).padding(.vertical, 2).background(SetupTheme.tile, in: Capsule())
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(spacing: 7) {
+                        if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
+                        Text(peptide?.name ?? "General")
+                            .font(.system(.subheadline, weight: .semibold))
+                            .foregroundStyle(Daybook.ink)
+                            .lineLimit(1)
+                        if isDoseNote {
+                            Text("Dose")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Daybook.muted)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Daybook.sage, in: Capsule())
+                        }
+                        if item.isSample {
+                            Text("Sample")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Daybook.muted)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Daybook.sage, in: Capsule())
+                        }
                     }
-                    Spacer()
-                    Text(date).font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    Spacer(minLength: 8)
+                    Text(date)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Daybook.muted)
+                        .monospacedDigit()
                 }
-                Text(item.text).font(.body).foregroundStyle(SetupTheme.ink)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Text(item.text)
+                    .font(.body)
+                    .foregroundStyle(Daybook.ink)
+                    .lineSpacing(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .daybookCard(radius: 20)
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(SetupPressStyle())
-        .accessibilityHint({ if case .dose = item { return "Opens this dose" } else { return "Edit this note" } }())
+        .accessibilityHint(isDoseNote ? "Opens this dose" : "Edit this note")
         .accessibilityIdentifier("progress.\(item.id)")
     }
 }
@@ -361,8 +491,9 @@ struct NoteEditorSheet: View {
                     }
                     .padding(12)
                     .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    Text("\(text.count)/\(JournalNote.textLimit)").font(.caption)
-                        .foregroundStyle(text.count > JournalNote.textLimit ? Color.red.opacity(0.85) : SetupTheme.muted)
+                    Text("\(text.count)/\(JournalNote.textLimit)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(text.count > JournalNote.textLimit ? Color.red.opacity(0.85) : Daybook.muted)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     row("Peptide") {
                         Menu {
@@ -432,5 +563,183 @@ struct NoteEditorSheet: View {
         }
         .padding(.horizontal, 18).frame(minHeight: 56)
         .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+// MARK: - Adherence & Weekly Summary
+
+/// Protocol-aware rolling 7-day adherence hero card. Rest days and unlogged slots are
+/// never treated as streak breaks or failures.
+struct ProtocolAdherenceCard: View {
+    let adherence: ProtocolAdherence
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 40
+
+    private var weeksLine: String {
+        let unit = adherence.weeksRecorded == 1 ? "week" : "weeks"
+        return "Recorded across \(adherence.weeksRecorded) \(unit)"
+    }
+
+    private var voiceOverLabel: String {
+        if adherence.scheduledThisWeek > 0 {
+            let status = adherence.isOnPlanThisWeek ? ", on plan" : ""
+            return "\(adherence.recordedThisWeek) of \(adherence.scheduledThisWeek) scheduled doses this week\(status). \(weeksLine)."
+        }
+        let doseWord = adherence.totalTakenDoses == 1 ? "dose" : "doses"
+        return "\(adherence.totalTakenDoses) \(doseWord) recorded. \(weeksLine)."
+    }
+
+    var body: some View {
+        AppCard(padding: 20) {
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if adherence.scheduledThisWeek > 0 {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text("\(adherence.recordedThisWeek) of \(adherence.scheduledThisWeek)")
+                                .font(.system(size: figureSize, weight: .regular, design: .serif))
+                                .monospacedDigit()
+                                .foregroundStyle(Daybook.ink)
+                                .contentTransition(.numericText())
+                            if adherence.isOnPlanThisWeek {
+                                Label("On plan", systemImage: "checkmark.seal.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Daybook.cobalt)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Daybook.sage, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Daybook.cobalt.opacity(0.22), lineWidth: 1))
+                            }
+                        }
+                        Text("scheduled doses this week")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.ink)
+                        Text(weeksLine)
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("\(adherence.totalTakenDoses) \(adherence.totalTakenDoses == 1 ? "dose" : "doses") recorded")
+                            .font(.system(size: figureSize * 0.72, weight: .regular, design: .serif))
+                            .monospacedDigit()
+                            .foregroundStyle(Daybook.ink)
+                            .contentTransition(.numericText())
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(weeksLine)
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: adherence.isOnPlanThisWeek ? "checkmark.seal.fill" : "seal.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle((adherence.isOnPlanThisWeek || adherence.recordedThisWeek > 0 || adherence.totalTakenDoses > 0) ? Daybook.cobalt : Daybook.muted)
+                        .frame(width: 56, height: 56)
+                        .background(Daybook.sage, in: Circle())
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(voiceOverLabel)
+        .accessibilityIdentifier("progress.adherence")
+    }
+}
+
+/// Factual 7-day summary card with privacy-first notes toggle and native `ShareLink`
+/// export for personal records or clinician appointments.
+struct WeeklySummaryCard: View {
+    let summary: WeeklyProtocolSummary
+    @Binding var includeNotes: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AppSectionTitle(title: "Weekly summary", trailing: summary.dateRangeLabel)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("This week in Along")
+                        .font(.system(.headline, design: .serif))
+                        .foregroundStyle(Daybook.ink)
+                    Spacer(minLength: 8)
+                    Text("\(summary.takenCount) \(summary.takenCount == 1 ? "dose" : "doses")")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Daybook.cobalt)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Daybook.sage, in: Capsule())
+                }
+
+                if summary.byPeptideEntries.isEmpty {
+                    Text("No doses recorded in the last 7 days yet. Recorded doses and pin sites appear here for your records or appointments.")
+                        .font(.subheadline)
+                        .foregroundStyle(Daybook.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(summary.byPeptideEntries) { entry in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(entry.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Daybook.ink)
+                                Spacer(minLength: 8)
+                                Text(entry.latestAmount.isEmpty ? "\(entry.count)×" : "\(entry.count)× · \(entry.latestAmount)")
+                                    .font(.footnote.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(Daybook.muted)
+                            }
+                        }
+                    }
+
+                    if !summary.sitesUsed.isEmpty {
+                        Text("Pin sites: \(summary.sitesUsed.joined(separator: ", "))")
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                Divider().overlay(Daybook.edge)
+
+                Toggle(isOn: $includeNotes) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Include notes")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Daybook.ink)
+                        Text(summary.noteCount == 0
+                             ? "No personal notes in the last 7 days."
+                             : "\(summary.noteCount) \(summary.noteCount == 1 ? "note" : "notes") from the last 7 days (off by default).")
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(Daybook.cobalt)
+                .accessibilityIdentifier("progress.weekly-summary.include-notes")
+
+                ShareLink(
+                    item: summary.exportText(includeNotes: includeNotes),
+                    subject: Text("Along weekly protocol summary (\(summary.dateRangeLabel))")
+                ) {
+                    Label("Share summary", systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Daybook.onCobalt)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Daybook.cobalt, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(SetupPressStyle())
+                .accessibilityIdentifier("progress.weekly-summary.share")
+
+                Text("Personal log for record-keeping or appointments — not medical advice.")
+                    .font(.caption2)
+                    .foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .daybookCard()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("progress.weekly-summary")
+        }
     }
 }

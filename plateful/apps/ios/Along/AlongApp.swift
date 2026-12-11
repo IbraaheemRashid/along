@@ -98,7 +98,16 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
                     _ = await reminders.sync(sources: ownsReminders ? store.reminderSources : [],
                                              batchExpiries: ownsReminders ? store.journal.batchExpiryReminderSources : [])
                 }
+                .onChange(of: journals.deletionPending, initial: true) { _, pending in
+                    if pending { AlongWidgetStore.clear() }
+                }
                 .onOpenURL { url in
+                    if url.scheme?.lowercased() == "along" {
+                        let destination = url.host?.lowercased() ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                        if destination.isEmpty || destination == "today" {
+                            journals.active.selectedTab = 0
+                        }
+                    }
                     #if canImport(GoogleSignIn)
                     _ = GIDSignIn.sharedInstance.handle(url)
                     #endif
@@ -187,25 +196,23 @@ struct RootView: View {
                 ProgressView("Opening your space…").frame(maxWidth: .infinity, maxHeight: .infinity).pageBackground()
             } else if store.journal.hasOnboarded && (billing.isEntitled || previewAccess) {
                 VStack(spacing: 0) {
-                    if previewAccess || !typeSize.isAccessibilitySize {
+                    if previewAccess || store.journal.hasSampleData {
                         HStack(spacing: 8) {
                             if !typeSize.isAccessibilitySize {
                                 Image(systemName: "book.closed.fill").foregroundStyle(Daybook.cobalt)
                                     .accessibilityHidden(true)
-                                Text("Along").font(.system(.title3, design: .serif, weight: .semibold))
-                                Text("Daybook").font(.system(.subheadline, design: .serif).italic())
-                                    .foregroundStyle(Daybook.muted)
+                                Text("Along").font(.system(.subheadline, design: .serif, weight: .semibold))
                                 Spacer(minLength: 4)
                             }
-                            if previewAccess {
-                                Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")
-                                    .font(.caption.weight(.medium)).foregroundStyle(Daybook.muted)
-                                    .accessibilityIdentifier("journal.preview")
-                            }
+                            Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                                .padding(.horizontal, 10).padding(.vertical, 3)
+                                .background(Daybook.sage, in: Capsule())
+                                .accessibilityIdentifier("journal.preview")
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .foregroundStyle(Daybook.ink)
-                        .padding(.horizontal, 20).padding(.vertical, 5)
+                        .padding(.horizontal, 20).padding(.vertical, 6)
                         .background(Daybook.paper)
                     }
                     TabView(selection: $store.selectedTab) {
@@ -257,10 +264,17 @@ struct RootView: View {
         }
         .task(id: ObjectIdentifier(cloudSync)) { await cloudSync.prepare() }
         .onChange(of: store.journal) { _, _ in cloudSync.changed() }
+        .onChange(of: store.journal, initial: true) { _, journal in
+            AlongWidgetStore.sync(journal: journal, referenceDate: store.referenceDate)
+        }
+        .onChange(of: store.referenceDate) { _, date in
+            AlongWidgetStore.sync(journal: store.journal, referenceDate: date)
+        }
         .onChange(of: store.setup) { _, _ in cloudSync.changed() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.referenceDate = .now
+                AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate)
                 Task {
                     await cloudSync.prepare()
                     await billing.refresh()
@@ -300,8 +314,21 @@ struct RootView: View {
         #endif
         .overlay(alignment: .top) {
             if let toast = store.toast {
-                Label(toast, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.medium)).padding(15).background(.regularMaterial, in: Capsule()).padding(.horizontal, 20).padding(.top, 5).transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)).accessibilityAddTraits(.updatesFrequently)
-                    .accessibilityIdentifier("journal.toast")
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Daybook.sage)
+                        .accessibilityHidden(true)
+                    Text(toast)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Daybook.paper)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(Daybook.ink, in: Capsule())
+                .daybookLift()
+                .padding(.horizontal, 20).padding(.top, 8)
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityIdentifier("journal.toast")
             }
         }.animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.toast, value: store.toast)
             .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {

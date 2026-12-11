@@ -332,10 +332,11 @@ import Foundation
         expect(setup.step(after: .weight) == .commitment, "Leaving a retired or hidden screen moves forward")
         setup.goals.insert(.weightLoss)
         expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
-        expect(setup.step(before: .paywall) == .referral, "Going back from the paywall never replays the loader")
-        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .referral) == .building
-               && setup.step(after: .building) == .paywall && setup.step(after: .frequency) == .obstacles, "Dose time, last injection, plan and account are no longer onboarding screens")
-        expect(setup.step(after: .plan) == .paywall && setup.step(after: .doseTime) == .obstacles, "A draft saved on a retired screen moves forward")
+        expect(setup.step(before: .paywall) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on plan, and going back from plan never replays the loader")
+        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .reminders) == .building
+               && setup.step(after: .building) == .plan && setup.step(after: .plan) == .paywall
+               && setup.step(after: .frequency) == .obstacles, "Dose time, referral, ready and account are no longer guided onboarding screens")
+        expect(setup.step(after: .referral) == .building && setup.step(after: .doseTime) == .obstacles, "A draft saved on a retired screen moves forward")
         do {
             var quick = SetupDraft()
             quick.quickSetup = true
@@ -393,6 +394,14 @@ import Foundation
         expect(Peptide.library.count >= 60, "Search catalogue covers a broad peptide set")
         expect(Peptide.matches("sema").contains(where: { $0.name == "Semaglutide" }), "Catalogue search matches by name")
         expect(Peptide.matches("recovery").contains(where: { $0.name == "BPC-157" }), "Catalogue search matches by category")
+        expect(Peptide.matches("Zepbound").contains(where: { $0.name == "Tirzepatide" })
+               && Peptide.matches("mounjaro").contains(where: { $0.name == "Tirzepatide" }), "GLP-1 brand aliases surface Tirzepatide")
+        expect(Peptide.matches("Wegovy").contains(where: { $0.name == "Semaglutide" })
+               && Peptide.matches("Ozempic").contains(where: { $0.name == "Semaglutide" })
+               && Peptide.matches("Rybelsus").contains(where: { $0.name == "Semaglutide" }), "GLP-1 brand aliases surface Semaglutide")
+        expect(Peptide.matches("Saxenda").contains(where: { $0.name == "Liraglutide" })
+               && Peptide.matches("Victoza").contains(where: { $0.name == "Liraglutide" })
+               && Peptide.matches("Trulicity").contains(where: { $0.name == "Dulaglutide" }), "GLP-1 brand aliases surface Liraglutide and Dulaglutide")
         setup.toggleCompound(String(repeating: "x", count: 41)); setup.toggleCompound("  ")
         expect(setup.compounds.count == 3, "Blank or oversized custom peptides are rejected")
         setup.referralCode = "CREATOR-10"

@@ -155,7 +155,7 @@ struct SettingsView: View {
                     Text("Hiding weight keeps existing records.").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
             }
-            .tint(SetupTheme.ink)
+            .tint(Daybook.cobalt)
             .frame(minHeight: 52)
             .accessibilityIdentifier("settings.showWeight")
         }

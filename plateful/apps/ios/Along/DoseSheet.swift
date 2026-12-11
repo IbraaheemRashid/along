@@ -17,6 +17,8 @@ struct DoseSheet: View {
     @Environment(JournalStore.self) private var store
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var peptideID: UUID?
     @State private var status: DoseLog.Status = .taken
     @State private var takenAt = Date.now
@@ -27,6 +29,7 @@ struct DoseSheet: View {
     @State private var showSitePicker = false
     @State private var note = ""
     @State private var confirmDelete = false
+    @State private var saveFeedback = 0
     @FocusState private var focused: Bool
 
     private var existing: DoseLog? {
@@ -34,6 +37,7 @@ struct DoseSheet: View {
         return nil
     }
     private var slot: DoseSlot? { if case .slot(let slot) = mode { return slot }; return nil }
+    private var isExtraMode: Bool { slot == nil || slot?.isExtra == true }
     private var peptide: TrackedPeptide? { peptideID.flatMap(store.peptide) }
     private var lastSite: InjectionSite? {
         guard let peptideID else { return nil }
@@ -56,34 +60,82 @@ struct DoseSheet: View {
     }
     private var canSave: Bool { peptide != nil && amountIsValid && note.count <= DoseLog.noteLimit }
 
+    private var modeEyebrow: String {
+        if existing != nil { return "Edit saved entry" }
+        if isExtraMode { return "Log an extra dose" }
+        return "Log a dose"
+    }
+
+    private var primaryTitle: String {
+        if existing != nil { return "Save changes" }
+        return status == .taken ? "Log dose" : "Mark as skipped"
+    }
+
+    private var primarySymbol: String {
+        if existing != nil { return "checkmark" }
+        return status == .taken ? "checkmark" : "forward"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
+            Rectangle()
+                .fill(Daybook.edge)
+                .frame(height: 0.6)
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if slot == nil { peptidePicker }
-                    if slot?.isExtra == false { statusPicker }
+                VStack(alignment: .leading, spacing: 14) {
+                    if existing != nil { editScopeBanner }
+                    if slot == nil { peptideCard }
+                    if slot?.isExtra == false { statusCard }
                     if status == .taken {
-                        amountField
-                        timeField
-                        sitePicker
+                        amountAndTimeCard
+                        siteCard
                     }
-                    noteField
+                    noteCard
                     if existing != nil {
                         Button(role: .destructive) { confirmDelete = true } label: {
-                            Text("Delete this record").font(.system(.body, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
-                        }.accessibilityIdentifier("dose.delete")
+                            HStack(spacing: 8) {
+                                Image(systemName: "trash")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("Delete this record")
+                                    .font(.system(.body, weight: .medium))
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Daybook.edge, lineWidth: 0.6))
+                        }
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityIdentifier("dose.delete")
                     }
                 }
-                .padding(.horizontal, 22).padding(.vertical, 20)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 18)
+                .animation(reduceMotion ? nil : DaybookMotion.out(0.18), value: status)
             }
+            .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            SetupPrimaryButton(title: existing == nil ? (status == .taken ? "Log dose" : "Mark as skipped") : "Save changes", enabled: canSave, identifier: "dose.save", action: save)
-                .padding(.horizontal, 22).padding(.vertical, 12)
+
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(Daybook.edge)
+                    .frame(height: 0.6)
+                SetupPrimaryButton(
+                    title: primaryTitle,
+                    symbol: primarySymbol,
+                    enabled: canSave,
+                    identifier: "dose.save",
+                    action: save
+                )
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 12)
+            }
+            .background(Daybook.paper)
         }
         .background(Daybook.paper)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
+        .sensoryFeedback(.success, trigger: saveFeedback)
         .onAppear(perform: prefill)
         .fullScreenCover(isPresented: $showSitePicker) {
             InjectionSitePicker(
@@ -105,33 +157,96 @@ struct DoseSheet: View {
     }
 
     private var header: some View {
-        ZStack {
-            VStack(spacing: 2) {
-                Text(peptide?.name ?? "Log a dose").font(.headline).foregroundStyle(SetupTheme.ink)
-                Text(subtitle).font(.caption).foregroundStyle(SetupTheme.muted)
+        HStack(alignment: .center, spacing: 12) {
+            if let peptide {
+                PeptideBadge(name: peptide.name, color: peptide.displayColor, size: 40)
+            } else {
+                Image(systemName: "plus.circle")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Daybook.cobalt)
+                    .frame(width: 40, height: 40)
+                    .background(Daybook.sage, in: Circle())
+                    .accessibilityHidden(true)
             }
-            HStack {
-                Spacer()
-                SheetCloseButton(identifier: "dose.close") { dismiss() }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(modeEyebrow)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(existing != nil ? Daybook.ink : Daybook.cobalt)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(
+                        (existing != nil ? Daybook.sage : Daybook.cobalt.opacity(0.10)),
+                        in: Capsule()
+                    )
+                Text(peptide?.name ?? (isExtraMode ? "Choose a peptide" : "Log a dose"))
+                    .font(.system(.title3, design: .serif))
+                    .foregroundStyle(Daybook.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
+            Spacer(minLength: 4)
+            SheetCloseButton(identifier: "dose.close") { dismiss() }
         }
-        .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 14)
     }
 
     private var subtitle: String {
-        guard let slot else { return "Extra dose" }
-        let day = DayIdentity.formatted(key: slot.dayKey, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        if let time = slot.time { return "Scheduled \(day), \(time.text)" }
-        return "Extra dose · \(day)"
+        switch mode {
+        case .extra(let dayKey):
+            let day = DayIdentity.formatted(key: dayKey, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            return "Unscheduled · \(day)"
+        case .slot(let slot):
+            let day = DayIdentity.formatted(key: slot.dayKey, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            if let time = slot.time { return "Scheduled \(day), \(time.text)" }
+            return "Extra dose · \(day)"
+        }
     }
 
-    private func label(_ text: String) -> some View {
-        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+    /// Distinguishes editing a saved history record from modifying recurring future schedules.
+    private var editScopeBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Daybook.ink)
+                .accessibilityHidden(true)
+            Text("Changes update only this saved entry — your future schedule stays as set.")
+                .font(.caption)
+                .foregroundStyle(Daybook.ink.opacity(0.82))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(fill: Daybook.sage, raised: false, radius: 16)
     }
 
-    private var peptidePicker: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            label("Peptide")
+    private func cardLabel(_ text: String, trailing: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(text)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Daybook.ink)
+            Spacer(minLength: 8)
+            if let trailing {
+                Text(trailing)
+                    .font(.caption)
+                    .foregroundStyle(Daybook.muted)
+            }
+        }
+    }
+
+    private var peptideCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            cardLabel("Peptide")
             SetupFlowLayout {
                 ForEach(store.journal.protocolPeptides) { item in
                     SetupChip(title: item.name, selected: peptideID == item.id, dot: item.displayColor.color, identifier: "dose.peptide.\(item.name)") {
@@ -140,108 +255,189 @@ struct DoseSheet: View {
                         unit = item.unit
                         site = nil
                         spot = nil
-                        // The 3D body opens once a peptide is chosen.
-                        if status == .taken { showSitePicker = true }
                     }
                 }
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
-    private var statusPicker: some View {
-        AlongChoice(
-            options: [
-                (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
-                (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
-            ],
-            selection: $status
-        )
-    }
-
-    private var amountField: some View {
+    private var statusCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            label("Amount")
-            HStack(spacing: 10) {
-                TextField("Amount", text: $amountText)
-                    .keyboardType(.decimalPad).focused($focused)
-                    .font(.system(size: 22, weight: .semibold))
-                    .padding(.horizontal, 16).frame(minHeight: 56)
-                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(amountIsValid ? .clear : Color.red.opacity(0.6)))
-                    .accessibilityIdentifier("dose.amount")
-                Menu {
-                    Picker("Unit", selection: $unit) { ForEach(DoseUnit.allCases) { Text($0.title).tag($0) } }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(unit.title).font(.system(.body, weight: .semibold))
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .semibold))
+            cardLabel("Status")
+            AlongChoice(
+                options: [
+                    (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
+                    (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
+                ],
+                selection: $status
+            )
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
+    }
+
+    private var amountAndTimeCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                cardLabel("Amount", trailing: peptide?.amount == nil ? "Optional" : nil)
+                HStack(spacing: 10) {
+                    TextField("Amount", text: $amountText)
+                        .keyboardType(.decimalPad)
+                        .focused($focused)
+                        .font(.system(size: 22, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Daybook.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 54)
+                        .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(amountIsValid ? Daybook.edge : Color.red.opacity(0.65), lineWidth: amountIsValid ? 0.8 : 1.5)
+                        )
+                        .accessibilityIdentifier("dose.amount")
+                    Menu {
+                        Picker("Unit", selection: $unit) { ForEach(DoseUnit.allCases) { Text($0.title).tag($0) } }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(unit.title)
+                                .font(.system(.body, weight: .semibold))
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Daybook.muted)
+                        }
+                        .foregroundStyle(Daybook.ink)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 54)
+                        .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Daybook.edge, lineWidth: 0.8)
+                        )
                     }
-                    .foregroundStyle(SetupTheme.ink).padding(.horizontal, 16).frame(minHeight: 56)
-                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .accessibilityIdentifier("dose.unit")
                 }
-                .accessibilityIdentifier("dose.unit")
+                Text(peptide?.amount == nil ? "Enter the amount you took. Along never suggests a dose." : "Prefilled from your protocol. Change it if this dose was different.")
+                    .font(.caption)
+                    .foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text(peptide?.amount == nil ? "Enter the amount you took. Along never suggests a dose." : "Prefilled from your protocol. Change it if this dose was different.")
-                .font(.caption).foregroundStyle(SetupTheme.muted)
+            .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } } }
+
+            Rectangle()
+                .fill(Daybook.edge)
+                .frame(height: 0.6)
+
+            let timeLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            timeLayout {
+                Text("Time taken")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Daybook.ink)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Spacer(minLength: 8)
+                }
+                DatePicker("Time taken", selection: $takenAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .tint(Daybook.cobalt)
+                    .accessibilityIdentifier("dose.time")
+            }
         }
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } } }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
-    private var timeField: some View {
-        HStack {
-            label("Time taken")
-            Spacer()
-            DatePicker("Time taken", selection: $takenAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
-                .labelsHidden().accessibilityIdentifier("dose.time")
-        }
-    }
-
-    private var sitePicker: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                label("Injection site")
-                Spacer()
+    private var siteCard: some View {
+        let hasChoice = spot != nil || site != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Injection site")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Daybook.ink)
+                Spacer(minLength: 4)
                 if let last = lastSpot?.shortTitle ?? lastSite?.shortTitle {
-                    Text("Last: \(last)").font(.caption.weight(.medium)).foregroundStyle(SetupTheme.muted)
+                    Text("Last: \(last)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Daybook.ink.opacity(0.8))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Daybook.sage, in: Capsule())
                 }
             }
             Button { showSitePicker = true } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "figure.stand").font(.system(size: 18, weight: .semibold))
-                        .frame(width: 40, height: 40).background(SetupTheme.surface, in: Circle())
+                    Image(systemName: hasChoice ? "mappin.and.ellipse" : "figure.stand")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(hasChoice ? Daybook.cobalt : Daybook.ink)
+                        .frame(width: 40, height: 40)
+                        .background(hasChoice ? Daybook.cobalt.opacity(0.12) : Daybook.surface, in: Circle())
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(spot?.title ?? site?.title ?? "Choose on the body")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
-                        Text(spot == nil && site == nil ? "Spin, zoom in and tap a spot" : "Tap to change")
-                            .font(.caption).foregroundStyle(SetupTheme.muted)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.ink)
+                        Text(hasChoice ? "Tap to change" : "Spin, zoom in and tap a spot")
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Daybook.muted)
+                        .accessibilityHidden(true)
                 }
-                .foregroundStyle(SetupTheme.ink)
+                .foregroundStyle(Daybook.ink)
                 .padding(12)
-                .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .frame(minHeight: 56)
+                .background(hasChoice ? Daybook.sage : Daybook.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Daybook.edge, lineWidth: 0.8)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(SetupPressStyle())
             .accessibilityValue(spot?.title ?? site?.title ?? "None")
             .accessibilityIdentifier("dose.site.choose")
             Text("Optional. Heat shows where you’ve logged recently so you can rotate sites yourself — Along never picks one for you.")
-                .font(.caption).foregroundStyle(SetupTheme.muted)
+                .font(.caption)
+                .foregroundStyle(Daybook.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
-    private var noteField: some View {
+    private var noteCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            label("Note")
+            cardLabel("Note", trailing: note.count > DoseLog.noteLimit - 50 ? nil : "Optional")
             TextField("How are you feeling? Anything worth remembering?", text: $note, axis: .vertical)
-                .lineLimit(3...6).focused($focused)
+                .lineLimit(3...6)
+                .focused($focused)
                 .padding(14)
-                .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(note.count > DoseLog.noteLimit ? Color.red.opacity(0.65) : Daybook.edge, lineWidth: 0.8)
+                )
                 .accessibilityIdentifier("dose.note")
             if note.count > DoseLog.noteLimit - 50 {
-                Text("\(note.count)/\(DoseLog.noteLimit)").font(.caption).foregroundStyle(note.count > DoseLog.noteLimit ? .red : SetupTheme.muted)
+                Text("\(note.count)/\(DoseLog.noteLimit)")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(note.count > DoseLog.noteLimit ? .red : Daybook.muted)
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
     private static func format(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) }
@@ -283,6 +479,7 @@ struct DoseSheet: View {
         log.note = note
         let firstTakenDose = status == .taken && !store.journal.protocolLogs.contains { $0.status == .taken }
         if store.saveDose(log) {
+            saveFeedback += 1
             if firstTakenDose { analytics.track(.firstLog) }
             store.showToast(status == .taken ? "\(peptide?.name ?? "Dose") logged" : "Marked as skipped")
             dismiss()

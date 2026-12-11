@@ -446,6 +446,289 @@ enum ProtocolSchedule {
     }
 }
 
+/// Protocol-aware rolling adherence computed over deterministic 7-day windows ending
+/// on `todayKey` (`todayKey - 6 ... todayKey`). Works identically for once-weekly
+/// protocols and daily protocols, and never treats rest days or unlogged slots as failures.
+struct ProtocolAdherence: Equatable {
+    private struct CalendarWeekKey: Hashable {
+        let yearForWeekOfYear: Int
+        let weekOfYear: Int
+    }
+
+    /// Scheduled slots logged as `.taken` across the rolling 7-day window ending on `todayKey`.
+    var recordedThisWeek: Int = 0
+    /// Scheduled slots due in the rolling 7-day window up through `todayKey` for active scheduled peptides.
+    var scheduledThisWeek: Int = 0
+    /// Total scheduled slots in the full 7-day rolling window (`todayKey - 6 ... todayKey`).
+    var totalDueThisWeek: Int = 0
+    /// True when at least one scheduled dose was due in the rolling 7-day window and all were logged as taken.
+    var isOnPlanThisWeek: Bool { scheduledThisWeek > 0 && recordedThisWeek >= scheduledThisWeek }
+    /// Distinct calendar weeks (`yearForWeekOfYear` + `weekOfYear`) containing at least one `.taken` dose.
+    var weeksRecorded: Int = 0
+    /// Distinct recent 7-day windows (last 12 weeks) where all scheduled doses were logged as taken.
+    var weeksOnPlan: Int = 0
+    /// Total `.taken` doses recorded up through `todayKey`.
+    var totalTakenDoses: Int = 0
+    /// Distinct civil days with at least one `.taken` dose up through `todayKey`.
+    var distinctLoggedDays: Int = 0
+    /// Distinct injection spots (or legacy sites when no exact spot was set) recorded on `.taken` doses.
+    var distinctPinSites: Int = 0
+
+    init(
+        recordedThisWeek: Int = 0,
+        scheduledThisWeek: Int = 0,
+        totalDueThisWeek: Int = 0,
+        weeksRecorded: Int = 0,
+        weeksOnPlan: Int = 0,
+        totalTakenDoses: Int = 0,
+        distinctLoggedDays: Int = 0,
+        distinctPinSites: Int = 0
+    ) {
+        self.recordedThisWeek = recordedThisWeek
+        self.scheduledThisWeek = scheduledThisWeek
+        self.totalDueThisWeek = totalDueThisWeek
+        self.weeksRecorded = weeksRecorded
+        self.weeksOnPlan = weeksOnPlan
+        self.totalTakenDoses = totalTakenDoses
+        self.distinctLoggedDays = distinctLoggedDays
+        self.distinctPinSites = distinctPinSites
+    }
+
+    init(
+        peptides: [TrackedPeptide],
+        logs: [DoseLog],
+        todayKey: String,
+        calendar: Calendar = .current
+    ) {
+        guard DayIdentity.isValid(todayKey) else { return }
+
+        let takenLogs = logs.filter { $0.status == .taken && $0.dayKey <= todayKey }
+        totalTakenDoses = takenLogs.count
+        distinctLoggedDays = Set(takenLogs.map(\.dayKey)).count
+        distinctPinSites = Set(takenLogs.compactMap { $0.spot?.id ?? $0.site?.rawValue }).count
+
+        var recordedWeeks: Set<CalendarWeekKey> = []
+        for log in takenLogs {
+            guard let date = DayIdentity.date(for: log.dayKey, timeZone: calendar.timeZone) else { continue }
+            let parts = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+            if let year = parts.yearForWeekOfYear, let week = parts.weekOfYear {
+                recordedWeeks.insert(CalendarWeekKey(yearForWeekOfYear: year, weekOfYear: week))
+            }
+        }
+        weeksRecorded = recordedWeeks.count
+
+        let logsByDay = Dictionary(grouping: logs, by: \.dayKey)
+
+        // Evaluate 12 consecutive non-overlapping rolling 7-day windows ending on `todayKey`.
+        // Window 0 is `todayKey - 6 ... todayKey`, keeping `isOnPlanThisWeek` and `weeksOnPlan` aligned.
+        var onPlanCount = 0
+        for weekIndex in 0..<12 {
+            var windowScheduled = 0
+            var windowRecorded = 0
+            for dayOffset in 0..<7 {
+                let offset = -(weekIndex * 7 + dayOffset)
+                guard let key = ProtocolSchedule.key(todayKey, adding: offset) else { continue }
+                for slot in ProtocolSchedule.slots(on: key, peptides: peptides, logs: logsByDay[key] ?? []) where !slot.isExtra {
+                    windowScheduled += 1
+                    if slot.isTaken { windowRecorded += 1 }
+                }
+            }
+            if weekIndex == 0 {
+                scheduledThisWeek = windowScheduled
+                totalDueThisWeek = windowScheduled
+                recordedThisWeek = windowRecorded
+            }
+            if windowScheduled > 0 && windowRecorded >= windowScheduled {
+                onPlanCount += 1
+            }
+        }
+        weeksOnPlan = onPlanCount
+    }
+
+    static func compute(
+        peptides: [TrackedPeptide],
+        logs: [DoseLog],
+        todayKey: String,
+        calendar: Calendar = .current
+    ) -> ProtocolAdherence {
+        ProtocolAdherence(peptides: peptides, logs: logs, todayKey: todayKey, calendar: calendar)
+    }
+}
+
+/// Strictly factual 7-day summary (`todayKey - 6 ... todayKey`) for personal review
+/// or clinician appointments. Never includes dosing advice, estimates, or predictions.
+struct WeeklyProtocolSummary: Equatable {
+    struct PeptideEntry: Identifiable, Equatable {
+        var id: UUID
+        var name: String
+        var count: Int
+        var latestAmount: String
+    }
+
+    struct NoteEntry: Equatable {
+        var dayKey: String
+        var peptideName: String
+        var text: String
+    }
+
+    static let exportFooter = "Personal log exported from Along. For record-keeping only — not medical advice."
+
+    var startKey: String
+    var endKey: String
+    var dateRangeLabel: String
+    var takenCount: Int
+    var skippedCount: Int
+    var byPeptideEntries: [PeptideEntry]
+    var byPeptide: [(name: String, count: Int, latestAmount: String)] {
+        byPeptideEntries.map { (name: $0.name, count: $0.count, latestAmount: $0.latestAmount) }
+    }
+    var sitesUsed: [String]
+    var notes: [NoteEntry]
+    var noteCount: Int { notes.count }
+    var containsSampleData: Bool
+
+    init(
+        peptides: [TrackedPeptide],
+        logs: [DoseLog],
+        journalNotes: [JournalNote] = [],
+        todayKey: String
+    ) {
+        let end = DayIdentity.isValid(todayKey) ? todayKey : ""
+        let start = DayIdentity.isValid(todayKey) ? (ProtocolSchedule.key(todayKey, adding: -6) ?? todayKey) : ""
+        startKey = start
+        endKey = end
+
+        if DayIdentity.isValid(start) && DayIdentity.isValid(end) {
+            let startText = DayIdentity.formatted(key: start, rawDate: .distantPast, style: .dateTime.month(.abbreviated).day())
+            let endText = DayIdentity.formatted(key: end, rawDate: .distantPast, style: .dateTime.month(.abbreviated).day().year())
+            dateRangeLabel = "\(startText) – \(endText)"
+        } else {
+            dateRangeLabel = "Last 7 days"
+        }
+
+        guard !start.isEmpty, !end.isEmpty else {
+            takenCount = 0
+            skippedCount = 0
+            byPeptideEntries = []
+            sitesUsed = []
+            notes = []
+            containsSampleData = false
+            return
+        }
+
+        let range = start...end
+        let windowLogs = logs
+            .filter { range.contains($0.dayKey) }
+            .sorted { ($0.dayKey, $0.takenAt) < ($1.dayKey, $1.takenAt) }
+        let takenLogs = windowLogs.filter { $0.status == .taken }
+        let skippedLogs = windowLogs.filter { $0.status == .skipped }
+        takenCount = takenLogs.count
+        skippedCount = skippedLogs.count
+
+        let peptideByID = Dictionary(uniqueKeysWithValues: peptides.map { ($0.id, $0) })
+        let takenByPeptide = Dictionary(grouping: takenLogs, by: \.peptideID)
+
+        var entries: [PeptideEntry] = []
+        var handledIDs: Set<UUID> = []
+        for peptide in peptides {
+            guard let group = takenByPeptide[peptide.id], !group.isEmpty else { continue }
+            handledIDs.insert(peptide.id)
+            let latestAmount = group.last(where: { $0.amountText != nil })?.amountText ?? peptide.amountText ?? ""
+            entries.append(PeptideEntry(id: peptide.id, name: peptide.name, count: group.count, latestAmount: latestAmount))
+        }
+        let unmatchedIDs = takenByPeptide.keys.filter { !handledIDs.contains($0) }.sorted { $0.uuidString < $1.uuidString }
+        for id in unmatchedIDs {
+            guard let group = takenByPeptide[id], !group.isEmpty else { continue }
+            let latestAmount = group.last(where: { $0.amountText != nil })?.amountText ?? ""
+            entries.append(PeptideEntry(id: id, name: "Peptide", count: group.count, latestAmount: latestAmount))
+        }
+        byPeptideEntries = entries
+
+        var seenSites: Set<String> = []
+        var orderedSites: [String] = []
+        for log in takenLogs {
+            guard let siteLabel = log.spot?.title ?? log.site?.title, !siteLabel.isEmpty else { continue }
+            if seenSites.insert(siteLabel).inserted {
+                orderedSites.append(siteLabel)
+            }
+        }
+        sitesUsed = orderedSites
+
+        var collectedNotes: [NoteEntry] = []
+        for log in windowLogs {
+            let trimmed = log.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let name = peptideByID[log.peptideID]?.name ?? "Peptide"
+            collectedNotes.append(NoteEntry(dayKey: log.dayKey, peptideName: name, text: trimmed))
+        }
+        let windowJournalNotes = journalNotes
+            .filter { range.contains($0.dateKey) }
+            .sorted { $0.dateKey < $1.dateKey }
+        for note in windowJournalNotes {
+            let trimmed = note.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let name = note.peptideID.flatMap { peptideByID[$0]?.name } ?? "General"
+            collectedNotes.append(NoteEntry(dayKey: note.dateKey, peptideName: name, text: trimmed))
+        }
+        notes = collectedNotes.sorted { $0.dayKey < $1.dayKey }
+
+        containsSampleData = windowLogs.contains(where: \.isSample)
+            || windowJournalNotes.contains(where: \.isSample)
+            || entries.contains { peptideByID[$0.id]?.isSample == true }
+    }
+
+    func exportText(includeNotes: Bool) -> String {
+        var lines: [String] = [
+            "Along — Weekly Protocol Summary",
+            "Period: \(dateRangeLabel)"
+        ]
+        if containsSampleData {
+            lines.append("Notice: Includes fictional sample records from preview mode.")
+        }
+        lines.append("")
+        if takenCount == 0 && skippedCount == 0 {
+            lines.append("Doses recorded: 0")
+        } else {
+            var countLine = "Doses recorded: \(takenCount) taken"
+            if skippedCount > 0 {
+                countLine += " (\(skippedCount) marked skipped)"
+            }
+            lines.append(countLine)
+        }
+
+        if !byPeptideEntries.isEmpty {
+            lines.append("")
+            lines.append("By peptide:")
+            for entry in byPeptideEntries {
+                let doseWord = entry.count == 1 ? "dose" : "doses"
+                let amountPart = entry.latestAmount.isEmpty ? "" : " · latest recorded: \(entry.latestAmount)"
+                lines.append("• \(entry.name): \(entry.count) \(doseWord)\(amountPart)")
+            }
+        }
+
+        if !sitesUsed.isEmpty {
+            lines.append("")
+            lines.append("Pin sites recorded:")
+            lines.append(sitesUsed.joined(separator: ", "))
+        }
+
+        if includeNotes && !notes.isEmpty {
+            lines.append("")
+            lines.append("Notes:")
+            for note in notes {
+                lines.append("• \(note.dayKey) (\(note.peptideName)): \(note.text)")
+            }
+        } else if !includeNotes && !notes.isEmpty {
+            lines.append("")
+            lines.append("Personal notes omitted (\(notes.count) saved in this period).")
+        }
+
+        lines.append("")
+        lines.append(Self.exportFooter)
+        return lines.joined(separator: "\n")
+    }
+}
+
 /// Keeps the reported day stable when setup resumes in another time zone.
 struct SetupInjection: Codable, Equatable {
     var id = UUID()

@@ -73,16 +73,17 @@ struct AskAlongView: View {
                             Text(failure).foregroundStyle(Daybook.muted).accessibilityIdentifier("ask.error")
                         }
                         if pending == nil {
-                            ForEach(suggestions, id: \.self) { topic in
-                                Button(topic.example) { send(topic.example) }
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Daybook.ink)
-                                    .padding(.horizontal, 14)
-                                    .frame(minHeight: 44)
-                                    .background(Daybook.sage, in: Capsule())
-                                    .buttonStyle(SetupPressStyle())
-                                    .disabled(!draft.isEmpty)
-                                    .accessibilityIdentifier("ask.suggest.\(topic.rawValue)")
+                            SetupFlowLayout(spacing: 8) {
+                                ForEach(suggestions, id: \.self) { topic in
+                                    Button(topic.example) { send(topic.example) }
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Daybook.ink)
+                                        .padding(.horizontal, 14)
+                                        .frame(minHeight: 44)
+                                        .background(Daybook.sage, in: Capsule())
+                                        .buttonStyle(SetupPressStyle())
+                                        .accessibilityIdentifier("ask.suggest.\(topic.rawValue)")
+                                }
                             }
                         } else { ProgressView("Finding an answer…") }
                         Color.clear.frame(height: 1).id("end")

@@ -17,7 +17,7 @@ struct ProgressScreen: View {
 
     @State private var selectedDay: HistoryDay?
     @State private var historyLimit = 20
-    @ScaledMetric(relativeTo: .largeTitle) private var streakFigure: CGFloat = 40
+    @State private var includeSummaryNotes = false
 
     private struct HistoryDay: Identifiable { let id: String }
 
@@ -54,8 +54,9 @@ struct ProgressScreen: View {
                         empty
                     } else {
                         calendar
-                        history
                         marksSection
+                        weeklySummarySection
+                        history
                         batchSection
                     }
                 case .sites:
@@ -114,6 +115,8 @@ struct ProgressScreen: View {
                     .foregroundStyle(Daybook.ink)
                     .frame(width: 44, height: 44)
                     .background(Daybook.surface, in: Circle())
+                    .overlay(Circle().strokeBorder(Daybook.edge, lineWidth: 0.6))
+                    .shadow(color: Daybook.shade.opacity(0.06), radius: 5, y: 2)
                     .contentShape(Circle())
             }
             .accessibilityIdentifier("progress.customize")
@@ -122,89 +125,73 @@ struct ProgressScreen: View {
 
     private var empty: some View {
         AppCard(padding: 22) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Nothing to chart yet").font(.headline).foregroundStyle(SetupTheme.ink)
-                Text("Log doses on Today. Marks, the calendar and pin-site patterns show up here.")
-                    .font(.subheadline).foregroundStyle(SetupTheme.muted)
+            HStack(alignment: .top, spacing: 14) {
+                SetupIconTile(icon: .symbol("chart.xyaxis.line"), size: 40)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Nothing to chart yet").font(.headline).foregroundStyle(Daybook.ink)
+                    Text("Log doses on Today. Marks, the calendar and pin-site patterns show up here.")
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
 
-    private var loggedDays: Set<String> {
-        Set(logs.filter { $0.status == .taken }.map(\.dayKey))
+    private var adherence: ProtocolAdherence {
+        ProtocolAdherence(peptides: peptides, logs: logs, todayKey: today)
     }
 
-    /// Consecutive days with a recorded dose, counting back from today.
-    /// Yesterday still counts while today is unfinished. A gap simply starts again.
-    private var loggingStreak: Int {
-        let days = loggedDays
-        guard !days.isEmpty else { return 0 }
-        let cursor: String
-        if days.contains(today) {
-            cursor = today
-        } else if let yesterday = ProtocolSchedule.key(today, adding: -1), days.contains(yesterday) {
-            cursor = yesterday
-        } else {
-            return 0
-        }
-        var count = 0
-        var day: String? = cursor
-        while let current = day, days.contains(current), count < 5000 {
-            count += 1
-            day = ProtocolSchedule.key(current, adding: -1)
-        }
-        return count
+    private var weeklySummary: WeeklyProtocolSummary {
+        WeeklyProtocolSummary(
+            peptides: peptides,
+            logs: logs,
+            journalNotes: store.journal.journalNotes,
+            todayKey: today
+        )
     }
 
-    private var marks: [ProgressMark] {
-        let days = loggedDays.count
-        let taken = logs.filter { $0.status == .taken }
-        let sites = Set(taken.compactMap { $0.spot?.id ?? $0.site?.rawValue }).count
-        return [
-            ProgressMark(id: "first", title: "First log", detail: "One dose recorded", symbol: "checkmark.seal", earned: !taken.isEmpty),
-            ProgressMark(id: "three", title: "Three days", detail: "Logged on 3 days", symbol: "book.closed", earned: days >= 3),
-            ProgressMark(id: "week", title: "A week", detail: "Logged on 7 days", symbol: "calendar", earned: days >= 7),
-            ProgressMark(id: "row", title: "Seven in a row", detail: "A week without a gap", symbol: "seal", earned: loggingStreak >= 7),
-            ProgressMark(id: "month", title: "A month", detail: "Logged on 30 days", symbol: "star.circle", earned: days >= 30),
-            ProgressMark(id: "sites", title: "Site notes", detail: "4 different pin sites", symbol: "mappin.and.ellipse", earned: sites >= 4)
+    private var weeklySummarySection: some View {
+        WeeklySummaryCard(summary: weeklySummary, includeNotes: $includeSummaryNotes)
+    }
+
+    private func marks(for stats: ProtocolAdherence) -> [ProgressMark] {
+        [
+            ProgressMark(id: "first", title: "First log", detail: "First dose recorded", symbol: "checkmark.seal", earned: stats.totalTakenDoses >= 1),
+            ProgressMark(id: "week-on-plan", title: "First week on plan", detail: "All scheduled doses logged in a week", symbol: "seal", earned: stats.weeksOnPlan >= 1 || stats.distinctLoggedDays >= 7),
+            ProgressMark(id: "ten-doses", title: "10 doses", detail: "10 doses recorded", symbol: "book.closed", earned: stats.totalTakenDoses >= 10),
+            ProgressMark(id: "sites", title: "4 pin sites", detail: "4 different pin sites logged", symbol: "mappin.and.ellipse", earned: stats.distinctPinSites >= 4),
+            ProgressMark(id: "four-weeks", title: "4 weeks recorded", detail: "Recorded across 4 weeks", symbol: "calendar", earned: stats.weeksRecorded >= 4),
+            ProgressMark(id: "thirty-days", title: "30 days logged", detail: "Logged on 30 days", symbol: "star.circle", earned: stats.distinctLoggedDays >= 30)
         ]
     }
 
     private var marksSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            AppSectionTitle(title: "Marks")
-            AppCard(padding: 18) {
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(loggingStreak)")
-                            .font(.system(size: streakFigure, weight: .regular, design: .serif))
-                            .foregroundStyle(Daybook.ink)
-                            .contentTransition(.numericText())
-                        Text(loggingStreak == 1 ? "day in a row" : "days in a row")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Daybook.ink)
-                        Text(loggingStreak == 0
-                             ? "A mark appears each day you record a dose."
-                             : "Days you recorded a dose, counting back from today.")
-                            .font(.caption)
-                            .foregroundStyle(Daybook.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "seal.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(loggingStreak > 0 ? Daybook.cobalt : Daybook.muted)
-                        .accessibilityHidden(true)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(loggingStreak) \(loggingStreak == 1 ? "day" : "days") in a row")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(marks) { mark in
+        let stats = adherence
+        let items = marks(for: stats)
+        let earnedCount = items.filter(\.earned).count
+        let columns = typeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        return VStack(alignment: .leading, spacing: 12) {
+            AppSectionTitle(title: "Marks", trailing: "\(earnedCount) of \(items.count)")
+            ProtocolAdherenceCard(adherence: stats)
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(items) { mark in
                     VStack(alignment: .leading, spacing: 8) {
-                        Image(systemName: mark.symbol)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(mark.earned ? Daybook.cobalt : Daybook.muted)
+                        HStack {
+                            Image(systemName: mark.symbol)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(mark.earned ? Daybook.cobalt : Daybook.muted)
+                                .frame(width: 32, height: 32)
+                                .background(mark.earned ? Daybook.surface : Daybook.sage.opacity(0.6), in: Circle())
+                            Spacer(minLength: 0)
+                            if mark.earned {
+                                Image(systemName: "checkmark")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Daybook.cobalt)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         Text(mark.title)
                             .font(.system(.subheadline, design: .serif))
                             .foregroundStyle(Daybook.ink)
@@ -214,8 +201,12 @@ struct ProgressScreen: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(14)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-                    .daybookCard(fill: mark.earned ? Daybook.sage : Daybook.surface, raised: mark.earned, radius: 18)
+                    .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
+                    .daybookCard(fill: mark.earned ? Daybook.sage : Daybook.surface, raised: mark.earned, radius: 20)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(mark.earned ? Daybook.cobalt.opacity(0.22) : .clear, lineWidth: 1)
+                    )
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("\(mark.title), \(mark.earned ? "earned" : "still ahead"). \(mark.detail)")
                 }
@@ -228,32 +219,40 @@ struct ProgressScreen: View {
         let insight = SiteRotationInsight.build(logs: logs, peptideID: selectedPeptide)
         return VStack(alignment: .leading, spacing: 12) {
             AppSectionTitle(title: "Pin sites")
-            AppCard(padding: 18) {
-                VStack(alignment: .leading, spacing: 10) {
+            AppCard(padding: 20) {
+                VStack(alignment: .leading, spacing: 12) {
                     Text(insight.headline)
-                        .font(.headline)
-                        .foregroundStyle(SetupTheme.ink)
+                        .font(.system(.headline, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
                     Text(insight.detail)
                         .font(.subheadline)
-                        .foregroundStyle(SetupTheme.muted)
+                        .foregroundStyle(Daybook.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if !insight.regionCounts.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            let maxCount = max(insight.regionCounts.first?.count ?? 1, 1)
                             ForEach(Array(insight.regionCounts.prefix(4))) { row in
-                                HStack {
-                                    Text(row.region).font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.ink)
-                                    Spacer()
-                                    Text("\(row.count)")
-                                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(SetupTheme.muted)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(row.region)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(Daybook.ink)
+                                        Spacer()
+                                        Text("\(row.count)")
+                                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                                            .foregroundStyle(Daybook.muted)
+                                    }
+                                    GeometryReader { proxy in
+                                        ZStack(alignment: .leading) {
+                                            Capsule()
+                                                .fill(Daybook.sage)
+                                            Capsule()
+                                                .fill(Daybook.cobalt)
+                                                .frame(width: max(8, proxy.size.width * CGFloat(row.count) / CGFloat(maxCount)))
+                                        }
+                                    }
+                                    .frame(height: 6)
                                 }
-                                GeometryReader { proxy in
-                                    let maxCount = max(insight.regionCounts.first?.count ?? 1, 1)
-                                    Capsule()
-                                        .fill(SetupTheme.ink.opacity(0.85))
-                                        .frame(width: max(8, proxy.size.width * CGFloat(row.count) / CGFloat(maxCount)), height: 6)
-                                }
-                                .frame(height: 6)
                             }
                         }
                         .padding(.top, 4)
@@ -273,26 +272,55 @@ struct ProgressScreen: View {
             $0.status == .skipped && (selectedPeptide == nil || $0.peptideID == selectedPeptide)
         }.map(\.dayKey))
         return VStack(alignment: .leading, spacing: 14) {
-            let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            let headerLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             headerLayout {
                 AppSectionTitle(title: monthStart.formatted(.dateTime.month(.wide).year()))
                 HStack(spacing: 4) {
                     Button { monthOffset -= 1 } label: {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(SetupPressStyle()).accessibilityLabel("Previous month").accessibilityIdentifier("progress.month.prev")
+                        Image(systemName: "chevron.left")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SetupPressStyle())
+                    .accessibilityLabel("Previous month")
+                    .accessibilityIdentifier("progress.month.prev")
+
                     Button { monthOffset = 0 } label: {
-                        Text("Today").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(SetupPressStyle()).accessibilityIdentifier("progress.month.today")
+                        Text("Today")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(monthOffset == 0 ? Daybook.muted : Daybook.cobalt)
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 32)
+                            .background(monthOffset == 0 ? Color.clear : Daybook.sage, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SetupPressStyle())
+                    .accessibilityIdentifier("progress.month.today")
+
                     Button { monthOffset += 1 } label: {
-                        Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(SetupPressStyle()).disabled(monthOffset >= 0).accessibilityLabel("Next month").accessibilityIdentifier("progress.month.next")
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(monthOffset >= 0 ? Daybook.muted.opacity(0.4) : Daybook.ink)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SetupPressStyle())
+                    .disabled(monthOffset >= 0)
+                    .accessibilityLabel("Next month")
+                    .accessibilityIdentifier("progress.month.next")
                 }
             }
-            .foregroundStyle(SetupTheme.ink)
+            .foregroundStyle(Daybook.ink)
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
                 ForEach(DayIdentity.weekdays(in: calendar), id: \.self) { weekday in
-                    Text(calendar.veryShortWeekdaySymbols[weekday - 1]).font(.caption.bold()).foregroundStyle(SetupTheme.muted).frame(maxWidth: .infinity)
+                    Text(calendar.veryShortWeekdaySymbols[weekday - 1])
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Daybook.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 2)
                 }
                 ForEach(days, id: \.self) { key in
                     let inMonth = isInDisplayedMonth(key, monthStart)
@@ -307,9 +335,8 @@ struct ProgressScreen: View {
             }
             calendarLegend
         }
-        .padding(16)
-        .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+        .padding(18)
+        .daybookCard(radius: 22)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("progress.calendar")
     }
@@ -328,16 +355,19 @@ struct ProgressScreen: View {
     @ViewBuilder private var calendarLegend: some View {
         let active = peptides.filter { !$0.isPaused }
         if !active.isEmpty {
-            SetupFlowLayout(spacing: 12) {
-                ForEach(active) { peptide in
-                    HStack(spacing: 6) {
-                        PeptideDot(color: peptide.displayColor)
-                        Text(peptide.name).font(.caption.weight(.medium)).foregroundStyle(SetupTheme.ink).lineLimit(1)
+            VStack(alignment: .leading, spacing: 10) {
+                Divider().overlay(Daybook.edge)
+                SetupFlowLayout(spacing: 12) {
+                    ForEach(active) { peptide in
+                        HStack(spacing: 6) {
+                            PeptideDot(color: peptide.displayColor)
+                            Text(peptide.name).font(.caption.weight(.medium)).foregroundStyle(Daybook.ink).lineLimit(1)
+                        }
+                        .opacity(selectedPeptide == nil || selectedPeptide == peptide.id ? 1 : 0.35)
                     }
-                    .opacity(selectedPeptide == nil || selectedPeptide == peptide.id ? 1 : 0.35)
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Colour key: \(active.map(\.name).joined(separator: ", "))")
             .accessibilityIdentifier("progress.calendar.legend")
@@ -347,16 +377,20 @@ struct ProgressScreen: View {
     private var sitesSection: some View {
         let heat = ProtocolSchedule.spotHeat(logs: logs, peptideID: sitesPeptide, lastDays: 30, today: today)
         let areas = heat.areas
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 16) {
             peptideChips(selection: $sitesPeptide, prefix: "progress.sites.filter")
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Where you’ve injected").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                    Text("Where you’ve injected")
+                        .font(.system(.headline, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Text("Last 30 days").font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    Text("Last 30 days")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Daybook.muted)
                 }
-                .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 10)
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 10)
                 // The same SceneKit body as the dose sheet's picker, read-only.
                 InjectionSitePicker(
                     peptideName: sitesPeptide.flatMap(store.peptide)?.name ?? "All peptides",
@@ -366,45 +400,54 @@ struct ProgressScreen: View {
                 .id(sitesPeptide)
                 .frame(minHeight: 560)
             }
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard(radius: 22)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("progress.sites")
             if areas.isEmpty {
-                AppCard {
+                AppCard(padding: 20) {
                     Text("Doses you log with a site appear here. Heat shows history only.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(areas.prefix(showAllAreas ? areas.count : 5).enumerated()), id: \.element.id) { index, use in
-                        if index > 0 { Divider().overlay(SetupTheme.border) }
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(use.title).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                        if index > 0 { Divider().overlay(Daybook.edge) }
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(use.title)
+                                    .font(.system(.subheadline, weight: .semibold))
+                                    .foregroundStyle(Daybook.ink)
                                 Text("Last used \(use.lastUsed.formatted(.dateTime.month(.abbreviated).day()))")
-                                    .font(.footnote).foregroundStyle(SetupTheme.muted)
+                                    .font(.footnote)
+                                    .foregroundStyle(Daybook.muted)
+                                    .monospacedDigit()
                             }
                             Spacer()
-                            Text("\(use.count)×").font(.system(.title3, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                            Text("\(use.count)×")
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Daybook.cobalt)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .frame(minWidth: 44)
+                                .background(Daybook.sage, in: Capsule())
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 13)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(use.title), \(use.count) \(use.count == 1 ? "log" : "logs"), last used \(use.lastUsed.formatted(.dateTime.month(.wide).day()))")
                         .accessibilityIdentifier("progress.sites.area.\(use.areaID)")
                     }
                     if areas.count > 5 {
-                        Divider().overlay(SetupTheme.border)
+                        Divider().overlay(Daybook.edge)
                         Button(showAllAreas ? "Show fewer" : "Show all \(areas.count)") { showAllAreas.toggle() }
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .accessibilityIdentifier("progress.sites.show-all")
                     }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 4)
-                .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+                .daybookCard(radius: 22)
             }
         }
     }
@@ -417,17 +460,22 @@ struct ProgressScreen: View {
                     AppSectionTitle(title: "Batch expiry")
                     ForEach(batches) { peptide in
                         let offset = peptide.batchExpiryOffset(from: today)
-                        AppCard {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(peptide.name).font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+                        AppCard(padding: 16) {
+                            HStack(spacing: 10) {
+                                PeptideDot(color: peptide.displayColor, size: 9)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(peptide.name).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
                                     Text(peptide.batchExpirySummary ?? "")
-                                        .font(.caption).foregroundStyle(SetupTheme.muted)
+                                        .font(.caption).foregroundStyle(Daybook.muted)
+                                        .monospacedDigit()
                                 }
                                 Spacer()
                                 Text(batchLabel(offset))
-                                    .font(.caption.weight(.semibold))
+                                    .font(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(batchColor(offset))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Daybook.sage.opacity(0.75), in: Capsule())
                             }
                         }
                     }
@@ -471,31 +519,46 @@ struct ProgressScreen: View {
     }
 
     private var history: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            AppSectionTitle(title: "Dose history")
+        let records = historyLogs
+        return VStack(alignment: .leading, spacing: 12) {
+            AppSectionTitle(
+                title: "Dose history",
+                trailing: records.isEmpty ? nil : "\(records.count) \(records.count == 1 ? "entry" : "entries")"
+            )
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     FilterChip(title: "All", selected: selectedPeptide == nil) { selectedPeptide = nil }
                     ForEach(peptides) { peptide in
-                        FilterChip(title: peptide.name, selected: selectedPeptide == peptide.id) {
+                        FilterChip(title: peptide.name, selected: selectedPeptide == peptide.id, dot: peptide.displayColor) {
                             selectedPeptide = selectedPeptide == peptide.id ? nil : peptide.id
                         }
                     }
                 }
             }
             .scrollIndicators(.hidden)
-            let records = historyLogs
+            .scrollClipDisabled()
             if records.isEmpty {
-                AppCard {
+                AppCard(padding: 18) {
                     Text("Doses you log appear here, including entries without notes.")
-                        .font(.subheadline).foregroundStyle(SetupTheme.muted)
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 10) {
                     ForEach(records.prefix(historyLimit)) { log in historyRow(log) }
                 }
                 if records.count > historyLimit {
-                    Button("Show older doses") { historyLimit += 20 }
+                    Button {
+                        historyLimit += 20
+                    } label: {
+                        Text("Show older doses")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(Daybook.sage, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(SetupPressStyle())
                 }
             }
         }
@@ -544,25 +607,39 @@ private struct DayCell: View {
     var body: some View {
         let day = DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.day())
         let shown = inMonth ? taken : []
+        let isToday = key == today && inMonth
+        let hasTaken = !shown.isEmpty
         VStack(spacing: 3) {
-            DoseRing(fraction: inMonth ? fraction : nil, lineWidth: 2.5, tint: SetupTheme.ink) {
-                Text(day).font(.system(size: 11, weight: key == today ? .bold : .medium))
-                    .foregroundStyle(inMonth ? (key > today ? SetupTheme.muted : SetupTheme.ink) : SetupTheme.disabled)
+            DoseRing(
+                fraction: inMonth ? fraction : nil,
+                lineWidth: isToday ? 2.8 : 2.4,
+                tint: isToday || hasTaken ? Daybook.cobalt : Daybook.ink
+            ) {
+                Text(day)
+                    .font(.system(size: 11, weight: isToday ? .bold : .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        inMonth
+                            ? (isToday ? Daybook.cobalt : (key > today ? Daybook.muted : Daybook.ink))
+                            : SetupTheme.disabled
+                    )
             }
             .frame(width: 30, height: 30)
-            HStack(spacing: 2) {
+            .background(isToday ? Daybook.sage.opacity(0.85) : Color.clear, in: Circle())
+
+            HStack(spacing: 2.5) {
                 if hasSkipped && inMonth {
-                    Image(systemName: "minus").font(.system(size: 7, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                    Image(systemName: "minus").font(.system(size: 7, weight: .bold)).foregroundStyle(Daybook.muted)
                 }
                 ForEach(shown.prefix(Self.maximumDots)) { PeptideDot(color: $0.displayColor, size: 5) }
                 if shown.count > Self.maximumDots {
-                    Text("+").font(.system(size: 8, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                    Text("+").font(.system(size: 8, weight: .bold)).foregroundStyle(Daybook.muted)
                 }
             }
             .frame(height: 7)
         }
         .frame(maxWidth: .infinity, minHeight: 44)
-        .opacity(inMonth ? 1 : 0.35)
+        .opacity(inMonth ? 1 : 0.32)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label(for: shown))
     }
@@ -584,15 +661,20 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let dot { PeptideDot(color: dot) }
+                if let dot {
+                    PeptideDot(color: dot, size: 8)
+                        .overlay(Circle().strokeBorder(selected ? Daybook.onCobalt.opacity(0.9) : .clear, lineWidth: 1.25))
+                }
                 Text(title).font(.system(.subheadline, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
+            .foregroundStyle(selected ? Daybook.onCobalt : Daybook.ink)
             .padding(.horizontal, 14).frame(minHeight: 44)
-            .background(selected ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border))
+            .background(selected ? Daybook.cobalt : Daybook.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? Daybook.cobalt : Daybook.edge))
+            .contentShape(Capsule())
         }
         .buttonStyle(SetupPressStyle())
+        .sensoryFeedback(.selection, trigger: selected)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -615,25 +697,57 @@ private struct DoseHistoryRow: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(peptide?.name ?? "Peptide").font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
-                Spacer()
+        let details = [log.scheduledTime == nil ? "Extra dose" : nil, log.spot?.title ?? log.site?.title]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(spacing: 7) {
+                    if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
+                    Text(peptide?.name ?? "Peptide")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
                 Text(DayIdentity.formatted(key: log.dayKey, rawDate: log.takenAt, style: .dateTime.month(.abbreviated).day()))
-                    .font(.caption).foregroundStyle(SetupTheme.muted)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Daybook.muted)
+                    .monospacedDigit()
             }
-            Text("\(log.status == .taken ? "Taken" : "Skipped") · \(log.takenAt.formatted(date: .omitted, time: .shortened))")
-                .font(.subheadline).foregroundStyle(SetupTheme.ink)
-            let details = [log.scheduledTime == nil ? "Extra dose" : nil, log.amountText, log.spot?.title ?? log.site?.title].compactMap { $0 }.joined(separator: " · ")
-            if !details.isEmpty { Text(details).font(.caption).foregroundStyle(SetupTheme.muted) }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(log.status == .taken ? "Taken" : "Skipped") · \(log.takenAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.subheadline)
+                    .foregroundStyle(log.status == .taken ? Daybook.ink : Daybook.muted)
+                    .monospacedDigit()
+                Spacer(minLength: 8)
+                if let amount = log.amountText, !amount.isEmpty {
+                    Text(amount)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Daybook.ink)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Daybook.sage, in: Capsule())
+                }
+            }
+
+            if !details.isEmpty {
+                Text(details)
+                    .font(.caption)
+                    .foregroundStyle(Daybook.muted)
+            }
             if !log.note.isEmpty {
-                Text(log.note).font(.subheadline).foregroundStyle(SetupTheme.ink).fixedSize(horizontal: false, vertical: true)
+                Text(log.note)
+                    .font(.subheadline)
+                    .foregroundStyle(Daybook.ink)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(SetupTheme.border))
+        .daybookCard(raised: false, radius: 20)
         .accessibilityElement(children: .combine)
     }
 }
@@ -649,7 +763,7 @@ struct WeightLogSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text("Log weight").font(.headline).foregroundStyle(SetupTheme.ink)
+                Text("Log weight").font(.headline).foregroundStyle(Daybook.ink)
                 HStack {
                     Spacer()
                     SheetCloseButton(identifier: "progress.weight.close") { dismiss() }
@@ -660,11 +774,20 @@ struct WeightLogSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     SetupUnitToggle(left: "kg", right: "lb", isRight: Binding(get: { unit == .lb }, set: { unit = $0 ? .lb : .kg }))
-                    TextField("Weight", text: $text).keyboardType(.decimalPad)
-                        .font(.system(size: weightSize, weight: .bold))
-                        .padding(.horizontal, 16).frame(minHeight: 56)
-                        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityIdentifier("progress.weight.value")
+                    HStack(spacing: 10) {
+                        TextField("Weight", text: $text)
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: weightSize, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Daybook.ink)
+                            .accessibilityIdentifier("progress.weight.value")
+                        Text(unit.rawValue)
+                            .font(.headline)
+                            .foregroundStyle(Daybook.muted)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 60)
+                    .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
                         .labelsHidden()
                 }
@@ -677,9 +800,9 @@ struct WeightLogSheet: View {
                 if let parsed, store.addWeight(value: parsed, unit: unit, date: date) { dismiss() }
             }
             .padding(.horizontal, 22).padding(.vertical, 12)
-            .background(SetupTheme.surface)
+            .background(Daybook.surface)
         }
-        .background(SetupTheme.surface)
+        .background(Daybook.surface)
         .alongKeyboardDismiss()
         .presentationDetents([.medium, .large])
         .onAppear { unit = store.journal.weightUnit }

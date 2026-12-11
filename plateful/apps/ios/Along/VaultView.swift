@@ -23,6 +23,7 @@ struct VaultView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var segment: Segment = .peptides
     @State private var sheet: Sheet?
+    @State private var finishFeedback = 0
 
     private var vials: [VaultVial] { store.journal.vault }
     private var bottles: [BacWaterBottle] { store.journal.bottles }
@@ -47,6 +48,7 @@ struct VaultView: View {
         }
         .scrollIndicators(.hidden)
         .appBackground()
+        .sensoryFeedback(.success, trigger: finishFeedback)
         .sheet(item: $sheet) { item in
             switch item {
             case .add:
@@ -151,7 +153,10 @@ struct VaultView: View {
                         sheet = .update(.vial(vial.id))
                     }
                     AppCapsuleButton(title: "Finished", identifier: "vault.vial.\(vial.id.uuidString).finish") {
-                        if store.finishVial(vial.id) { store.showToast("Moved to Used up") }
+                        if store.finishVial(vial.id) {
+                            finishFeedback += 1
+                            store.showToast("Moved to Used up")
+                        }
                     }
                 }
             }
@@ -185,7 +190,7 @@ struct VaultView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(first.peptideName), \(count) unmixed \(count == 1 ? "vial" : "vials"), \(amount) each\(batchText(for: first.peptideID).map { ", \($0)" } ?? "")")
             HStack(spacing: 12) {
-                Text("×\(count)").font(.system(.title3, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                Text("×\(count)").font(.system(.title3, weight: .bold)).monospacedDigit().foregroundStyle(SetupTheme.ink)
                     .accessibilityHidden(true)
                 Button { sheet = .mix(first.id) } label: {
                     Text("Mix one").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
@@ -262,7 +267,10 @@ struct VaultView: View {
                         sheet = .update(.bottle(bottle.id))
                     }
                     AppCapsuleButton(title: "Finished", identifier: "vault.bottle.\(bottle.id.uuidString).finish") {
-                        if store.finishBottle(bottle.id) { store.showToast("Moved to Used up") }
+                        if store.finishBottle(bottle.id) {
+                            finishFeedback += 1
+                            store.showToast("Moved to Used up")
+                        }
                     }
                 }
             }
@@ -337,8 +345,8 @@ struct VaultView: View {
 
     /// "1.2 ml left of 2 ml": exactly what the person entered.
     private func amountLine(left: Double, total: Double) -> some View {
-        let amount = Text("\(Vault.ml(left)) ml").font(.system(.title, weight: .bold)).foregroundStyle(SetupTheme.ink)
-        let total = Text("left of \(Vault.ml(total)) ml").font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.muted)
+        let amount = Text("\(Vault.ml(left)) ml").font(.system(.title, weight: .bold)).monospacedDigit().foregroundStyle(SetupTheme.ink)
+        let total = Text("left of \(Vault.ml(total)) ml").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(SetupTheme.muted)
         return Text("\(amount) \(total)").fixedSize(horizontal: false, vertical: true)
     }
 
@@ -365,8 +373,7 @@ struct VaultView: View {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SetupTheme.muted)
             }
             .padding(.horizontal, 18).frame(minHeight: 52)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard(raised: false, radius: 18)
         }
         .buttonStyle(SetupPressStyle())
         .accessibilityIdentifier(identifier)

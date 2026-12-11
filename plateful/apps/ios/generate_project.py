@@ -12,6 +12,9 @@ def ident(value):
     return hashlib.sha1(value.encode()).hexdigest()[:24].upper()
 
 files = sorted(along.glob("*.swift"))
+widget_dir = root / "AlongWidget"
+widget_files = sorted(widget_dir.glob("*.swift")) if widget_dir.is_dir() else []
+has_widget = widget_dir.is_dir() and bool(widget_files)
 google_plist = along / "GoogleService-Info.plist"
 reversed_client_id = None
 if google_plist.exists():
@@ -49,8 +52,10 @@ if google_plist.exists():
     source_children.append(ident("googleplist"))
 
 obj("sourcegroup", f'isa = PBXGroup; children = ({",".join(source_children)},); path = Along; sourceTree = "<group>";')
-obj("productgroup", f'isa = PBXGroup; children = ({ident("product")},); name = Products; sourceTree = "<group>";')
-obj("rootgroup", f'isa = PBXGroup; children = ({ident("sourcegroup")},{ident("uitestgroup")},{ident("productgroup")},); sourceTree = "<group>";')
+product_children = [ident("product")] + ([ident("widgetproduct")] if has_widget else [])
+obj("productgroup", f'isa = PBXGroup; children = ({",".join(product_children)},); name = Products; sourceTree = "<group>";')
+root_children = [ident("sourcegroup")] + ([ident("widgetgroup")] if has_widget else []) + [ident("uitestgroup"), ident("productgroup")]
+obj("rootgroup", f'isa = PBXGroup; children = ({",".join(root_children)},); sourceTree = "<group>";')
 obj("sources", f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(ident("build:"+f.name) for f in files)},); runOnlyForDeploymentPostprocessing = 0;')
 
 # Packages
@@ -153,9 +158,59 @@ for scope in ["project", "target"]:
         f"isa = XCConfigurationList; buildConfigurations = ({ident(scope + 'Debug')},{ident(scope + 'Release')},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;",
     )
 
+target_build_phases = [ident("sources"), ident("frameworks"), ident("resources")]
+target_dependencies = []
+
+if has_widget:
+    widget_source_builds = []
+    widget_group_children = []
+    for wf in widget_files:
+        obj("widgetbuild:" + wf.name, f'isa = PBXBuildFile; fileRef = {ident("widgetfile:" + wf.name)};')
+        obj("widgetfile:" + wf.name, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "{wf.name}"; sourceTree = "<group>";')
+        widget_source_builds.append(ident("widgetbuild:" + wf.name))
+        widget_group_children.append(ident("widgetfile:" + wf.name))
+    if (along / "WidgetSnapshot.swift").exists():
+        obj("widgetshared:WidgetSnapshot.swift", f'isa = PBXBuildFile; fileRef = {ident("file:WidgetSnapshot.swift")};')
+        widget_source_builds.append(ident("widgetshared:WidgetSnapshot.swift"))
+    obj("widgetinfoplist", 'isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>";')
+    widget_group_children.append(ident("widgetinfoplist"))
+    obj("widgetgroup", f'isa = PBXGroup; children = ({",".join(widget_group_children)},); path = AlongWidget; sourceTree = "<group>";')
+    obj("widgetproduct", 'isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AlongWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR;')
+    obj("widgetkit", 'isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT;')
+    obj("widgetkitbuild", f'isa = PBXBuildFile; fileRef = {ident("widgetkit")};')
+    obj("swiftui", 'isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT;')
+    obj("swiftuibuild", f'isa = PBXBuildFile; fileRef = {ident("swiftui")};')
+    obj("widgetsources", f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(widget_source_builds)},); runOnlyForDeploymentPostprocessing = 0;')
+    obj("widgetframeworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({ident("widgetkitbuild")},{ident("swiftuibuild")},); runOnlyForDeploymentPostprocessing = 0;')
+    obj("widgetresources", 'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
+    for config in ["Debug", "Release"]:
+        widget_settings = (
+            "CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0;"
+            ' PRODUCT_NAME = AlongWidgetExtension; PRODUCT_BUNDLE_IDENTIFIER = dev.along.prototype.widget; TARGETED_DEVICE_FAMILY = "1,2";'
+            " GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = AlongWidget/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = Along;"
+            " CURRENT_PROJECT_VERSION = 6; MARKETING_VERSION = 1.0.0; CODE_SIGN_STYLE = Automatic; SKIP_INSTALL = YES;"
+            ' LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"); SWIFT_EMIT_LOC_STRINGS = YES;'
+        )
+        if config == "Debug":
+            widget_settings += ' ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG WIDGET_EXTENSION";'
+        else:
+            widget_settings += ' SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = WIDGET_EXTENSION;'
+        obj("widget" + config, f"isa = XCBuildConfiguration; buildSettings = {{ {widget_settings} }}; name = {config};")
+    obj("widgetconfigs", f'isa = XCConfigurationList; buildConfigurations = ({ident("widgetDebug")},{ident("widgetRelease")},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
+    obj(
+        "widgettarget",
+        f'isa = PBXNativeTarget; buildConfigurationList = {ident("widgetconfigs")}; buildPhases = ({ident("widgetsources")},{ident("widgetframeworks")},{ident("widgetresources")},); buildRules = (); dependencies = (); name = AlongWidgetExtension; productName = AlongWidgetExtension; productReference = {ident("widgetproduct")}; productType = "com.apple.product-type.app-extension";',
+    )
+    obj("widgetproxy", f'isa = PBXContainerItemProxy; containerPortal = {ident("project")}; proxyType = 1; remoteGlobalIDString = {ident("widgettarget")}; remoteInfo = AlongWidgetExtension;')
+    obj("widgetdependency", f'isa = PBXTargetDependency; target = {ident("widgettarget")}; targetProxy = {ident("widgetproxy")};')
+    obj("widgetembedfile", f'isa = PBXBuildFile; fileRef = {ident("widgetproduct")}; settings = {{ ATTRIBUTES = (RemoveHeadersOnCopy, ); }};')
+    obj("widgetembedphase", f'isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = ({ident("widgetembedfile")},); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0;')
+    target_build_phases.append(ident("widgetembedphase"))
+    target_dependencies.append(ident("widgetdependency"))
+
 obj(
     "target",
-    f'isa = PBXNativeTarget; buildConfigurationList = {ident("targetconfigs")}; buildPhases = ({ident("sources")},{ident("frameworks")},{ident("resources")},); buildRules = (); dependencies = (); name = Along; productName = Along; packageProductDependencies = ({package_product_deps},); productReference = {ident("product")}; productType = "com.apple.product-type.application";',
+    f'isa = PBXNativeTarget; buildConfigurationList = {ident("targetconfigs")}; buildPhases = ({",".join(target_build_phases)},); buildRules = (); dependencies = ({",".join(target_dependencies)}{"," if target_dependencies else ""}); name = Along; productName = Along; packageProductDependencies = ({package_product_deps},); productReference = {ident("product")}; productType = "com.apple.product-type.application";',
 )
 
 obj("uitestfile", "isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlongUITests.swift; sourceTree = \"<group>\";")
@@ -180,9 +235,10 @@ obj(
     "uitesttarget",
     f'isa = PBXNativeTarget; buildConfigurationList = {ident("uitestconfigs")}; buildPhases = ({ident("uitestsources")},{ident("uitestframeworks")},{ident("uitestresources")},); buildRules = (); dependencies = ({ident("uitestdependency")},); name = AlongUITests; productName = AlongUITests; productReference = {ident("uitestproduct")}; productType = "com.apple.product-type.bundle.ui-testing";',
 )
+project_targets = [ident("target")] + ([ident("widgettarget")] if has_widget else []) + [ident("uitesttarget")]
 obj(
     "project",
-    f'isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 2630; LastUpgradeCheck = 2630; TargetAttributes = {{ {ident("uitesttarget")} = {{ TestTargetID = {ident("target")}; }}; }}; }}; buildConfigurationList = {ident("projectconfigs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = {ident("rootgroup")}; packageReferences = ({package_refs},); productRefGroup = {ident("productgroup")}; projectDirPath = ""; projectRoot = ""; targets = ({ident("target")},{ident("uitesttarget")},);',
+    f'isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = YES; LastSwiftUpdateCheck = 2630; LastUpgradeCheck = 2630; TargetAttributes = {{ {ident("uitesttarget")} = {{ TestTargetID = {ident("target")}; }}; }}; }}; buildConfigurationList = {ident("projectconfigs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = {ident("rootgroup")}; packageReferences = ({package_refs},); productRefGroup = {ident("productgroup")}; projectDirPath = ""; projectRoot = ""; targets = ({",".join(project_targets)},);',
 )
 
 lines += ["};", f'rootObject = {ident("project")};', "}"]
@@ -203,4 +259,5 @@ reference = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentif
 '''
 )
 extra = " + GoogleService-Info.plist" if google_plist.exists() else " (no GoogleService-Info.plist yet)"
-print(f"Generated {project} ({len(files)} Swift files{extra})")
+widget_extra = f" + AlongWidgetExtension ({len(widget_files)} Swift files)" if has_widget else ""
+print(f"Generated {project} ({len(files)} Swift files{widget_extra}{extra})")

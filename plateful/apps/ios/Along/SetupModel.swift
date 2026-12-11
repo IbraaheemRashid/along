@@ -228,11 +228,21 @@ struct Peptide: Identifiable, Hashable {
         library.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.category ?? "Custom"
     }
 
+    /// Common GLP-1 brand-name aliases used only to aid search matching.
+    private static let searchAliases: [String: [String]] = [
+        "Tirzepatide": ["Zepbound", "Mounjaro"],
+        "Semaglutide": ["Wegovy", "Ozempic", "Rybelsus"],
+        "Liraglutide": ["Saxenda", "Victoza"],
+        "Dulaglutide": ["Trulicity"],
+    ]
+
     static func matches(_ query: String) -> [Peptide] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return popular }
-        return library.filter {
-            $0.name.localizedCaseInsensitiveContains(q) || $0.category.localizedCaseInsensitiveContains(q)
+        return library.filter { peptide in
+            peptide.name.localizedCaseInsensitiveContains(q)
+                || peptide.category.localizedCaseInsensitiveContains(q)
+                || (searchAliases[peptide.name]?.contains { $0.localizedCaseInsensitiveContains(q) } ?? false)
         }
     }
 
@@ -396,10 +406,10 @@ struct SetupDraft: Codable, Equatable {
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) || goals.contains(.muscle) }
 
-    /// Screens no longer shown. Quick setup still visits dose time, plan and
-    /// account. The cases stay so a saved draft that stopped on one of them
-    /// moves to the next screen.
-    static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .ready, .plan, .account]
+    /// Screens no longer shown in guided onboarding. Quick setup still visits
+    /// dose time and account. The cases stay so a saved draft that stopped on
+    /// one of them decodes cleanly and moves to the next screen.
+    static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .referral, .ready, .account]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 

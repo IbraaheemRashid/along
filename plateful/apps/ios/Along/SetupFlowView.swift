@@ -118,7 +118,14 @@ struct SetupFlowView: View {
     @ViewBuilder private var footer: some View {
         if step != .building && step != .ready {
             let primary = primaryAction
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
+                if step == .paywall && !billing.isEntitled {
+                    Text("No free trial · Cancel anytime in App Store settings")
+                        .font(.caption)
+                        .foregroundStyle(Daybook.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SetupPrimaryButton(title: primary.title, symbol: primary.symbol, enabled: primary.enabled,
                                    identifier: step == .paywall ? "setup.subscribe" : "setup.continue", action: primary.action)
                 if step != .welcome || !typeSize.isAccessibilitySize { footerAccessory }
@@ -154,7 +161,8 @@ struct SetupFlowView: View {
             return FooterAction(title: draft.referralCode.isEmpty ? "Skip" : "Continue", enabled: draft.canContinue(at: .referral), action: advance)
         case .ready: return FooterAction(title: "See my schedule", action: advance)
         case .plan:
-            return FooterAction(title: auth.isConfigured ? "Continue to account" : "Continue", enabled: draft.canContinue(at: .plan), action: advance)
+            let nextIsAccount = draft.step(after: .plan) == .account && auth.isConfigured
+            return FooterAction(title: nextIsAccount ? "Continue to account" : "Continue", enabled: draft.canContinue(at: .plan), action: advance)
         case .account: return accountAction
         case .paywall: return paywallAction
         default: return FooterAction(title: "Continue", enabled: draft.canContinue(at: step), action: advance)
@@ -202,9 +210,6 @@ struct SetupFlowView: View {
             SetupTextButton(title: "Not now", identifier: "setup.reminders.skip") {
                 saveReminderChoice(enabled: false)
             }.disabled(requestingReminders)
-        case .paywall:
-            Text("No free trial · Cancel anytime").font(.caption).foregroundStyle(SetupTheme.muted)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         default:
             EmptyView()
         }
@@ -224,7 +229,7 @@ struct SetupFlowView: View {
         if step == .weight { next.prepareTarget() }
         if step == .target { next.hasChosenTarget = true }
         guard let destination = next.step(after: step) else { return }
-        let finishedEditing = previousPlan != nil && (step == .doseTime || (step == .frequency && next.frequency == .later))
+        let finishedEditing = previousPlan != nil && (step == .doseTime || (step == .frequency && (next.frequency == .later || !next.asksForSchedule)))
         next.step = finishedEditing ? .plan : destination
         if finishedEditing { previousPlan = nil }
         forward = true
@@ -297,22 +302,10 @@ struct SetupFlowView: View {
         case .obstacles: obstaclesScreen
         case .trust: trustScreen
         case .reminders: remindersScreen
-        case .referral: referralScreen
+        case .referral: Color.clear.task { advance() }
         case .ready: Color.clear.task { advance() }
         case .building: Color.clear.task { advance() }
-        case .plan:
-            SetupPlanView(draft: draft, editSchedule: {
-                previousPlan = draft
-                forward = false
-                store.setup.step = .frequency
-            }) {
-                if draft.quickSetup {
-                    UsageAnalyticsToggle()
-                    DisclosureGroup("Have a referral code?") {
-                        referralField.padding(.top, 8)
-                    }.padding(.top, 16)
-                }
-            }
+        case .plan: planScreen
         case .account:
             if auth.isConfigured { accountScreen }
             else {
@@ -767,12 +760,6 @@ struct SetupFlowView: View {
         }
     }
 
-    private var referralScreen: some View {
-        SetupQuestionPage(title: "Have a referral code?", subtitle: "Optional. Enter a code from a creator or friend.", centered: false) {
-            referralField
-        }
-    }
-
     private var referralField: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Referral code", text: Binding(get: { draft.referralCode }, set: { store.setup.referralCode = String($0.uppercased().prefix(SetupDraft.referralLimit)) }))
@@ -791,20 +778,34 @@ struct SetupFlowView: View {
         }
     }
 
+    private var planScreen: some View {
+        SetupPlanView(draft: draft, editSchedule: {
+            previousPlan = draft
+            forward = false
+            store.setup.step = .frequency
+        }) {
+            if draft.quickSetup {
+                UsageAnalyticsToggle()
+                DisclosureGroup("Have a referral code?") {
+                    referralField.padding(.top, 8)
+                }.padding(.top, 16)
+            }
+        }
+    }
+
     // MARK: Paywall
 
     private var paywallScreen: some View {
         SetupScrollPage {
             SetupHeading(title: "Unlock your protocol", subtitle: "Track the peptides and schedules you choose.")
-            VStack(alignment: .leading, spacing: 14) {
+            paywallProtocolPreview.padding(.top, 18)
+            VStack(alignment: .leading, spacing: 12) {
                 benefit("checkmark.circle.fill", "One-tap dose log for \(draft.compounds.isEmpty ? "every peptide" : draft.compounds.prefix(2).joined(separator: " and "))")
                 benefit("bell.badge.fill", draft.remindersRequested == true ? draft.reminderSummary : "Optional reminders for each scheduled dose")
-                benefit("chart.line.uptrend.xyaxis", draft.tracksWeightGoal ? "Progress towards \(draft.formattedWeight(draft.targetKg))" : "A full history of every dose")
-            }.padding(.top, 22)
-            VStack(spacing: 12) {
-                planOption(.annual, title: "Yearly", period: "year", badge: "BEST VALUE")
-                planOption(.monthly, title: "Monthly", period: "month", badge: nil)
-            }.padding(.top, 26)
+                benefit("mappin.and.ellipse", "3D pin-site history, manual Vault & Daybook seals")
+            }.padding(.top, 20)
+            MembershipPlans(selection: binding(\.plan), identifierPrefix: "setup.plan", showDebugExamples: true)
+                .padding(.top, 22)
             if let notice = billingNotice {
                 Text(notice).font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 14)
                     .accessibilityIdentifier("setup.billing-notice")
@@ -819,54 +820,63 @@ struct SetupFlowView: View {
         }
     }
 
+    private var paywallProtocolPreview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
+                Text("Your Daybook protocol")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Daybook.ink)
+                Spacer(minLength: 6)
+                Label("Day 1 seal ready", systemImage: "checkmark.seal.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Daybook.cobalt)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Daybook.sage, in: Capsule())
+            }
+            if !draft.compounds.isEmpty {
+                SetupFlowLayout(spacing: 6) {
+                    ForEach(draft.compounds, id: \.self) { name in
+                        HStack(spacing: 6) {
+                            PeptideDot(color: PeptideColor.default(for: Peptide.category(for: name)), size: 8)
+                            Text(name)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Daybook.ink)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Daybook.paper, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Daybook.edge, lineWidth: 0.6))
+                    }
+                }
+            } else {
+                Text("Ready for your first peptide whenever you add one.")
+                    .font(.footnote)
+                    .foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Daybook.cobalt)
+                    .accessibilityHidden(true)
+                Text(draft.frequency?.title ?? "Set your schedule anytime in View protocol")
+                    .font(.caption)
+                    .foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .daybookCard(radius: 20)
+        .accessibilityIdentifier("setup.paywall.preview")
+    }
+
     private func benefit(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(SetupTheme.ink).frame(width: 26)
-            Text(text).font(.body).foregroundStyle(SetupTheme.ink).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Daybook.cobalt).frame(width: 24)
+            Text(text).font(.subheadline).foregroundStyle(Daybook.ink).fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func planOption(_ plan: OnboardingPlan, title: String, period: String, badge: String?) -> some View {
-        let selected = draft.plan == plan
-        let detailsLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-        let price = billing.product(for: plan.billingPlan)?.displayPrice ?? examplePrice(plan)
-        return Button { store.setup.plan = plan } label: {
-            VStack(spacing: 0) {
-                if let badge {
-                    Text(badge).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(selected ? Daybook.onCobalt : SetupTheme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 28).background(selected ? Daybook.cobalt : SetupTheme.tile)
-                }
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle().strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: 1.5)
-                        if selected { Circle().fill(Daybook.cobalt); Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Daybook.onCobalt) }
-                    }.frame(width: 24, height: 24)
-                    detailsLayout {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                            Text(plan == .annual ? "Billed once a year" : "Billed every month").font(.footnote).foregroundStyle(SetupTheme.muted)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        Text(price.map { "\($0)/\(period)" } ?? "—").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    }
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                }.padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 68)
-            }
-            .background(SetupTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: selected ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(SetupPressStyle())
-        .sensoryFeedback(.selection, trigger: selected)
-        .accessibilityIdentifier("setup.plan.\(plan.rawValue)")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func examplePrice(_ plan: OnboardingPlan) -> String? {
-        #if DEBUG
-        if !billing.isConfigured { return plan == .annual ? "£49.99" : "£12.99" }
-        #endif
-        return nil
     }
 
     private var billingNotice: String? {
@@ -890,7 +900,15 @@ struct SetupFlowView: View {
             }
         }
         if billing.isBusy || auth.isBusy { return FooterAction(title: "Please wait…", enabled: false) {} }
-        return FooterAction(title: "Continue", enabled: billing.canPurchase) {
+        let title: String
+        if let product = billing.product(for: draft.plan.billingPlan) {
+            title = "Subscribe for \(product.priceWithPeriod)"
+        } else if billing.isConfigured {
+            title = "Subscribe to Along"
+        } else {
+            title = "Purchases unavailable"
+        }
+        return FooterAction(title: title, symbol: "lock.open", enabled: billing.canPurchase) {
             Task {
                 _ = await billing.purchase(plan: draft.plan.billingPlan)
                 if billing.isEntitled { await completePaidSetup() }

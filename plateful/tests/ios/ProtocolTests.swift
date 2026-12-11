@@ -245,6 +245,126 @@ import Foundation
             var list = body["doseLogs"] as! [[String: Any]]
             list[0]["isSample"] = true; body["doseLogs"] = list
         }
+
+        // Protocol-aware rolling adherence
+        let utcCalendar = DayIdentity.calendar(in: zone)
+        let weeklyGLP1 = TrackedPeptide(name: "Tirzepatide", amount: 2.5, unit: .mg, schedule: .on([4], at: morning), startKey: "2026-10-01")
+        let weeklyDose = DoseLog(
+            peptideID: weeklyGLP1.id,
+            dayKey: "2026-11-04",
+            scheduledTime: morning,
+            takenAt: now,
+            amount: 2.5,
+            unit: .mg,
+            site: .abdomenLeft
+        )
+        let weeklyDay1 = ProtocolAdherence(peptides: [weeklyGLP1], logs: [weeklyDose], todayKey: "2026-11-04", calendar: utcCalendar)
+        expect(weeklyDay1.recordedThisWeek == 1 && weeklyDay1.scheduledThisWeek == 1 && weeklyDay1.totalDueThisWeek == 1, "Once-weekly GLP-1 records 1 of 1 on dose day")
+        expect(weeklyDay1.isOnPlanThisWeek && weeklyDay1.weeksOnPlan == 1 && weeklyDay1.weeksRecorded == 1, "Once-weekly GLP-1 is on plan immediately after logging")
+
+        let weeklyDay2 = ProtocolAdherence(peptides: [weeklyGLP1], logs: [weeklyDose], todayKey: "2026-11-05", calendar: utcCalendar)
+        expect(weeklyDay2.recordedThisWeek == 1 && weeklyDay2.scheduledThisWeek == 1 && weeklyDay2.isOnPlanThisWeek, "Once-weekly GLP-1 stays on plan on day 2 and never resets on rest days")
+
+        let weeklyDay7 = ProtocolAdherence(peptides: [weeklyGLP1], logs: [weeklyDose], todayKey: "2026-11-10", calendar: utcCalendar)
+        expect(weeklyDay7.recordedThisWeek == 1 && weeklyDay7.scheduledThisWeek == 1 && weeklyDay7.isOnPlanThisWeek, "Once-weekly GLP-1 stays on plan throughout the entire 7-day cycle")
+
+        let weeklyNextCycle = ProtocolAdherence(peptides: [weeklyGLP1], logs: [weeklyDose], todayKey: "2026-11-11", calendar: utcCalendar)
+        expect(weeklyNextCycle.recordedThisWeek == 0 && weeklyNextCycle.scheduledThisWeek == 1 && !weeklyNextCycle.isOnPlanThisWeek, "Next week's due dose opens a fresh rolling window")
+        expect(weeklyNextCycle.weeksOnPlan == 1 && weeklyNextCycle.weeksRecorded == 1 && weeklyNextCycle.totalTakenDoses == 1, "Prior on-plan week and cumulative counts never vanish")
+
+        let sundayGLP1 = TrackedPeptide(name: "Semaglutide", amount: 1.0, unit: .mg, schedule: .on([1], at: morning), startKey: "2026-10-01")
+        let sundayDose = DoseLog(peptideID: sundayGLP1.id, dayKey: "2026-11-01", scheduledTime: morning, takenAt: now.addingTimeInterval(-3 * 86400))
+        let mondayCheck = ProtocolAdherence(peptides: [sundayGLP1], logs: [sundayDose], todayKey: "2026-11-02", calendar: utcCalendar)
+        expect(mondayCheck.recordedThisWeek == 1 && mondayCheck.scheduledThisWeek == 1 && mondayCheck.isOnPlanThisWeek, "Sunday weekly shot stays on plan on Monday across calendar week boundary")
+
+        let dailyBPC = TrackedPeptide(name: "BPC-157", amount: 250, unit: .mcg, schedule: .daily(at: morning), startKey: "2026-10-20")
+        let sitesCycle: [InjectionSite] = [.abdomenLeft, .abdomenRight, .thighLeft, .thighRight, .abdomenLeft]
+        var dailyLogs: [DoseLog] = []
+        for offset in 0..<5 {
+            let key = ProtocolSchedule.key("2026-11-04", adding: -offset)!
+            dailyLogs.append(DoseLog(
+                peptideID: dailyBPC.id,
+                dayKey: key,
+                scheduledTime: morning,
+                takenAt: now.addingTimeInterval(Double(-offset) * 86400),
+                amount: 250,
+                unit: .mcg,
+                site: sitesCycle[offset]
+            ))
+        }
+        let dailyPartial = ProtocolAdherence(peptides: [dailyBPC], logs: dailyLogs, todayKey: "2026-11-04", calendar: utcCalendar)
+        expect(dailyPartial.recordedThisWeek == 5 && dailyPartial.scheduledThisWeek == 7 && dailyPartial.totalDueThisWeek == 7, "Daily peptide tracks recordedThisWeek / scheduledThisWeek accurately")
+        expect(!dailyPartial.isOnPlanThisWeek && dailyPartial.distinctLoggedDays == 5 && dailyPartial.distinctPinSites == 4, "Partial daily week is not yet on plan and tracks distinct pin sites")
+
+        for offset in 5..<7 {
+            let key = ProtocolSchedule.key("2026-11-04", adding: -offset)!
+            dailyLogs.append(DoseLog(
+                peptideID: dailyBPC.id,
+                dayKey: key,
+                scheduledTime: morning,
+                takenAt: now.addingTimeInterval(Double(-offset) * 86400),
+                amount: 250,
+                unit: .mcg,
+                site: .armLeft
+            ))
+        }
+        let dailyFull = ProtocolAdherence(peptides: [dailyBPC], logs: dailyLogs, todayKey: "2026-11-04", calendar: utcCalendar)
+        expect(dailyFull.recordedThisWeek == 7 && dailyFull.scheduledThisWeek == 7 && dailyFull.isOnPlanThisWeek && dailyFull.weeksOnPlan == 1, "Logging all 7 daily slots marks the week on plan")
+
+        let unscheduledPeptide = TrackedPeptide(name: "Custom", schedule: .unscheduled, startKey: "2026-11-01")
+        let unscheduledAdherence = ProtocolAdherence(peptides: [unscheduledPeptide, paused], logs: [], todayKey: "2026-11-04", calendar: utcCalendar)
+        expect(unscheduledAdherence.scheduledThisWeek == 0 && !unscheduledAdherence.isOnPlanThisWeek, "Unscheduled and paused peptides have zero scheduled slots")
+
+        // Weekly summary & clinician export
+        let oldDose = DoseLog(
+            peptideID: weeklyGLP1.id,
+            dayKey: "2026-10-20",
+            scheduledTime: morning,
+            takenAt: now.addingTimeInterval(-15 * 86400),
+            amount: 2.5,
+            unit: .mg,
+            site: .gluteRight,
+            note: "Old note outside 7-day window"
+        )
+        let notedWeeklyDose = DoseLog(
+            peptideID: weeklyGLP1.id,
+            dayKey: "2026-11-04",
+            scheduledTime: morning,
+            takenAt: now,
+            amount: 2.5,
+            unit: .mg,
+            site: .abdomenLeft,
+            note: "Mild fatigue after evening walk"
+        )
+        let recentJournalNote = JournalNote(dateKey: "2026-11-03", text: "Slept deeply after dinner", peptideID: dailyBPC.id)
+        let oldJournalNote = JournalNote(dateKey: "2026-10-15", text: "Should not appear in weekly summary", peptideID: nil)
+        let summary = WeeklyProtocolSummary(
+            peptides: [weeklyGLP1, dailyBPC],
+            logs: [oldDose, notedWeeklyDose, dailyLogs[0], dailyLogs[1]],
+            journalNotes: [oldJournalNote, recentJournalNote],
+            todayKey: "2026-11-04"
+        )
+        expect(summary.takenCount == 3 && summary.noteCount == 2 && !summary.dateRangeLabel.isEmpty, "Weekly summary counts only the last 7 days of doses and notes")
+        expect(summary.byPeptide.count == 2 && summary.byPeptide[0].name == "Tirzepatide" && summary.byPeptide[0].count == 1 && summary.byPeptide[0].latestAmount == "2.5 mg", "Weekly summary groups counts and latest amounts by peptide")
+        expect(summary.byPeptide[1].name == "BPC-157" && summary.byPeptide[1].count == 2 && summary.byPeptide[1].latestAmount == "250 mcg", "Weekly summary captures multi-dose peptide totals")
+        expect(summary.sitesUsed.contains("Abdomen, left") && !summary.sitesUsed.contains("Glute, right"), "Weekly summary lists only sites used within the 7-day window")
+
+        let redactedExport = summary.exportText(includeNotes: false)
+        expect(!redactedExport.contains("Mild fatigue after evening walk"), "Export with includeNotes: false redacts dose notes")
+        expect(!redactedExport.contains("Slept deeply after dinner"), "Export with includeNotes: false redacts standalone notes")
+        expect(!redactedExport.contains("Old note outside 7-day window"), "Export excludes notes outside the 7-day window")
+        expect(redactedExport.contains("Tirzepatide") && redactedExport.contains("2.5 mg") && redactedExport.contains("Abdomen, left"), "Redacted export preserves factual dose and site records")
+        expect(redactedExport.contains("Personal log exported from Along. For record-keeping only — not medical advice."), "Redacted export includes required non-medical footer")
+
+        let fullExport = summary.exportText(includeNotes: true)
+        expect(fullExport.contains("Mild fatigue after evening walk") && fullExport.contains("Slept deeply after dinner"), "Export with includeNotes: true includes recent personal notes")
+        expect(!fullExport.contains("Should not appear in weekly summary"), "Export with includeNotes: true excludes notes older than 7 days")
+        expect(fullExport.contains("Personal log exported from Along. For record-keeping only — not medical advice."), "Full export includes required non-medical footer")
+
+        let sampleLog = DoseLog(peptideID: weeklyGLP1.id, dayKey: "2026-11-04", takenAt: now, isSample: true)
+        let sampleSummary = WeeklyProtocolSummary(peptides: [weeklyGLP1], logs: [sampleLog], todayKey: "2026-11-04")
+        expect(sampleSummary.containsSampleData && sampleSummary.exportText(includeNotes: false).lowercased().contains("sample"), "Sample data exports conspicuously disclose preview data")
+
         print("PASS: \(checks) protocol checks")
     }
 }
