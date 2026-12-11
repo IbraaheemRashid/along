@@ -1,12 +1,13 @@
 import Charts
 import SwiftUI
 
-/// Progress: Weight · History · Sites · Notes. Opens on History and keeps the
+/// Progress: History · Weight · Sites · Notes. Opens on History and keeps the
 /// chosen segment while the app is open.
 struct ProgressScreen: View {
-    enum Segment: String, Hashable { case weight, history, sites, notes }
+    enum Segment: String, Hashable { case history, weight, sites, notes }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(JournalStore.self) private var store
     @State private var segment: Segment = .history
     @State private var monthOffset = 0
@@ -34,8 +35,17 @@ struct ProgressScreen: View {
     private var shownSegment: Segment { segment == .weight && !showsWeight ? .history : segment }
 
     private var segmentOptions: [(value: Segment, title: String, identifier: String)] {
-        (showsWeight ? [(Segment.weight, "Weight", "progress.segment.weight")] : [])
-            + [(.history, "History", "progress.segment.history"), (.sites, "Sites", "progress.segment.sites"), (.notes, "Notes", "progress.segment.notes")]
+        [(.history, "History", "progress.segment.history")]
+            + (showsWeight ? [(Segment.weight, "Weight", "progress.segment.weight")] : [])
+            + [(.sites, "Sites", "progress.segment.sites"), (.notes, "Notes", "progress.segment.notes")]
+    }
+
+    private func selectSegment(_ target: Segment) {
+        if reduceMotion {
+            segment = target
+        } else {
+            withAnimation(DaybookMotion.out(0.18)) { segment = target }
+        }
     }
 
     var body: some View {
@@ -44,21 +54,21 @@ struct ProgressScreen: View {
                 header
                 AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
                 switch shownSegment {
-                case .weight:
-                    ProgressWeightView(mode: .detail { showWeight = true })
                 case .history:
-                    if showsWeight {
-                        ProgressWeightView(mode: .overview { segment = .weight })
-                    }
                     if peptides.isEmpty {
                         empty
                     } else {
                         calendar
+                        history
                         marksSection
                         weeklySummarySection
-                        history
                         batchSection
                     }
+                    if showsWeight {
+                        ProgressWeightView(mode: .overview { selectSegment(.weight) })
+                    }
+                case .weight:
+                    ProgressWeightView(mode: .detail { showWeight = true })
                 case .sites:
                     if peptides.isEmpty {
                         empty
