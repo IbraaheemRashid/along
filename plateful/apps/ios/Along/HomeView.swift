@@ -153,7 +153,6 @@ struct HomeView: View {
                         title: scheduled.isEmpty ? "Extra doses" : dueTitle,
                         trailing: trailingText
                     )
-                    .monospacedDigit()
                     .padding(.bottom, 2)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("today.summary")
@@ -489,7 +488,8 @@ private struct DoseRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(slot.peptide.name)
-                        .font(.body.weight(.semibold))
+                        .font(.system(.body, weight: .bold))
+                        .tracking(-0.2)
                         .foregroundStyle(slot.isSkipped ? Daybook.muted : Daybook.ink)
                     statusBadge
                 }
@@ -517,19 +517,21 @@ private struct DoseRow: View {
 
     @ViewBuilder private var statusBadge: some View {
         if slot.isSkipped {
-            Text("Skipped")
-                .font(.caption2.weight(.semibold))
+            Text("SKIPPED")
+                .font(.system(size: 9.5, weight: .bold))
+                .tracking(0.9)
                 .foregroundStyle(Daybook.muted)
                 .padding(.horizontal, 7)
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
                 .background(Daybook.edge, in: Capsule())
                 .accessibilityHidden(true)
         } else if isFuture {
-            Text("Planned")
-                .font(.caption2.weight(.semibold))
+            Text("PLANNED")
+                .font(.system(size: 9.5, weight: .bold))
+                .tracking(0.9)
                 .foregroundStyle(Daybook.muted)
                 .padding(.horizontal, 7)
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
                 .background(Daybook.sage, in: Capsule())
                 .accessibilityHidden(true)
         }
@@ -589,8 +591,9 @@ struct DayStrip: View {
 
         return Button { select(key) } label: {
             VStack(spacing: 5) {
-                Text(weekday)
-                    .font(.caption.weight(isSelected || isTodayCell ? .semibold : .medium))
+                Text(weekday.uppercased())
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.8)
                     .foregroundStyle(isSelected ? Daybook.cobalt : (isTodayCell ? Daybook.ink : Daybook.muted))
                     .fixedSize()
 

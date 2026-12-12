@@ -47,7 +47,7 @@ struct JournalBackupView: View {
         Form {
             Section {
                 Label("Keep a copy of your protocol", systemImage: "externaldrive")
-                    .font(.system(.title3, design: .serif))
+                    .font(.system(.title3, weight: .bold))
                     .foregroundStyle(Daybook.ink)
                 Text("Save a backup you can restore in Along. This is separate from the readable export.")
                     .foregroundStyle(Daybook.muted)

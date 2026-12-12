@@ -63,7 +63,7 @@ struct BacBottleDrawing: View {
                     Rectangle().fill(VaultArt.bacLiquid)
                         .frame(height: bodyH * min(1, max(0, fraction ?? 1)))
                     Text("BAC")
-                        .font(.system(size: max(6, w * 0.15), weight: .bold, design: .rounded))
+                        .font(.system(size: max(6, w * 0.15), weight: .bold))
                         .foregroundStyle(Color(white: 0.35))
                         .minimumScaleFactor(0.5)
                         .frame(width: w * 0.68, height: max(8, bodyH * 0.26))

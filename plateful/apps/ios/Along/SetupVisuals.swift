@@ -52,8 +52,8 @@ struct SetupPhoneDemo: View {
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("Today")
-                        .font(.system(size: 26, weight: .regular, design: .serif))
-                        .tracking(-0.8)
+                        .font(.system(size: 24, weight: .bold))
+                        .tracking(-0.4)
                         .foregroundStyle(Daybook.ink)
                     Spacer(minLength: 4)
                     Text("Example protocol")

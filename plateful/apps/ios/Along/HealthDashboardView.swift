@@ -187,7 +187,7 @@ struct HealthDashboardView: View {
         return DoseRing(fraction: score.map { $0 / 100 }, lineWidth: 10, tint: ringTint(score)) {
             VStack(spacing: 2) {
                 Text(score.map { "\(Int($0.rounded()))" } ?? "—")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(SetupTheme.ink)
                     .contentTransition(.numericText())
                 Text("blend").font(.caption2.weight(.medium)).foregroundStyle(SetupTheme.muted)

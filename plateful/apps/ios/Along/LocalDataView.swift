@@ -16,8 +16,8 @@ struct LocalDataView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Your protocol belongs to you.")
-                            .font(.system(size: 29, weight: .regular, design: .serif))
-                            .tracking(-0.6)
+                            .font(.system(size: 28, weight: .bold))
+                            .tracking(-0.4)
                             .foregroundStyle(Daybook.ink)
                             .accessibilityAddTraits(.isHeader)
                         Text("You can keep a copy, manage reminders or clear this device without a membership.")
@@ -27,8 +27,9 @@ struct LocalDataView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Your data")
-                            .font(.subheadline.weight(.semibold))
+                        Text("YOUR DATA")
+                            .font(.system(size: 11, weight: .bold))
+                            .tracking(1.1)
                             .foregroundStyle(Daybook.muted)
                             .padding(.leading, 4)
                         VStack(alignment: .leading, spacing: 0) {

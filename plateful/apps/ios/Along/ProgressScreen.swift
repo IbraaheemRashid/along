@@ -398,7 +398,7 @@ struct ProgressScreen: View {
             MarksDetailView()
         } label: {
             HStack(spacing: 8) {
-                Text("Marks").font(.system(.headline, design: .serif)).foregroundStyle(Daybook.ink)
+                Text("Marks").font(.system(.headline, weight: .bold)).foregroundStyle(Daybook.ink)
                 Spacer()
                 Text("\(earned) of \(items.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Daybook.muted)
                 Image(systemName: "chevron.right")
@@ -714,7 +714,7 @@ private struct MarksDetailView: View {
                 }
             }
             Text(mark.title)
-                .font(.system(.subheadline, design: .serif))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(Daybook.ink)
             Text(mark.detail)
                 .font(.caption)

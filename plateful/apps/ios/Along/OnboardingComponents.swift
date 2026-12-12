@@ -17,7 +17,7 @@ struct SetupChoice: View {
                     .frame(width: 44, height: 44)
                     .background(selected ? Theme.softAccent : Theme.softApricot, in: RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(.system(.body, design: .rounded, weight: .semibold))
+                    Text(title).font(.system(.body, weight: .semibold))
                     if let detail { Text(detail).font(.subheadline).foregroundStyle(Theme.secondaryInk).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 0)

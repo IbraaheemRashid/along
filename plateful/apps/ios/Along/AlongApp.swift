@@ -199,7 +199,7 @@ struct RootView: View {
                             if !typeSize.isAccessibilitySize {
                                 Image(systemName: "book.closed.fill").foregroundStyle(Daybook.cobalt)
                                     .accessibilityHidden(true)
-                                Text("Along").font(.system(.subheadline, design: .serif, weight: .semibold))
+                                Text("Along").font(.system(.subheadline, weight: .bold)).tracking(-0.2)
                                 Spacer(minLength: 4)
                             }
                             Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")

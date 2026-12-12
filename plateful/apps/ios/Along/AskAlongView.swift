@@ -96,7 +96,7 @@ struct AskAlongView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Text("Ask Along")
-                        .font(.system(size: 22, weight: .regular, design: .serif))
+                        .font(.system(.headline, weight: .bold))
                         .foregroundStyle(Daybook.ink)
                         .accessibilityAddTraits(.isHeader)
                 }

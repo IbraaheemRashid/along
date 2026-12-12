@@ -7,7 +7,7 @@ All design decisions strictly obey Along's product boundaries (`plateful/AGENTS.
 - **100% manual Vault** (logging a dose never deducts from vials; mixing never deducts from BAC water; zero concentration or doses-left calculations).
 - **Zero streak shaming** (missed logs are unknown, never failures; no judgmental grades or percentages).
 - **Hard paywall, no free trial** (transparent upfront disclosure).
-- **Native SwiftUI only** (`Daybook` paper `#F6F2E8`, surface `#FFFCF4`, ink `#172C2C`, muted `#51615A`, cobalt `#203F9F`, sage `#EAF0E1`, serif display headings).
+- **Native SwiftUI only** (`Daybook` paper `#F6F2E8`, surface `#FFFCF4`, ink `#172C2C`, muted `#51615A`, cobalt `#203F9F`, sage `#EAF0E1`, bold SF Pro sans-serif display headings with tracked uppercase micro-labels).
 
 ---
 

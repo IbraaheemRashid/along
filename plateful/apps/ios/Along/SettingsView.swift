@@ -22,7 +22,7 @@ struct ProfileAvatarButton: View {
                     .overlay(Circle().strokeBorder(Daybook.cobalt.opacity(0.18), lineWidth: 0.8))
                 if let initial {
                     Text(initial)
-                        .font(.system(.callout, design: .serif, weight: .semibold))
+                        .font(.system(.callout, weight: .bold))
                         .foregroundStyle(Daybook.cobalt)
                 } else {
                     Image(systemName: "person.fill")
@@ -124,7 +124,7 @@ struct SettingsView: View {
                 ZStack {
                     Circle().fill(Daybook.sage)
                     Text(initials.isEmpty ? "A" : initials)
-                        .font(.system(.title3, design: .serif, weight: .semibold))
+                        .font(.system(.title3, weight: .bold))
                         .foregroundStyle(Daybook.cobalt)
                 }
                 .frame(width: 48, height: 48)
@@ -418,8 +418,9 @@ private struct SettingsGroup<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .bold))
+                .tracking(1.1)
                 .foregroundStyle(SetupTheme.muted)
                 .padding(.leading, 4)
             VStack(alignment: .leading, spacing: 0) {

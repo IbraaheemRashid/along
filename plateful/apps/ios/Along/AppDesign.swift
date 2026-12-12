@@ -86,12 +86,12 @@ struct DaybookTitle: View {
     var subtitle: String?
     var titleID: String
     var showMotif = true
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 39
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 34
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: size, weight: .regular, design: .serif))
-                    .tracking(-1.6).foregroundStyle(Daybook.ink)
+                Text(title).font(.system(size: size, weight: .bold))
+                    .tracking(-0.5).foregroundStyle(Daybook.ink)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier(titleID)
                 if let subtitle {
                     Text(subtitle).font(.subheadline).foregroundStyle(Daybook.muted)
@@ -121,9 +121,18 @@ struct AppSectionTitle: View {
     var trailing: String?
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(.headline, weight: .semibold)).foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .bold))
+                .tracking(1.1)
+                .foregroundStyle(Daybook.ink)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
-            if let trailing { Text(trailing).font(.subheadline).foregroundStyle(SetupTheme.muted) }
+            if let trailing {
+                Text(trailing)
+                    .font(.footnote.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundStyle(SetupTheme.muted)
+            }
         }
     }
 }
@@ -144,7 +153,8 @@ struct PeptideBadge: View {
     var body: some View {
         let tint = color.color
         Text(monogram)
-            .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
+            .font(.system(size: size * 0.34, weight: .bold))
+            .tracking(0.5)
             .foregroundStyle(dimmed ? SetupTheme.muted : tint)
             .frame(width: size, height: size)
             .background((dimmed ? SetupTheme.tile : tint.opacity(0.14)), in: Circle())

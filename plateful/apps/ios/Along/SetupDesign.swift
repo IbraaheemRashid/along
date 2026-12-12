@@ -16,9 +16,9 @@ enum SetupTheme {
 }
 
 private struct SetupTitleFont: ViewModifier {
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 34
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 32
     func body(content: Content) -> some View {
-        content.font(.system(size: size, weight: .regular, design: .serif)).tracking(-0.8)
+        content.font(.system(size: size, weight: .bold)).tracking(-0.5)
     }
 }
 
@@ -562,7 +562,7 @@ struct SetupSignInSheet: View {
                         .accessibilityLabel("Sign in with Apple")
                         .accessibilityIdentifier("setup.sign-in.apple")
                         provider("Sign in with Google", identifier: "google", filled: false) {
-                            Text("G").font(.system(size: 19, weight: .bold, design: .rounded))
+                            Text("G").font(.system(size: 19, weight: .bold))
                                 .foregroundStyle(LinearGradient(colors: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.92, green: 0.26, blue: 0.21), Color(red: 0.98, green: 0.74, blue: 0.02), Color(red: 0.2, green: 0.66, blue: 0.33)], startPoint: .topLeading, endPoint: .bottomTrailing))
                         } action: {
                             Task {

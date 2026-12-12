@@ -29,7 +29,7 @@ enum Theme {
 private struct AlongTitle: ViewModifier {
     @ScaledMetric private var size: CGFloat
     init(_ size: CGFloat) { _size = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle) }
-    func body(content: Content) -> some View { content.font(.system(size: size, weight: .medium, design: .serif)) }
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: .bold)).tracking(-0.5) }
 }
 extension View {
     func alongTitle(_ size: CGFloat = 34) -> some View { modifier(AlongTitle(size)) }
@@ -40,7 +40,7 @@ struct PrimaryButton: View {
     var action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) { Text(title).font(.system(.headline, design: .rounded)).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 8); Image(systemName: symbol).font(.headline) }
+            HStack(spacing: 10) { Text(title).font(.headline).fixedSize(horizontal: false, vertical: true); Spacer(minLength: 8); Image(systemName: symbol).font(.headline) }
                 .padding(.horizontal, 22).padding(.vertical, 16).frame(minHeight: 56).foregroundStyle(Daybook.onCobalt)
                 .background(Theme.plum, in: RoundedRectangle(cornerRadius: 19))
         }.buttonStyle(SetupPressStyle())
@@ -59,7 +59,7 @@ struct DemoBadge: View {
     @Environment(JournalStore.self) private var store
     var body: some View {
         Text(store.journal.hasSampleData ? "SAMPLE JOURNEY" : store.journal.isDesignPreview == true ? "DESIGN PREVIEW" : "ON THIS DEVICE")
-            .font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.1)
+            .font(.system(size: 9, weight: .bold)).tracking(1.1)
             .padding(.horizontal, 9).padding(.vertical, 6).foregroundStyle(Theme.accent)
             .background(Theme.lilac.opacity(0.35), in: Capsule())
     }
@@ -69,7 +69,7 @@ struct SectionLabel: View {
     var subtitle: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(.title3, design: .rounded, weight: .semibold))
+            Text(title).font(.system(.title3, weight: .bold))
             if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(Theme.secondaryInk) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -92,7 +92,7 @@ struct QuietEmpty: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(Theme.accent).frame(width: 68, height: 68).background(Theme.lilac.opacity(0.4), in: Circle())
-            Text(title).font(.system(.title3, design: .rounded, weight: .semibold))
+            Text(title).font(.system(.title3, weight: .bold))
             Text(detail).font(.subheadline).foregroundStyle(Theme.secondaryInk).multilineTextAlignment(.center)
         }.padding(10).frame(maxWidth: .infinity).card()
     }
@@ -102,7 +102,7 @@ struct AlongIcon: View {
     var symbol: String
     var apricot = false
     var body: some View {
-        Image(systemName: symbol).font(.system(.title3, design: .rounded))
+        Image(systemName: symbol).font(.title3)
             .foregroundStyle(Theme.accent).frame(width: 44, height: 44)
             .background(apricot ? Theme.softApricot : Theme.softAccent, in: RoundedRectangle(cornerRadius: 14))
             .accessibilityHidden(true)
@@ -125,7 +125,7 @@ struct AlongSection<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.system(.headline, design: .rounded)).foregroundStyle(Theme.accent)
+            Text(title).font(.headline).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 14, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading).card(padding: 18)
         }

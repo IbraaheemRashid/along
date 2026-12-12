@@ -188,8 +188,8 @@ private struct AlongSmallWidgetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text("Today")
-                            .font(.system(.title3, design: .serif, weight: .regular))
-                            .tracking(-0.4)
+                            .font(.system(.title3, weight: .bold))
+                            .tracking(-0.3)
                             .foregroundStyle(WidgetDaybook.ink)
                         if entry.hideCompoundNames {
                             Image(systemName: "lock.fill")
@@ -367,8 +367,8 @@ private struct AlongMediumWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
                 Text("Today")
-                    .font(.system(.title3, design: .serif, weight: .regular))
-                    .tracking(-0.4)
+                    .font(.system(.title3, weight: .bold))
+                    .tracking(-0.3)
                     .foregroundStyle(WidgetDaybook.ink)
                 if entry.hideCompoundNames {
                     Image(systemName: "lock.fill")
@@ -632,7 +632,7 @@ private struct AlongAccessoryRectangularView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text("Along")
-                        .font(.system(.caption, design: .serif, weight: .semibold))
+                        .font(.system(.caption, weight: .bold))
                     if snapshot.scheduledToday > 0 {
                         Text("· \(snapshot.recordedToday)/\(snapshot.scheduledToday)")
                             .font(.caption2)

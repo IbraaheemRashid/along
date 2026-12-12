@@ -193,7 +193,8 @@ struct DoseSheet: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(peptide?.name ?? (isExtraMode ? "Choose a peptide" : "Log a dose"))
-                        .font(.system(.title3, design: .serif))
+                        .font(.system(.title3, weight: .bold))
+                        .tracking(-0.2)
                         .foregroundStyle(Daybook.ink)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)

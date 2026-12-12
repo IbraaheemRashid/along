@@ -253,8 +253,8 @@ private struct WeightTrendCard: View {
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Text(formatted(value(reading)))
-                                .font(.system(size: headlineFigure, weight: .regular, design: .serif))
-                                .tracking(-0.8)
+                                .font(.system(size: headlineFigure, weight: .bold))
+                                .tracking(-0.6)
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
                                 .foregroundStyle(Daybook.ink)
@@ -788,7 +788,8 @@ struct ProtocolAdherenceCard: View {
                     if adherence.scheduledThisWeek > 0 {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text("\(adherence.recordedThisWeek) of \(adherence.scheduledThisWeek)")
-                                .font(.system(size: figureSize, weight: .regular, design: .serif))
+                                .font(.system(size: figureSize, weight: .bold))
+                                .tracking(-0.5)
                                 .monospacedDigit()
                                 .foregroundStyle(Daybook.ink)
                                 .contentTransition(.numericText())
@@ -811,7 +812,8 @@ struct ProtocolAdherenceCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("\(adherence.totalTakenDoses) \(adherence.totalTakenDoses == 1 ? "dose" : "doses") recorded")
-                            .font(.system(size: figureSize * 0.72, weight: .regular, design: .serif))
+                            .font(.system(size: figureSize * 0.72, weight: .bold))
+                            .tracking(-0.4)
                             .monospacedDigit()
                             .foregroundStyle(Daybook.ink)
                             .contentTransition(.numericText())
@@ -853,7 +855,7 @@ struct WeeklySummaryCard: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("This week in Along")
-                    .font(.system(.headline, design: .serif))
+                    .font(.system(.headline, weight: .bold))
                     .foregroundStyle(Daybook.ink)
                 Spacer(minLength: 8)
                 Text("\(summary.takenCount) \(summary.takenCount == 1 ? "dose" : "doses")")
