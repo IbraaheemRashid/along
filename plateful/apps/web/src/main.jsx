@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   createDoseLog,
@@ -11,6 +11,7 @@ import {
 } from './model.mjs';
 import { LEGAL_ROUTES, resolveRoute, routePath, routeTitle } from './routes.mjs';
 import { legalDocuments, SUPPORT_EMAIL } from './legalContent.mjs';
+import { joinWaitlist, waitlistConfiguration } from './waitlist.mjs';
 import './style.css';
 
 const demoOnly = new URLSearchParams(window.location.search).get('demo') === '1';
@@ -672,34 +673,171 @@ function LandingPage({ onNavigate }) {
           </div>
         </div>
 
-        <div className="waitlist-card">
-          <span className="badge-circle waitlist-icon">
-            <Icon name="clock" size={22} />
-          </span>
-          <h3>Launch updates opening soon.</h3>
-          <p>
-            A launch waitlist will open once App Store release prep is complete. Until then, you can
-            explore the preview or review our legal policies.
-          </p>
-          <div className="preview-waitlist">
-            <div className="email-placeholder" aria-hidden="true">
-              Email signups are currently closed
-            </div>
-            <button type="button" className="button button-primary" disabled>
-              Signups opening soon <Icon name="arrow" size={16} />
-            </button>
-            <p>Preview only. No email is collected and you have not joined a waitlist.</p>
-          </div>
-          <a href="#preview" className="text-button">
-            Try the Daybook preview instead <Icon name="arrow" size={14} />
-          </a>
-        </div>
+        <WaitlistCard />
       </section>
 
       <div className="site-shell">
         <SiteFooter onNavigate={onNavigate} />
       </div>
     </>
+  );
+}
+
+function WaitlistCard() {
+  const config = useMemo(() => waitlistConfiguration(import.meta.env || {}), []);
+  const [email, setEmail] = useState('');
+  const [consent, setConsent] = useState(false);
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const widgetHostRef = useRef(null);
+  const widgetIdRef = useRef(null);
+
+  useEffect(() => {
+    if (!config.enabled) return undefined;
+    let cancelled = false;
+    const mountWidget = () => {
+      if (cancelled || !widgetHostRef.current || !window.turnstile || widgetIdRef.current !== null) return;
+      widgetIdRef.current = window.turnstile.render(widgetHostRef.current, {
+        sitekey: config.key,
+        action: 'waitlist',
+        callback: value => setToken(value || ''),
+        'expired-callback': () => setToken(''),
+        'error-callback': () => setToken(''),
+      });
+    };
+    if (window.turnstile) {
+      mountWidget();
+    } else {
+      const existing = document.querySelector('script[data-along-turnstile="1"]');
+      const script = existing || document.createElement('script');
+      if (!existing) {
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.dataset.alongTurnstile = '1';
+        document.head.appendChild(script);
+      }
+      script.addEventListener('load', mountWidget);
+      return () => {
+        cancelled = true;
+        script.removeEventListener('load', mountWidget);
+        if (window.turnstile && widgetIdRef.current !== null) {
+          window.turnstile.remove(widgetIdRef.current);
+          widgetIdRef.current = null;
+        }
+      };
+    }
+    return () => {
+      cancelled = true;
+      if (window.turnstile && widgetIdRef.current !== null) {
+        window.turnstile.remove(widgetIdRef.current);
+        widgetIdRef.current = null;
+      }
+    };
+  }, [config.enabled, config.key]);
+
+  const handleSubmit = async e => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const message = await joinWaitlist({ config, email, consent, token });
+      setStatus(message);
+      setEmail('');
+      setConsent(false);
+      setToken('');
+      if (window.turnstile && widgetIdRef.current !== null) {
+        window.turnstile.reset(widgetIdRef.current);
+      }
+    } catch (err) {
+      setError(err?.message || 'We could not save your interest. Please try again later.');
+      if (window.turnstile && widgetIdRef.current !== null) {
+        window.turnstile.reset(widgetIdRef.current);
+        setToken('');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!config.enabled) {
+    return (
+      <div className="waitlist-card">
+        <span className="badge-circle waitlist-icon">
+          <Icon name="clock" size={22} />
+        </span>
+        <h3>Launch updates opening soon.</h3>
+        <p>
+          A launch waitlist will open once App Store release prep is complete. Until then, you can
+          explore the preview or review our legal policies.
+        </p>
+        <div className="preview-waitlist">
+          <div className="email-placeholder" aria-hidden="true">
+            Email signups are currently closed
+          </div>
+          <button type="button" className="button button-primary" disabled>
+            Signups opening soon <Icon name="arrow" size={16} />
+          </button>
+          <p>Preview only. No email is collected and you have not joined a waitlist.</p>
+        </div>
+        <a href="#preview" className="text-button">
+          Try the Daybook preview instead <Icon name="arrow" size={14} />
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="waitlist-card">
+      <span className="badge-circle waitlist-icon">
+        <Icon name="clock" size={22} />
+      </span>
+      <h3>Get notified when Along launches.</h3>
+      <p>
+        One email when Along is available on the App Store. No spam, no payment taken.
+      </p>
+      <form className="preview-waitlist waitlist-form" onSubmit={handleSubmit} noValidate>
+        <label className="sr-only" htmlFor="waitlist-email">Email address</label>
+        <input
+          id="waitlist-email"
+          type="email"
+          className="waitlist-input"
+          autoComplete="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+          required
+        />
+        <label className="waitlist-consent">
+          <input
+            type="checkbox"
+            checked={consent}
+            onChange={e => setConsent(e.target.checked)}
+          />
+          <span>
+            I agree to receive the Along launch email under the{' '}
+            <a href={config.privacy} target="_blank" rel="noreferrer">Privacy Policy</a>.
+          </span>
+        </label>
+        <div className="waitlist-turnstile" ref={widgetHostRef} />
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={busy || !email.trim() || !consent || !token}
+        >
+          {busy ? 'Sending…' : 'Join launch list'} <Icon name="arrow" size={16} />
+        </button>
+        {error ? <p className="waitlist-feedback waitlist-error" role="alert">{error}</p> : null}
+        {status ? <p className="waitlist-feedback waitlist-success" role="status">{status}</p> : null}
+      </form>
+      <a href="#preview" className="text-button">
+        Try the Daybook preview instead <Icon name="arrow" size={14} />
+      </a>
+    </div>
   );
 }
 

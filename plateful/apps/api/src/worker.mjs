@@ -1,10 +1,10 @@
 import { APIError, checkOrigin, isLocalDemo, json, readJSON } from './http.mjs';
-import { ask } from './ask.mjs';
+import { ask, isAskConfigured } from './ask.mjs';
 import { anonymousSession } from './auth.mjs';
 import { entitlements, billingWebhook } from './billing.mjs';
 import { journey, saveCheckIn, saveMilestone, reflect } from './journal.mjs';
 import { analyticsConfigured, sendToTinybird, validateEvent, validateMilestone } from './events.mjs';
-import { joinWaitlist, pruneWaitlist } from './waitlist.mjs';
+import { joinWaitlist, pruneWaitlist, waitlistConfigured } from './waitlist.mjs';
 
 const routes = new Map([
   ['/ask', 'POST'], ['/health', 'GET'], ['/api/auth/sign-in/anonymous', 'POST'],
@@ -14,15 +14,20 @@ const routes = new Map([
   ['/.well-known/apple-app-site-association', 'GET'],
 ]);
 
-function appleAppSiteAssociation(env) {
+function appleAppSiteConfig(env) {
   const teamId = typeof env.APPLE_TEAM_ID === 'string' ? env.APPLE_TEAM_ID.trim() : '';
   const bundleId = typeof env.APPLE_BUNDLE_ID === 'string' && env.APPLE_BUNDLE_ID.trim()
     ? env.APPLE_BUNDLE_ID.trim()
     : 'dev.along.prototype';
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(bundleId)) {
-    throw new APIError(404, 'not_found', 'Route not found.');
+    return null;
   }
-  const appId = `${teamId}.${bundleId}`;
+  return `${teamId}.${bundleId}`;
+}
+
+function appleAppSiteAssociation(env) {
+  const appId = appleAppSiteConfig(env);
+  if (!appId) throw new APIError(404, 'not_found', 'Route not found.');
   return json({
     applinks: {
       details: [
@@ -50,9 +55,32 @@ async function route(request, env) {
     case '/ask': return ask(request, env);
     case '/health': {
       const demo = isLocalDemo(request, env);
-      return json({ service: 'along-api', version: 1, mode: demo ? 'demo' : 'unconfigured',
-        status: demo ? 'ok' : 'setup_required', liveReady: false,
-        notice: demo ? 'Local sample data; no live AI, billing or account.' : 'Live app services are disabled.' }, demo ? 200 : 503);
+      if (demo) {
+        return json({
+          service: 'along-api', version: 1, mode: 'demo',
+          status: 'ok', liveReady: false,
+          notice: 'Local sample data; no live AI, billing or account.',
+        }, 200);
+      }
+      const isLiveEnv = ['staging', 'production'].includes(env.APP_ENV);
+      const features = {
+        analytics: analyticsConfigured(env),
+        ask: isAskConfigured(env),
+        waitlist: waitlistConfigured(env),
+        universalLinks: Boolean(appleAppSiteConfig(env)),
+      };
+      const liveReady = isLiveEnv && Object.values(features).some(Boolean);
+      return json({
+        service: 'along-api',
+        version: 1,
+        mode: liveReady ? env.APP_ENV : 'unconfigured',
+        status: liveReady ? 'ok' : 'setup_required',
+        liveReady,
+        features,
+        notice: liveReady
+          ? 'Configured Along Worker services are active.'
+          : 'Live app services are disabled.',
+      }, liveReady ? 200 : 503);
     }
     case '/api/auth/sign-in/anonymous': return anonymousSession(request, env);
     case '/me/entitlements': return entitlements(request, env);

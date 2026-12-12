@@ -65,3 +65,17 @@ test('Model prose, malformed replies and unknown topics never reach the iPhone',
     await assert.rejects(ask(request('/ask', payload, { headers }), env, upstream(content, [])), { status: 503 });
   }
 });
+test('JWT payloads with UTF-8 display names and unpadded base64url segments decode cleanly', async () => {
+  const utf8Claims = { ...claims, name: 'José Müller 🧬', pad: 'x' };
+  const encoded = Buffer.from(JSON.stringify(utf8Claims), 'utf8').toString('base64url');
+  assert.notEqual(encoded.length % 4, 0, 'Test token should exercise unpadded base64url decoding');
+  const utf8Token = 'h.' + encoded + '.sig';
+  const calls = [];
+  const result = await ask(
+    request('/ask', payload, { headers: { authorization: 'Bearer ' + utf8Token } }),
+    env,
+    upstream('lastSite', calls),
+  );
+  assert.deepEqual(await result.json(), { topic: 'lastSite' });
+  assert.equal(calls.length, 2);
+});

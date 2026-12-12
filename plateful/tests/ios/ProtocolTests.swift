@@ -52,6 +52,8 @@ import Foundation
         expect(AskService.endpoint(from: ["ALONG_ASK_URL": "http://api.along.app/ask"]) == nil, "Non-HTTPS Ask URL stays disabled")
         expect(AskService.endpoint(from: ["ALONG_ASK_URL": "https://localhost/ask"]) == nil, "Localhost Ask URL stays disabled")
         expect(AskService.endpoint(from: ["ALONG_ASK_URL": " https://api.along.app/ask "])?.absoluteString == "https://api.along.app/ask", "Valid public HTTPS Ask URL resolves cleanly")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": "https://api.along.app"])?.absoluteString == "https://api.along.app/ask", "Base HTTPS Worker URL appends /ask cleanly")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": "https://api.along.app/"])?.absoluteString == "https://api.along.app/ask", "Trailing-slash base Worker URL appends /ask cleanly")
 
         // Schedules
         expect(ProtocolSchedule.weekday(of: "2026-11-04") == 4, "Day keys resolve to the right weekday")

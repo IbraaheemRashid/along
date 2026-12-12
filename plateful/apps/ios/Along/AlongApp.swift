@@ -240,9 +240,17 @@ struct RootView: View {
         }
         .preferredColorScheme(colorScheme)
         .task(id: ObjectIdentifier(billing)) { await billing.start() }
+        .task(id: auth.user?.id) {
+            guard !previewAccess, !store.journal.hasSampleData else { return }
+            billing.syncIdentity(userID: auth.user?.id)
+        }
         .task(id: store.journal.hasOnboarded) {
             if store.journal.hasOnboarded {
                 _ = await attribution.capture(from: store.journal.setupProfile ?? store.setup)
+                if !previewAccess, !store.journal.hasSampleData {
+                    let attributes = await attribution.campaignAttributes()
+                    billing.syncAttributes(attributes)
+                }
             }
         }
         .task(id: ObjectIdentifier(cloudSync)) { await cloudSync.prepare() }

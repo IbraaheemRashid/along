@@ -13,7 +13,7 @@ test('live, staging, unset and remotely hosted demo configurations cannot access
   for (const [path, body] of endpoints) assert.equal((await call(path, body, demoEnv, { base: 'https://along.example.com' })).status, 503);
 });
 
-test('health identifies demo and setup-required modes without revealing secrets', async () => {
+test('health identifies demo, setup-required and live-configured modes without revealing secrets', async () => {
   const demo = await call('/health');
   assert.equal(demo.body.service, 'along-api');
   assert.equal(demo.body.mode, 'demo');
@@ -21,7 +21,26 @@ test('health identifies demo and setup-required modes without revealing secrets'
   const live = await call('/health', undefined, { APP_ENV: 'production', OPENROUTER_API_KEY: 'private-secret' });
   assert.equal(live.status, 503);
   assert.equal(live.body.mode, 'unconfigured');
+  assert.equal(live.body.liveReady, false);
   assert(!JSON.stringify(live.body).includes('private-secret'));
+  const configured = await call('/health', undefined, {
+    APP_ENV: 'production',
+    TINYBIRD_ENABLED: 'true',
+    TINYBIRD_APPEND_TOKEN: 'secret-tb-token',
+    APPLE_TEAM_ID: 'AB12CD34EF',
+  });
+  assert.equal(configured.status, 200);
+  assert.equal(configured.body.mode, 'production');
+  assert.equal(configured.body.status, 'ok');
+  assert.equal(configured.body.liveReady, true);
+  assert.deepEqual(configured.body.features, {
+    analytics: true,
+    ask: false,
+    waitlist: false,
+    universalLinks: true,
+  });
+  assert(!JSON.stringify(configured.body).includes('secret-tb-token'));
+  assert(!JSON.stringify(configured.body).includes('AB12CD34EF'));
 });
 
 test('demo identity and entitlement cannot be mistaken for paid access or real sessions', async () => {

@@ -31,6 +31,9 @@ final class BillingStore {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var executingStorePurchase = false
     @ObservationIgnored private var superwall: SuperwallBillingBridge?
+    @ObservationIgnored private var pendingUserID: String?
+    @ObservationIgnored private var hasPendingIdentity = false
+    @ObservationIgnored private var pendingAttributes: [String: String] = [:]
 
     private let onVerifiedPurchase: () -> Void
 
@@ -57,6 +60,12 @@ final class BillingStore {
             return
         }
         superwall = SuperwallBillingBridge(store: self, configuration: config)
+        if hasPendingIdentity {
+            superwall?.syncIdentity(userID: pendingUserID)
+        }
+        if !pendingAttributes.isEmpty {
+            superwall?.syncAttributes(pendingAttributes)
+        }
         updatesTask = Task { [weak self] in
             for await update in Transaction.updates {
                 guard !Task.isCancelled else { return }
@@ -149,6 +158,21 @@ final class BillingStore {
     }
 
     var usesSuperwallDashboard: Bool { configuration.value?.usesSuperwallDashboard == true }
+
+    /// Keeps Superwall's audience/experiment identity aligned with the signed-in Firebase UID.
+    /// Does not grant or revoke entitlements (StoreKit 2 remains the sole source of truth).
+    func syncIdentity(userID: String?) {
+        pendingUserID = userID
+        hasPendingIdentity = true
+        superwall?.syncIdentity(userID: userID)
+    }
+
+    /// Forwards approved non-sensitive campaign attributes to Superwall when configured.
+    func syncAttributes(_ attributes: [String: String]) {
+        guard !attributes.isEmpty else { return }
+        pendingAttributes.merge(attributes) { _, new in new }
+        superwall?.syncAttributes(attributes)
+    }
 
     /// Used exclusively by Superwall's PurchaseController. Never call Superwall again from here.
     func purchaseFromController(productID: String) async -> BillingOutcome {

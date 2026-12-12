@@ -36,7 +36,11 @@ enum AskService {
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
             return nil
         }
-        return url
+        let normalizedPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if normalizedPath == "ask" || normalizedPath.hasSuffix("/ask") {
+            return url
+        }
+        return url.appending(path: "ask")
     }
 
     static func answer(_ question: String, previous: AskTopic?, online: Bool, accountID: String?) async throws -> Answer {

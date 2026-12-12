@@ -934,6 +934,13 @@ struct SetupFlowView: View {
             analytics.track(.paywallViewed)
             guard billing.usesSuperwallDashboard else { return }
             _ = await billing.presentOnboardingPaywall()
+            if billing.isEntitled {
+                await completePaidSetup()
+            }
+        }
+        .onChange(of: billing.isEntitled) { _, entitled in
+            guard step == .paywall, entitled else { return }
+            Task { await completePaidSetup() }
         }
     }
 

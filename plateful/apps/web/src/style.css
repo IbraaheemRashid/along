@@ -1009,6 +1009,50 @@ h3 {
   color: var(--muted);
 }
 
+.waitlist-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 15px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+
+.waitlist-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: left;
+}
+
+.waitlist-consent input {
+  margin-top: 3px;
+}
+
+.waitlist-turnstile {
+  margin-top: 12px;
+}
+
+.waitlist-feedback {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 10px 0 0;
+}
+
+.waitlist-error {
+  color: #a63429;
+}
+
+.waitlist-success {
+  color: var(--cobalt);
+}
+
 .site-footer {
   border-top: 1px solid var(--edge);
   padding: 28px 0 44px;

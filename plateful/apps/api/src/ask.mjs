@@ -20,17 +20,29 @@ const topics = {
   unknown: 'anything outside the supported topics, or ambiguous',
 };
 
-function configured(env) {
-  return env.ASK_ENABLED === 'true' && ['staging', 'production'].includes(env.APP_ENV)
+export function isAskConfigured(env) {
+  return Boolean(
+    env.ASK_ENABLED === 'true' && ['staging', 'production'].includes(env.APP_ENV)
     && env.AI_GATEWAY_BODY_LOGGING_DISABLED === 'true' && env.ASK_LIMIT?.limit
     && env.FIREBASE_PROJECT_ID && env.FIREBASE_WEB_API_KEY && env.OPENROUTER_API_KEY
     && /^[a-f0-9]{32}$/.test(env.AI_GATEWAY_ACCOUNT_ID ?? '')
     && /^[a-zA-Z0-9_-]+$/.test(env.AI_GATEWAY_NAME ?? '') && env.AI_GATEWAY_TOKEN
-    && /^deepseek\/[a-zA-Z0-9.:-]+$/.test(env.ASK_MODEL ?? '');
+    && /^deepseek\/[a-zA-Z0-9.:-]+$/.test(env.ASK_MODEL ?? '')
+  );
 }
 
 const unauthorized = () => new APIError(401, 'sign_in_required', 'Sign in to ask an online question.');
 const unavailable = () => new APIError(503, 'ask_unavailable', 'Online questions are unavailable.');
+
+function decodeJwtPayload(segment) {
+  if (typeof segment !== 'string' || !segment || !/^[A-Za-z0-9_-]+$/.test(segment)) throw unauthorized();
+  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
 
 // Account lookup verifies the signed token. Bind it to this project and the returned UID.
 async function member(request, env, send) {
@@ -39,7 +51,7 @@ async function member(request, env, send) {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) throw unauthorized();
-    claims = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    claims = decodeJwtPayload(parts[1]);
   } catch { throw unauthorized(); }
   if (claims?.aud !== env.FIREBASE_PROJECT_ID || claims?.iss !== 'https://securetoken.google.com/' + env.FIREBASE_PROJECT_ID
       || typeof claims?.sub !== 'string' || !claims.sub || claims.sub.length > 128) throw unauthorized();
@@ -56,7 +68,7 @@ async function member(request, env, send) {
 }
 
 export async function ask(request, env, send = fetch) {
-  if (!configured(env)) throw unavailable();
+  if (!isAskConfigured(env)) throw unavailable();
   const data = await readJSON(request, 8192);
   exactKeys(data, ['question', 'previous', 'consent']);
   if (data.consent !== true) throw new APIError(400, 'consent_required', 'Online questions require consent.');

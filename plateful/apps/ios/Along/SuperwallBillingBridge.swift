@@ -11,6 +11,7 @@ final class SuperwallBillingBridge: PurchaseController {
     static let isAvailable = true
     private weak var store: BillingStore?
     private let configuration: BillingConfiguration
+    private var identifiedUserID: String?
 
     init(store: BillingStore, configuration: BillingConfiguration) {
         self.store = store
@@ -28,8 +29,28 @@ final class SuperwallBillingBridge: PurchaseController {
         }
     }
 
-    /// Presents the Superwall dashboard paywall for A/B price tests. Falls back
-    /// to false when Superwall is not configured so the SwiftUI paywall can show.
+    func syncIdentity(userID: String?) {
+        guard configuration.usesSuperwallDashboard else { return }
+        let trimmed = userID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        guard normalized != identifiedUserID else { return }
+        identifiedUserID = normalized
+        if let normalized {
+            Superwall.shared.identify(userId: normalized)
+        } else {
+            Superwall.shared.reset()
+        }
+        synchronizeStatus()
+    }
+
+    func syncAttributes(_ attributes: [String: String]) {
+        guard configuration.usesSuperwallDashboard, !attributes.isEmpty else { return }
+        Superwall.shared.setUserAttributes(attributes)
+    }
+
+    /// Presents the Superwall dashboard paywall for A/B price tests. Waits for
+    /// presentation/dismissal and refreshes StoreKit entitlements before returning
+    /// so verified purchases can unlock onboarding immediately.
     @discardableResult
     func presentOnboardingPaywall() async -> Bool {
         guard configuration.usesSuperwallDashboard else { return false }
@@ -37,16 +58,35 @@ final class SuperwallBillingBridge: PurchaseController {
             await Superwall.shared.refreshConfiguration()
         }
         guard Superwall.shared.configurationStatus == .configured else { return false }
+        let handler = PaywallPresentationHandler()
         return await withCheckedContinuation { continuation in
             var resumed = false
-            Superwall.shared.register(placement: BillingConfiguration.onboardingPlacement) {
-                if !resumed { resumed = true; continuation.resume(returning: true) }
+            var presented = false
+            func finish(_ value: Bool) {
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: value)
             }
-            // If Superwall skips the paywall (no assignment), still report presented=false
-            // so Along can show the native fallback. Wait briefly for a presentation.
+            handler.onPresent { _ in
+                presented = true
+            }
+            handler.onDismiss { [weak self] _, _ in
+                Task { @MainActor in
+                    await self?.store?.refresh()
+                    finish(presented)
+                }
+            }
+            handler.onSkip { _ in
+                finish(false)
+            }
+            handler.onError { _ in
+                finish(false)
+            }
+            Superwall.shared.register(placement: BillingConfiguration.onboardingPlacement, handler: handler)
+            // Safety fallback if Superwall never emits present/skip/error (e.g. stalled network).
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
-                if !resumed { resumed = true; continuation.resume(returning: Superwall.shared.isPaywallPresented) }
+                try? await Task.sleep(for: .seconds(5))
+                if !presented { finish(false) }
             }
         }
     }
@@ -126,6 +166,8 @@ final class SuperwallBillingBridge {
     static let isAvailable = false
     init(store: BillingStore, configuration: BillingConfiguration) {}
     func synchronizeStatus() {}
+    func syncIdentity(userID: String?) {}
+    func syncAttributes(_ attributes: [String: String]) {}
     @discardableResult func presentOnboardingPaywall() async -> Bool { false }
     func purchase(_ product: Product) async -> BillingOutcome {
         .failed(BillingFailure.unavailable.localizedDescription)
