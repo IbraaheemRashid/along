@@ -10,6 +10,7 @@ struct MedalArt: View {
     private var enamel: Color {
         guard lit else { return Color(red: 0.82, green: 0.83, blue: 0.79) }
         return switch medal.series {
+        case .wellbeing: Color(red: 0.62, green: 0.22, blue: 0.36)
         case .goal: Color(red: 0.12, green: 0.35, blue: 0.36)
         case .days: Color(red: 0.13, green: 0.26, blue: 0.65)
         case .weeks: Color(red: 0.03, green: 0.45, blue: 0.39)

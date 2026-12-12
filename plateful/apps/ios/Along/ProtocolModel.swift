@@ -204,6 +204,31 @@ struct PreviousSchedule: Codable, Equatable {
     var isPaused: Bool
 }
 
+/// A user-entered, inclusive span of civil days. A break masks scheduled
+/// slots without changing the original interval anchor or any dose records.
+struct PlannedBreak: Codable, Equatable, Identifiable {
+    static let limit = 100
+    let startKey: String
+    let endKey: String
+    var id: String { startKey }
+
+    var isValid: Bool {
+        DayIdentity.isValid(startKey) && DayIdentity.isValid(endKey) && startKey <= endKey
+    }
+    func contains(_ day: String) -> Bool { startKey <= day && day <= endKey }
+
+    var dateLabel: String {
+        let first = DayIdentity.formatted(key: startKey, rawDate: .now)
+        if startKey == endKey { return first }
+        return "\(first) – \(DayIdentity.formatted(key: endKey, rawDate: .now))"
+    }
+
+    static func valid(_ entries: [PlannedBreak]) -> Bool {
+        entries.count <= limit && entries.allSatisfy(\.isValid)
+            && zip(entries, entries.dropFirst()).allSatisfy { $0.endKey < $1.startKey }
+    }
+}
+
 struct TrackedPeptide: Codable, Identifiable, Equatable {
     static let nameLimit = 40
     static let noteLimit = 300
@@ -228,6 +253,26 @@ struct TrackedPeptide: Codable, Identifiable, Equatable {
     var previousSchedules: [PreviousSchedule]?
     /// Older journals follow the device reminder preference for every scheduled peptide.
     var doseRemindersEnabled: Bool?
+    var plannedBreaks: [PlannedBreak]?
+
+    func plannedBreak(on day: String) -> PlannedBreak? {
+        plannedBreaks?.first { $0.contains(day) }
+    }
+
+    func replacingBreak(_ original: PlannedBreak?, with replacement: PlannedBreak?) -> TrackedPeptide? {
+        guard original != nil || replacement != nil else { return nil }
+        var entries = plannedBreaks ?? []
+        if let original {
+            guard let index = entries.firstIndex(of: original) else { return nil }
+            entries.remove(at: index)
+        }
+        if let replacement { entries.append(replacement) }
+        entries.sort { $0.startKey < $1.startKey }
+        guard PlannedBreak.valid(entries) else { return nil }
+        var updated = self
+        updated.plannedBreaks = entries.isEmpty ? nil : entries
+        return updated
+    }
 
     func scheduleOn(_ day: String) -> PreviousSchedule {
         previousSchedules?.first { day < $0.until }
@@ -264,7 +309,7 @@ struct TrackedPeptide: Codable, Identifiable, Equatable {
     var isValid: Bool {
         JournalValidation.text(name, limit: Self.nameLimit, required: true)
             && JournalValidation.text(note, limit: Self.noteLimit)
-            && DayIdentity.isValid(startKey) && schedule.isValid && validHistory
+            && DayIdentity.isValid(startKey) && schedule.isValid && validHistory && PlannedBreak.valid(plannedBreaks ?? [])
             && amount.map { $0.isFinite && $0 > 0 && $0 <= Self.maximumAmount } ?? true
             && (batchExpiryKey.map(DayIdentity.isValid) ?? true)
     }
@@ -353,7 +398,7 @@ enum ProtocolSchedule {
 
     static func isDue(_ peptide: TrackedPeptide, on dayKey: String) -> Bool {
         let plan = peptide.scheduleOn(dayKey)
-        guard !plan.isPaused, dayKey >= plan.startKey, plan.schedule.isValid else { return false }
+        guard !plan.isPaused, dayKey >= plan.startKey, peptide.plannedBreak(on: dayKey) == nil, plan.schedule.isValid else { return false }
         switch plan.schedule.kind {
         case .unscheduled: return false
         case .daily: return true
@@ -773,6 +818,15 @@ struct SetupInjection: Codable, Equatable {
 }
 
 extension SetupDraft {
+    /// The preview uses the same schedule engine and start day as setup.
+    func previewWeek(starting key: String) -> [(key: String, scheduled: Bool)] {
+        let peptides = initialPeptides(startKey: key)
+        return (0..<7).compactMap { offset in
+            guard let day = ProtocolSchedule.key(key, adding: offset) else { return nil }
+            return (day, peptides.contains { ProtocolSchedule.isDue($0, on: day) })
+        }
+    }
+
     /// The person's own setup answers as a starting protocol. Amounts stay
     /// empty: only the person can enter a dose.
     func initialPeptides(startKey: String) -> [TrackedPeptide] {

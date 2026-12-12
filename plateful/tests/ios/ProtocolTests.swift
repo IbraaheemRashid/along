@@ -66,6 +66,35 @@ import Foundation
         expect(ProtocolSchedule.isDue(weekly, on: "2026-11-04") && !ProtocolSchedule.isDue(weekly, on: "2026-11-05"), "Weekday schedules follow the chosen days")
         let interval = TrackedPeptide(name: "TB-500", schedule: .every(3, at: morning), startKey: "2026-11-01")
         expect(ProtocolSchedule.isDue(interval, on: "2026-11-04") && !ProtocolSchedule.isDue(interval, on: "2026-11-05") && ProtocolSchedule.isDue(interval, on: "2026-11-07"), "Interval schedules count from the start date")
+        var planPreview = SetupDraft.example(at: .plan)
+        planPreview.compounds = ["BPC-157"]
+        planPreview.frequency = .varies
+        planPreview.peptideSchedules = ["BPC-157": .every(3, at: morning)]
+        let shown = planPreview.previewWeek(starting: "2026-12-30")
+        expect(shown.count == 7 && shown.filter(\.scheduled).map(\.key) == ["2026-12-30", "2027-01-02", "2027-01-05"], "Setup preview starts on today's date and respects intervals across year boundaries")
+        planPreview.frequency = .later
+        expect(planPreview.previewWeek(starting: "2026-12-30").allSatisfy { !$0.scheduled }, "Deferring scheduling never previews a dose")
+        let rest = PlannedBreak(startKey: "2026-11-03", endKey: "2026-11-05")
+        let interrupted = interval.replacingBreak(nil, with: rest)!
+        expect(!ProtocolSchedule.isDue(interrupted, on: "2026-11-04") && ProtocolSchedule.isDue(interrupted, on: "2026-11-07"), "Breaks do not shift interval schedules")
+        let resting = daily.replacingBreak(nil, with: rest)!
+        expect(["2026-11-03","2026-11-04","2026-11-05"].allSatisfy { !ProtocolSchedule.isDue(resting, on: $0) }, "A break includes its first and last day")
+        let loggedOnBreak = DoseLog(peptideID: daily.id, dayKey: "2026-11-04", scheduledTime: morning, takenAt: now)
+        let remainingRecords = ProtocolSchedule.slots(on: loggedOnBreak.dayKey, peptides: [resting, weekly], logs: [loggedOnBreak])
+        expect(remainingRecords.count == 2 && remainingRecords.contains { $0.log == loggedOnBreak } && remainingRecords.contains { $0.peptide.id == weekly.id && !$0.isExtra }, "One peptide's break keeps existing logs and other schedules")
+        expect(ProtocolSchedule.adherence(from: rest.startKey, to: rest.endKey, peptides: [resting], logs: [loggedOnBreak], now: now, timeZone: zone).due == 0, "Breaks do not add scheduled obligations")
+        expect(ProtocolSchedule.nextDose(after: now, peptides: [resting], logs: [], timeZone: zone)?.slot.dayKey == "2026-11-06", "Next due skips a planned break")
+        let earlier = PlannedBreak(startKey: "2026-11-02", endKey: "2026-11-02")
+        expect(resting.replacingBreak(nil, with: earlier)?.plannedBreaks == [earlier, rest], "Separate breaks are sorted")
+        expect(resting.replacingBreak(nil, with: rest) == nil && resting.replacingBreak(earlier, with: nil) == nil, "Overlaps and stale edits are rejected")
+        expect(resting.replacingBreak(rest, with: earlier)?.plannedBreaks == [earlier] && resting.replacingBreak(rest, with: nil) == daily, "Editing and removing a break leave the original plan intact")
+        expect(!PlannedBreak(startKey: "2026-11-07", endKey: "2026-11-03").isValid && !PlannedBreak(startKey: "2026-02-31", endKey: "2026-03-01").isValid, "Inverted and impossible dates fail validation")
+        var overlap = daily
+        overlap.plannedBreaks = [rest, rest]
+        expect(!overlap.isValid, "Overlapping breaks are rejected on restore")
+        let roundTripBreak = try JSONDecoder().decode(TrackedPeptide.self, from: JSONEncoder().encode(resting))
+        expect(roundTripBreak == resting && roundTripBreak.plannedBreak(on: "2026-11-04") == rest, "Breaks survive serialization")
+
         var paused = daily; paused.id = UUID(); paused.isPaused = true
         expect(!ProtocolSchedule.isDue(paused, on: "2026-11-04"), "Paused peptides are never due")
 

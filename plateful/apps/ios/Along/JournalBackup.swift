@@ -38,6 +38,9 @@ struct JournalBackup: Codable, Equatable {
         var requestedPeptides: [String]?
         var doseLogs: [DoseLog]?
         // Schema 3. Optional so schema 1 and 2 archives import with an empty Vault.
+        var vaultAlerts: [VaultAlert]?
+        var feelings: [FeelingEntry]?
+        var weightPlans: [WeightPlan]?
         var vaultVials: [VaultVial]?
         var bacWaterBottles: [BacWaterBottle]?
         var notes: [JournalNote]?
@@ -59,6 +62,9 @@ struct JournalBackup: Codable, Equatable {
             peptides = journal.peptides
             requestedPeptides = journal.requestedPeptides
             doseLogs = journal.doseLogs
+            vaultAlerts = journal.vaultAlerts
+            feelings = journal.feelings
+            weightPlans = journal.weightPlans
             vaultVials = journal.vaultVials; bacWaterBottles = journal.bacWaterBottles
             notes = journal.notes
             hasCompletedAppTutorial = journal.hasCompletedAppTutorial
@@ -130,6 +136,9 @@ struct JournalBackup: Codable, Equatable {
         restored.peptides = content.peptides
         restored.requestedPeptides = content.requestedPeptides
         restored.doseLogs = content.doseLogs
+        restored.vaultAlerts = content.vaultAlerts
+        restored.feelings = content.feelings
+        restored.weightPlans = content.weightPlans
         restored.vaultVials = content.vaultVials; restored.bacWaterBottles = content.bacWaterBottles
         restored.notes = content.notes
         restored.pinnedMedalID = content.pinnedMedalID
@@ -233,6 +242,14 @@ struct JournalBackup: Codable, Equatable {
             }
         }
 
+        let feelings = content.feelings ?? []
+        let plans = content.weightPlans ?? []
+        guard Vault.validAlerts(content.vaultAlerts),
+              feelings.count <= Self.maximumRecords, Set(feelings.map(\.dayKey)).count == feelings.count,
+              feelings.allSatisfy({ $0.isValid(now: now) }), plans.count <= 500,
+              plans.allSatisfy({ unique($0.id) && $0.isValid(now: now) }),
+              plans.map(\.startKey) == plans.map(\.startKey).sorted() else { throw Failure.invalidArchive }
+
         let vials = content.vaultVials ?? [], bottles = content.bacWaterBottles ?? [], notes = content.notes ?? []
         guard vials.count <= VaultVial.limit, bottles.count <= BacWaterBottle.limit, notes.count <= JournalNote.limit else { throw Failure.invalidArchive }
         for vial in vials {
@@ -295,14 +312,17 @@ struct JournalBackup: Codable, Equatable {
             guard let values = value as? [String], Set(values.map { lowercase ? $0.lowercased() : $0 }).count == values.count else { throw Failure.invalidArchive }
         }
         _ = try object(envelope, required: ["format", "schemaVersion", "exportedAt", "timeZoneID", "content"])
-        let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes"]
+        let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes", "feelings", "vaultAlerts", "weightPlans"]
         let schema = envelope["schemaVersion"] as? Int ?? 0
         let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides", "hasCompletedAppTutorial", "pinnedMedalID"]).union(schema >= 3 ? vaultKeys : []))
         for (key, required, optional, limit) in [
+            ("vaultAlerts", Set(["peptideName", "threshold"]), Set<String>(), maximumRecords),
+            ("feelings", Set(["dayKey", "ratings", "symptoms", "symptomFree", "note"]), Set<String>(), maximumRecords),
+            ("weightPlans", Set(["id", "kind", "startKey"]), Set(["baseline", "target", "lower", "upper"]), 500),
             ("vaultVials", Set(["id", "peptideID", "peptideName", "labelAmount", "labelUnit", "state", "addedKey", "note", "isSample"]),
-             Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey", "details"]), VaultVial.limit),
+             Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey", "details", "history"]), VaultVial.limit),
             ("bacWaterBottles", Set(["id", "sizeML", "state", "addedKey", "note", "isSample"]),
-             Set(["openedKey", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey", "details"]), BacWaterBottle.limit),
+             Set(["openedKey", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey", "details", "history"]), BacWaterBottle.limit),
             ("notes", Set(["id", "dateKey", "text", "isSample"]), Set(["peptideID"]), JournalNote.limit)
         ] {
             guard let raw = content[key] else { continue }
@@ -310,7 +330,13 @@ struct JournalBackup: Codable, Equatable {
             for entry in entries {
                 let record = try object(entry, required: required, optional: optional)
                 if let details = record["details"] {
-                    _ = try object(details, required: ["lot", "source", "location", "certificate"])
+                    _ = try object(details, required: ["lot", "source", "location", "certificate"], optional: ["priceMinor", "currency"])
+                }
+                if let history = record["history"] {
+                    guard let actions = history as? [Any], actions.count <= maximumRecords else { throw Failure.invalidArchive }
+                    for action in actions {
+                        _ = try object(action, required: ["dayKey", "kind"], optional: ["remainingML"])
+                    }
                 }
                 if let color = record["color"] {
                     guard let value = color as? String, PeptideColor(rawValue: value) != nil else { throw Failure.invalidArchive }
@@ -328,7 +354,7 @@ struct JournalBackup: Codable, Equatable {
             guard let entries = content[key] as? [Any], entries.count <= maximumRecords else { throw Failure.invalidArchive }
             for raw in entries {
                 let dateField = fields.contains("day") ? "dayKey" : "dateKey"
-                let entry = try object(raw, required: fields, optional: [dateField])
+                let entry = try object(raw, required: fields, optional: key == "weights" ? [dateField, "fromHealth"] : [dateField])
                 if let rawKey = entry[dateField] {
                     guard let dateKey = rawKey as? String, DayIdentity.isValid(dateKey) else { throw Failure.invalidArchive }
                 }
@@ -338,7 +364,11 @@ struct JournalBackup: Codable, Equatable {
         if let raw = content["peptides"] {
             guard let entries = raw as? [Any], entries.count <= TrackedPeptide.limit else { throw Failure.invalidArchive }
             for entry in entries {
-                let peptide = try object(entry, required: ["id", "name", "unit", "schedule", "startKey", "isPaused", "note", "isSample"], optional: ["amount", "batchExpiryKey", "color", "previousSchedules", "doseRemindersEnabled"])
+                let peptide = try object(entry, required: ["id", "name", "unit", "schedule", "startKey", "isPaused", "note", "isSample"], optional: ["amount", "batchExpiryKey", "color", "previousSchedules", "doseRemindersEnabled", "plannedBreaks"])
+                if let rawBreaks = peptide["plannedBreaks"] {
+                    guard let breaks = rawBreaks as? [Any], breaks.count <= PlannedBreak.limit else { throw Failure.invalidArchive }
+                    for item in breaks { _ = try object(item, required: ["startKey", "endKey"]) }
+                }
                 if let rawKey = peptide["batchExpiryKey"] {
                     guard let key = rawKey as? String, DayIdentity.isValid(key) else { throw Failure.invalidArchive }
                 }

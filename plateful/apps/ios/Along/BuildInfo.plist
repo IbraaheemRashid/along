@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Review and import the weigh-ins you choose from Apple Health into your Along weight history.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

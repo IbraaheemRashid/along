@@ -267,6 +267,21 @@ struct SettingsView: View {
             }
             .buttonStyle(SetupPressStyle())
             SettingsDivider()
+            NavigationLink { TrackerImportView() } label: {
+                SettingsRowLabel(title: "Import from a tracker", detail: "Review a CSV before adding records", symbol: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("settings.import")
+            SettingsDivider()
+            NavigationLink { TrackerExportView() } label: {
+                SettingsRowLabel(title: "Reports & spreadsheets", detail: "Share a PDF or CSV", symbol: "doc.text")
+            }
+            .accessibilityIdentifier("settings.reports")
+            SettingsDivider()
+            NavigationLink { AppleWeightImportView() } label: {
+                SettingsRowLabel(title: "Apple Health", detail: "Import weigh-ins", symbol: "heart")
+            }
+            .accessibilityIdentifier("settings.appleHealth")
+            SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
                 SettingsRowLabel(title: "Export readable summary", detail: "Plain text for your records", symbol: "square.and.arrow.up")
             }
@@ -548,7 +563,11 @@ struct PrivacyView: View {
             VStack(alignment: .leading, spacing: 16) {
                 privacyBlock(
                     title: "On this iPhone",
-                    body: "Peptides, dose logs, pin sites, notes, Vault records, optional weight and setup answers stay in the app’s private storage."
+                    body: "Along stores your protocol, injection sites, check-ins, notes, Vault records, weight plans and setup answers in the app’s private storage."
+                )
+                privacyBlock(
+                    title: "Apple Health",
+                    body: "With permission, Along reads weight when you request an import. Only the weigh-ins you confirm join your journal and can appear in exports and account backups. Along never writes to Apple Health."
                 )
                 privacyBlock(
                     title: "Cloud backup",
@@ -568,7 +587,7 @@ struct PrivacyView: View {
                 )
                 privacyBlock(
                     title: "Exports",
-                    body: "Backups you share are unencrypted. Delete local data clears this iPhone only — not App Store billing."
+                    body: "Shared backups, PDF reports and CSV files are unencrypted. Deleting local data clears this iPhone only."
                 )
                 if analytics.isEnabled {
                     UsageAnalyticsToggle()

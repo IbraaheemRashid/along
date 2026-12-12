@@ -1,5 +1,7 @@
 # Along — Pre-Submission Code-Level Compliance Audit Findings
 
+> **12 December 2026 update** — This audit describes an earlier build. Item 2 covered an unused capability. Along now uses HealthKit for a user-requested weight import, with read permission and an app-only entitlement. Follow the current signing runbook and verify the real permission prompt, import, backup disclosure and revoked access before release. Keep the retired dashboard excluded.
+
 > Grounded directly in inspection of `plateful/apps/ios/Along/*`, `plateful/apps/ios/AlongWidget/*`, `plateful/apps/ios/generate_project.py`, `plateful/apps/api/src/*`, and App Store Review Guidelines / Playbook Ch. 13.
 >
 > **Submission Readiness Verdict:** **DO NOT SUBMIT YET.** Five **Blocker (P0)** gaps will trigger automatic App Store Connect binary rejection (`ITMS-91053` / `ITMS-90683`) or immediate App Review rejection (`2.1`, `3.1.2`, `4.8`). All 5 are small, concrete patches that can be fixed in one focused PR before archiving for TestFlight.

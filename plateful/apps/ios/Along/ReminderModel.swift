@@ -76,6 +76,8 @@ struct DoseReminderSource: Equatable {
     var times: [Time]
     var answeredMinutes: [String: Set<Int>] = [:]
     var startKey: String? = nil
+    /// Civil date ranges cannot be represented by a repeating notification.
+    var excludedDays: [ClosedRange<String>] = []
 }
 
 /// One tracked batch expiry. Fires a few one-shot reminders before the day —
@@ -190,7 +192,8 @@ enum ReminderPlanner {
                     localMoment(on: key, hour: value / 60, minute: value % 60, calendar: calendar).map { $0 > now } ?? false
                 }
             }
-            if startKey.map({ $0 > todayKey }) == true || futureAnswer {
+            let hasBreak = source.excludedDays.contains { $0.upperBound >= todayKey }
+            if startKey.map({ $0 > todayKey }) == true || futureAnswer || hasBreak {
                 let anchorKey: String
                 if case .interval(_, let key) = source.cadence {
                     guard utcNoon(for: key) != nil else { continue }
@@ -274,9 +277,19 @@ enum ReminderPlanner {
         guard let offset = daysBetween(startKey, and: firstKey) else { return [] }
         let copy = Self.copy(for: source)
         var result: [ReminderSchedule] = []
-        // Even the longest supported interval yields the full horizon here.
-        for delta in 0...(30 * intervalHorizon) {
+        // Jump over even long breaks. Count only days outside breaks against
+        // the search budget, preserving the interval's original civil anchor.
+        var delta = 0
+        var examined = 0
+        while examined <= 30 * intervalHorizon {
             guard let dayKey = addingDays(delta, to: firstKey) else { break }
+            if let excluded = source.excludedDays.first(where: { $0.contains(dayKey) }) {
+                guard let end = daysBetween(firstKey, and: excluded.upperBound), end >= delta else { break }
+                delta = end + 1
+                continue
+            }
+            examined += 1
+            defer { delta += 1 }
             switch source.cadence {
             case .daily: break
             case .weekdays(let days):

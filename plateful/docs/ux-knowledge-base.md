@@ -79,6 +79,7 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 │ "Log what's due"    "What I follow"      "What I've done"  "What I have"│
 ├───────────────────  ───────────────────  ────────────────  ─────────────┤
 │ Header: [A] Profile Header: [+ Add]      Medals · Share    Header:[+Add]│
+│ • Check-in          • Plan calendar      • Recap          • Activity    │
 │ • DayStrip rings    • Reminders-off row  • History|Weight* • Vials|BAC* │
 │ • Due today (1/3)   • Active peptides      Sites|Notes     • Mixed/Open │
 │ • Dose rows [Log]     (schedule, times,  • History:          (editable) │
@@ -99,7 +100,7 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 │                                            - Chart + period             │
 │                                            - Editable rows              │
 └─────────────────────────────────────────────────────────────────────────┘
-  * Weight appears only when enabled. A confirmed onboarding goal puts Weight first.
+  * Weight appears only when enabled. A confirmed weight goal puts Weight immediately after Recap.
   * Vault segments hidden when Vault is completely empty.
   * Profile opens as a clean NavigationStack sheet from Today's top-right
     monogram avatar (Apple Health style), featuring the identity summary card
@@ -110,13 +111,13 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 
 ### What should Progress open on?
 
-A confirmed weight goal opens Weight → History → Sites → Notes. Otherwise History comes first, with Weight second when enabled. Preserve the chosen segment during the session. Keep the calendar, search and dose corrections together in History.
+Open Recap first. Show the last seven days of actual entries and the latest check-in. Put Weight next for a personal target, followed by History, Sites and Notes. Otherwise follow Recap with History and then Weight when enabled. Preserve the chosen segment during the session. Keep the calendar, search and dose corrections together in History.
 
-[Glapp](https://apps.apple.com/us/app/glapp-smart-glp-1-tracker/id6756984097) breaks a goal into steps and lets people arrange charts. [MeAgain](https://meagain.com/glp-1-progress-tracker-app) puts personal milestones beside a trend. [Shotsy](https://shotsyapp.com/why-glp-1-users-need-a-new-kind-of-health-tracking-app/) brings recorded weight and shot history into its results. Along uses the goal someone confirmed in guided setup. The bar follows the latest entry. The first quarter, halfway point and finish have dated medals. A maintenance goal has no directional score.
+[Glapp](https://apps.apple.com/us/app/glapp-smart-glp-1-tracker/id6756984097) breaks a goal into steps and lets people arrange charts. [MeAgain](https://meagain.com/glp-1-progress-tracker-app) puts personal milestones beside a trend. [Shotsy](https://shotsyapp.com/why-glp-1-users-need-a-new-kind-of-health-tracking-app/) brings recorded weight and shot history into its results. Along uses the goal someone confirmed in guided setup. The bar follows the latest entry. The first quarter, halfway point and finish have dated medals. A reached goal offers a review. A maintenance range counts recorded weigh-ins in that range from a chosen date. Changing weight plans preserves earlier milestones in Plan history and leaves medication schedules alone.
 
 ### How visible should rewards be?
 
-Keep Today focused on the next task. Celebrate a newly earned medal briefly, put the full collection behind the medal button in Progress and let someone pin one favourite on Today. A person who checks in once a week can build a useful history without opening the app every day. Count days and weeks with entries, including notes and recorded skips. Never reward a higher dose count, a dose amount or a weight change.
+Keep Today focused on the next task. Celebrate a newly earned medal briefly, put the full collection behind the medal button in Progress and let someone pin one favourite on Today. A person who checks in once a week can build a useful history without opening the app every day. Count days and weeks with entries, including notes, check-ins and recorded skips. Recognise 3, 10 and 30 different check-in dates, with gaps allowed. Never reward a higher dose count, a dose amount or a weight change.
 
 [Pep AI](https://play.google.com/store/apps/details?id=app.replit.pepai) offers logging badges. [MeAgain](https://apps.apple.com/us/app/meagain-glp-1-tracker-app/id6744178534) combines streaks with daily habit tracking. People describe both [motivation](https://www.reddit.com/r/MeAgain_GLP1/comments/1v910dj/share_your_happy_capy/) and [guilt](https://www.reddit.com/r/MeAgain_GLP1/comments/1u6f9i9/what_daily_habit_is_keeping_your_capy_from_being/) in response to that feedback. [Shotsy reviewers](https://apps.apple.com/us/app/shotsy-glp-1-tracker/id6499510249?platform=iphone&see-all=reviews) also describe motivation from seeing their history in charts. These anecdotes leave the effect on retention open.
 

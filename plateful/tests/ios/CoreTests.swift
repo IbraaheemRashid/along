@@ -1,6 +1,154 @@
 import Foundation
 
 @main struct CoreTests {
+    @MainActor private static func checkInsights(in directory: URL, expect: (Bool, String) -> Void) throws {
+        let store = JournalStore(directory: directory, arguments: [], clearCredentials: {})
+        let today = store.todayKey
+        func day(_ offset: Int) -> String { ProtocolSchedule.key(today, adding: offset)! }
+        func reading(_ offset: Int, _ kg: Double) -> WeightEntry {
+            WeightEntry(date: DayIdentity.date(for: day(offset))!, kilograms: kg, dateKey: day(offset))
+        }
+
+        let partial = FeelingEntry(dayKey: day(-1), ratings: ["Energy": 4])
+        expect(store.saveFeeling(partial) && store.newMedals.map(\.id) == ["days1"], "A first check-in earns a journal day")
+        let saved = store.journal.orderedFeelings[0]
+        expect(saved.ratings["Mood"] == nil && saved.symptoms["Nausea"] == nil && !saved.symptomFree
+               && saved.summary == "Energy 4/5", "Unanswered fields are neither zeros nor symptom-free reports")
+        var edited = partial
+        edited.symptoms = ["Nausea": 1, "Backache": 3]
+        edited.note = "Afternoon"
+        expect(store.saveFeeling(edited) && store.journal.feelings == [edited] && store.newMedals.isEmpty,
+               "Editing the same day replaces its record without earning a second medal")
+        expect(edited.summary == "Energy 4/5 · Backache · Severe · Nausea · Mild · Afternoon",
+               "Each symptom has its own severity and deterministic summary")
+        let free = FeelingEntry(dayKey: day(-3), symptomFree: true)
+        let middle = FeelingEntry(dayKey: day(-2), ratings: ["Mood": 5, "Sleep quality": 1])
+        expect(store.saveFeeling(free) && free.summary == "No symptoms", "An explicit symptom-free day is a complete answer")
+        expect(store.saveNote(JournalNote(dateKey: free.dayKey, text: "Rest day"))
+               && !store.medals.earned.contains { $0.id == "days3" }, "A note and check-in on the same day count once")
+        expect(store.saveFeeling(middle) && store.journal.orderedFeelings == [edited, middle, free],
+               "Backdated entries sort by civil date")
+        expect(Set(store.newMedals.map(\.id)) == ["days3", "feeling3"]
+               && store.newMedals.allSatisfy { $0.earnedKey == edited.dayKey }, "Backfill dates awards at the actual crossing")
+        expect(store.removeFeeling(middle.dayKey) && store.journal.orderedFeelings == [edited, free]
+               && !store.medals.earned.contains { $0.id == "feeling3" }, "Removing a check-in updates milestone counts")
+        var history = Journal()
+        history.feelings = (1...30).map { FeelingEntry(dayKey: day(-$0), symptomFree: true) }
+        expect(Set(JournalMedals(history).earned.filter { $0.series == .wellbeing }.map(\.id)) == ["feeling3", "feeling10", "feeling30"],
+               "Check-in milestones cover three, ten and thirty different days")
+        history.hasSampleData = true
+        expect(!JournalMedals(history).items.contains { $0.series == .wellbeing }, "Examples contribute no personal check-in awards")
+        let invalid: [FeelingEntry] = [
+            .init(dayKey: today, note: "Only a note"), .init(dayKey: day(1), symptomFree: true),
+            .init(dayKey: "2025-02-30", symptomFree: true), .init(dayKey: today, ratings: ["Mood": 0]),
+            .init(dayKey: today, ratings: ["Energy": 6]), .init(dayKey: today, ratings: ["Other": 3]),
+            .init(dayKey: today, symptoms: ["Pain": 1, "pain": 3]), .init(dayKey: today, symptoms: [" ": 1]),
+            .init(dayKey: today, symptoms: ["Pain": 4]), .init(dayKey: today, symptoms: ["Pain": 0]),
+            .init(dayKey: today, symptoms: ["Pain": 1], symptomFree: true),
+            .init(dayKey: today, symptomFree: true, note: String(repeating: "a", count: 301))
+        ]
+        for entry in invalid {
+            expect(!store.saveFeeling(entry) && store.journal.orderedFeelings == [edited, free],
+                   "Reject invalid check-in without overwriting history: \(entry)")
+        }
+        store.error = nil
+
+        var legacy = reading(-10, 78)
+        legacy.dateKey = nil
+        store.journal.weights = [legacy]
+        let earlier = reading(-6, 86)
+        var later = reading(-6, 85)
+        later.date.addTimeInterval(60)
+        later.fromHealth = true
+        later.dateKey = day(-9)
+        var sample = reading(-7, 81)
+        sample.isSample = true
+        let conflicting = reading(-5, 79)
+        let future = WeightEntry(date: Date.now.addingTimeInterval(3600), kilograms: 81)
+        let batch = [later, earlier, conflicting, future, sample, reading(-10, 79), reading(-8, .nan), reading(-9, 0)]
+        let preview = WeightImport.candidates(batch, journal: store.journal)
+        expect(preview.map(\.id) == [conflicting.id, later.id] && preview.last?.dateKey == day(-6),
+               "Health uses latest valid local readings and excludes legacy days, samples and future measurements")
+        var duplicateID = reading(-7, 82)
+        duplicateID.id = later.id
+        var reused = reading(-8, 83)
+        reused.id = legacy.id
+        expect(WeightImport.candidates([later, duplicateID, reused], journal: store.journal) == [preview[1]],
+               "Health imports cannot duplicate IDs within a preview or reuse an existing ID")
+        let manual = reading(-5, 80)
+        store.journal.weights.append(manual)
+        expect(store.importHealthWeights(preview) && store.journal.weights.count == 3 && store.journal.weights.contains(manual)
+               && store.journal.weights.last?.fromHealth == true && store.journal.showWeight,
+               "Confirmation rechecks manual entries added after preview and preserves Health provenance")
+        expect(!store.importHealthWeights(batch) && store.journal.weights.count == 3 && store.newMedals.isEmpty,
+               "Import is repeatable without duplication or backfill celebrations")
+        store.error = nil
+        store.journal.weights.append(reading(-4, 84))
+        store.journal.setupProfile = SetupDraft.example(at: .paywall)
+        let profile = store.journal.setupProfile
+        let peptide = TrackedPeptide(name: "Example", schedule: .daily(at: DoseTime(hour: 8, minute: 0)), startKey: day(-10))
+        expect(store.savePeptide(peptide), "Save a protocol before changing goals")
+        let schedule = store.journal.protocolPeptides
+        let weights = store.journal.weights
+        let target = WeightPlan(startKey: day(-7), kind: .target, baseline: 90, target: 80)
+        expect(store.startPlan(target) && store.journal.activePlan == target, "An explicit phase supersedes setup")
+        let progress = store.medals.weightGoal
+        expect(progress?.firstKey(at: 50) == day(-6) && progress?.firstKey(at: 100) == day(-5)
+               && progress?.bestPercent == 100 && progress?.current == 0.6, "Goal medals ignore earlier phases and retain first crossings")
+        expect(store.journal.readings(since: day(-6), through: day(-5)).map(\.kilograms) == [85, 80],
+               "A bounded phase includes both endpoints in chronological order")
+        expect(store.pinMedal("goal100"), "A completed goal may be pinned")
+        let range = WeightPlan(startKey: day(-3), kind: .range, lower: 78, upper: 82)
+        expect(store.startPlan(range) && store.journal.activePlan == range && store.medals.weightGoal == nil
+               && store.journal.pinnedMedalID == nil, "Maintenance retires the previous target and its pinned award")
+        let tracking = WeightPlan(startKey: day(-2), kind: .journal)
+        expect(store.pinMedal("days1") && store.startPlan(tracking) && store.medals.weightGoal == nil
+               && store.journal.pinnedMedalID == "days1", "Tracking without a goal preserves unrelated awards")
+        for plan in [tracking, WeightPlan(startKey: day(-4), kind: .journal), WeightPlan(startKey: day(1), kind: .journal),
+                     WeightPlan(startKey: today, kind: .range, lower: 80, upper: 80),
+                     WeightPlan(startKey: today, kind: .target, baseline: 80, target: 80.2),
+                     WeightPlan(startKey: today, kind: .journal, target: 80)] {
+            expect(!store.startPlan(plan) && store.journal.activePlan == tracking, "Invalid phase leaves current goal intact")
+        }
+        store.error = nil
+        let next = WeightPlan(startKey: day(-1), kind: .target, baseline: 84, target: 86)
+        expect(store.startPlan(next) && store.medals.weightGoal?.bestPercent == 0
+               && store.journal.weightPlans == [target, range, tracking, next], "A new target starts fresh and preserves phase history")
+        expect(store.journal.setupProfile == profile && store.journal.weights == weights && store.journal.protocolPeptides == schedule,
+               "Goal changes preserve onboarding, weigh-ins and protocol")
+        let reloaded = JournalStore(directory: directory, arguments: [], clearCredentials: {})
+        expect(reloaded.journal.weightPlans == store.journal.weightPlans && reloaded.journal.orderedFeelings == [edited, free],
+               "Check-ins and goal phases survive relaunch")
+        let data = try JournalBackup.make(from: store.journal).encoded()
+        let restored = try JournalBackup.decode(data).restoring(into: Journal())
+        expect(restored.weightPlans == store.journal.weightPlans && restored.activePlan == next && restored.setupProfile == profile
+               && restored.orderedFeelings == [edited, free] && restored.weights.contains { $0.fromHealth == true },
+               "Backup preserves check-ins, phases, original setup and Health origin")
+        func reject(_ key: String, _ reason: String, _ mutate: (inout [[String: Any]]) -> Void) throws {
+            var envelope = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            var content = envelope["content"] as! [String: Any]
+            var records = content[key] as! [[String: Any]]
+            mutate(&records)
+            content[key] = records
+            envelope["content"] = content
+            let malformed = try JSONSerialization.data(withJSONObject: envelope)
+            do {
+                _ = try JournalBackup.decode(malformed)
+                expect(false, reason)
+            } catch { expect(true, reason) }
+        }
+        try reject("feelings", "Reject duplicate check-in dates") { $0.append($0[0]) }
+        try reject("feelings", "Reject invalid symptom severity") { $0[0]["symptoms"] = ["Pain": 4] }
+        try reject("feelings", "Reject unknown check-in fields") { $0[0]["unexpected"] = true }
+        try reject("weightPlans", "Reject duplicate phase IDs") { $0.append($0.last!) }
+        try reject("weightPlans", "Reject reversed phase chronology") { $0.reverse() }
+        try reject("weightPlans", "Reject inverted maintenance bounds") { $0[1]["lower"] = 85 }
+        store.journal.hasSampleData = true
+        expect(store.journal.activePlan == nil && store.medals.weightGoal == nil
+               && !store.startPlan(WeightPlan(startKey: today, kind: .journal)) && !store.importHealthWeights([reading(-1, 82)]),
+               "Sample mode hides personal goals and blocks plan changes and Health imports")
+    }
+
     @MainActor static func main() async throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -650,6 +798,7 @@ import Foundation
 
         resumedSetup.resetOnboarding()
         expect(resumedSetup.setup == SetupDraft(), "Restarting setup clears every answer")
+        try checkInsights(in: testRoot.appendingPathComponent("insights"), expect: expect)
         let accountChecks = try await AccountSyncTests.run(in: testRoot.appendingPathComponent("account-switching"))
         print("PASS: \(accountChecks) account isolation and backup checks")
         print("PASS: \(checks) meaningful Along domain checks")

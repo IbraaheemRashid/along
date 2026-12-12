@@ -257,6 +257,9 @@ struct SetupPlanView<Referral: View>: View {
     var draft: SetupDraft
     var editSchedule: () -> Void
     @ViewBuilder var referral: Referral
+    private enum Preview { case today, progress, vault }
+    @State private var preview = Preview.today
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         SetupScrollPage {
@@ -283,27 +286,19 @@ struct SetupPlanView<Referral: View>: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 8)
 
-            protocolSummaryCard.padding(.top, 22)
-            sealsLine.padding(.top, 14)
-
-            if draft.hasScheduledPeptides {
-                SetupWeekCard(pattern: weekPattern, animated: false, title: "Your week",
-                              footnote: nil, planned: true)
-                    .padding(.top, 14)
+            VStack(alignment: .leading, spacing: 12) {
+                AppSectionTitle(title: "Preview your Daybook")
+                AppSegmentedPicker(options: [(Preview.today, "Today", "setup.preview.today"),
+                                             (.progress, "Progress", "setup.preview.progress"),
+                                             (.vault, "Vault", "setup.preview.vault")],
+                                   selection: $preview)
+                switch preview {
+                case .today: protocolSummaryCard
+                case .progress: progressPreview
+                case .vault: vaultPreview
+                }
             }
-
-            if draft.tracksWeightGoal && draft.steps.contains(.weight) {
-                SetupCard {
-                    HStack {
-                        Text("Weight goal").font(.headline).foregroundStyle(SetupTheme.ink)
-                        Spacer()
-                        Text(draft.targetDirection).font(.footnote.weight(.medium)).foregroundStyle(SetupTheme.muted)
-                    }
-                    SetupGoalLine(start: draft.formattedWeight(draft.weightKg), end: draft.formattedWeight(draft.targetKg),
-                                  descending: draft.targetChange < 0, level: abs(draft.targetChange) < 0.5)
-                        .frame(height: 90).padding(.top, 12)
-                }.padding(.top, 14)
-            }
+            .padding(.top, 18)
 
             if !draft.obstacles.isEmpty {
                 SetupCard {
@@ -334,14 +329,32 @@ struct SetupPlanView<Referral: View>: View {
 
     private var protocolSummaryCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Your protocol")
-                    .font(.headline)
-                    .foregroundStyle(Daybook.ink)
-                Text(summary)
-                    .font(.subheadline)
-                    .foregroundStyle(Daybook.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+            if draft.hasScheduledPeptides {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let week = draft.previewWeek(starting: DayIdentity.key(for: context.date) ?? "")
+                    let count = week.filter(\.scheduled).count
+                    AppSectionTitle(title: "Next 7 days", trailing: "\(count) scheduled \(count == 1 ? "day" : "days")")
+                    HStack(spacing: 0) {
+                        ForEach(week, id: \.key) { day in
+                            let label = DayIdentity.formatted(key: day.key, rawDate: context.date, style: .dateTime.weekday(.wide).month().day())
+                            VStack(spacing: 6) {
+                                Text(DayIdentity.formatted(key: day.key, rawDate: context.date, style: .dateTime.weekday(.narrow)))
+                                    .font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
+                                Text(String(Int(day.key.suffix(2)) ?? 0))
+                                    .font(.footnote.bold()).monospacedDigit()
+                                    .frame(width: 32, height: 32)
+                                    .foregroundStyle(day.scheduled ? Daybook.onCobalt : Daybook.ink)
+                                    .background(day.scheduled ? Daybook.cobalt : Daybook.paper, in: Circle())
+                            }
+                            .frame(maxWidth: .infinity)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(label), \(day.scheduled ? "scheduled" : "nothing scheduled")")
+                        }
+                    }
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                }
+            } else if !draft.compounds.isEmpty {
+                Text(summary).font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink)
             }
 
             if draft.compounds.isEmpty {
@@ -404,12 +417,8 @@ struct SetupPlanView<Referral: View>: View {
                 }
             }
 
-            Divider().overlay(Daybook.edge)
-
-            VStack(alignment: .leading, spacing: 10) {
-                summaryRow(symbol: "calendar.badge.clock", label: "Schedule", value: cadenceSummary)
-                summaryRow(symbol: "bell", label: "Reminders", value: draft.reminderSummary)
-            }
+            Label(draft.reminderSummary, systemImage: draft.remindersRequested == true ? "bell" : "bell.slash")
+                .font(.footnote.weight(.medium)).foregroundStyle(Daybook.muted)
 
             if !draft.compounds.isEmpty && draft.asksForSchedule {
                 Button("Edit schedule", action: editSchedule)
@@ -425,41 +434,66 @@ struct SetupPlanView<Referral: View>: View {
         .daybookCard()
     }
 
-    private var sealsLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "checkmark.seal.fill").foregroundStyle(Daybook.cobalt).accessibilityHidden(true)
-            Text("Seals celebrate consistency. Missed days never reset them.")
-                .foregroundStyle(Daybook.muted)
-                .fixedSize(horizontal: false, vertical: true)
+    private var progressPreview: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if draft.hasChosenTarget && draft.steps.contains(.target) {
+                AppSectionTitle(title: "Your weight goal")
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
+                    weight(label: "Starting weight", kg: draft.weightKg)
+                    if !typeSize.isAccessibilitySize { Spacer() }
+                    weight(label: "Your goal", kg: draft.targetKg)
+                }
+                if abs(draft.targetChange) >= 0.5 {
+                    Label("Your first milestone is a quarter of the way to your goal.", systemImage: "medal")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.cobalt)
+                }
+            } else {
+                AppSectionTitle(title: draft.primaryGoal?.title ?? "Your history")
+                if !draft.lastInjections.isEmpty {
+                    ForEach(draft.compounds.filter { draft.lastInjections[$0] != nil }, id: \.self) { name in
+                        if let entry = draft.lastInjections[name] {
+                            Label("\(name) · \(DayIdentity.formatted(key: entry.dayKey, rawDate: entry.takenAt))", systemImage: "calendar")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                }
+                Label("Your journal milestones count across breaks.", systemImage: "medal")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.cobalt)
+            }
+            Text("Review your mood, energy and symptoms alongside your recorded doses.")
+                .font(.footnote).foregroundStyle(Daybook.muted)
         }
-        .font(.footnote)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("setup.plan.seals")
+        .foregroundStyle(Daybook.ink)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(18).daybookCard()
     }
 
-    private func summaryRow(symbol: String, label: String, value: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Daybook.cobalt)
-                .frame(width: 28, height: 28)
-                .background(Daybook.sage, in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Daybook.muted)
-                Text(value)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Daybook.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+    private func weight(label: String, kg: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(Daybook.muted)
+            Text(draft.formattedWeight(kg)).font(.title3.bold()).monospacedDigit()
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var vaultPreview: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AppSectionTitle(title: "Manual inventory")
+            if let name = draft.compounds.first {
+                HStack(spacing: 12) {
+                    PeptideBadge(name: name, color: .default(for: Peptide.category(for: name)))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(name).font(.headline)
+                        Text("Ready for your first vial").font(.footnote).foregroundStyle(Daybook.muted)
+                    }
+                }
+            } else {
+                Label("Your vials and BAC water", systemImage: "archivebox").font(.headline)
+            }
+            Text("Save lot numbers, locations and discard dates. Logging a dose leaves your stock unchanged.")
+                .font(.footnote).foregroundStyle(Daybook.muted)
+        }
+        .foregroundStyle(Daybook.ink)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(18).daybookCard()
     }
 
     private var goalSubtitle: String {
@@ -467,18 +501,6 @@ struct SetupPlanView<Referral: View>: View {
             return "\(goal.ambition) starts with a calm, steady routine."
         }
         return "A calm, steady routine starts with your first entry."
-    }
-
-    private var cadenceSummary: String {
-        guard draft.asksForSchedule, let frequency = draft.frequency else { return "Set in the Protocol tab" }
-        return frequency.title
-    }
-
-    private var weekPattern: [Bool] {
-        let schedules = draft.compounds.map { draft.schedule(for: $0) }
-        return [2, 3, 4, 5, 6, 7, 1].map { day in
-            schedules.contains { $0.kind == .daily || $0.weekdays.contains(day) }
-        }
     }
 
     private var summary: String {
@@ -496,42 +518,6 @@ struct SetupPlanView<Referral: View>: View {
         case .tracking: "A one-tap log: peptide, amount and time"
         case .response: "A quick note with any dose"
         case .progress: draft.tracksWeightGoal ? "Your weight trend alongside every dose" : "A full history you can look back on"
-        }
-    }
-}
-
-struct SetupGoalLine: View {
-    var start: String
-    var end: String
-    var descending: Bool
-    /// Same start and goal: a flat line, so it doesn't suggest a change.
-    var level = false
-    @Environment(\.alongReducedMotion) private var reduceMotion
-    @State private var drawn = false
-    var body: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width, h = proxy.size.height - 22
-            let top: CGFloat = 12, bottom = h - 10
-            let middle = (top + bottom) / 2
-            let a = CGPoint(x: 8, y: level ? middle : descending ? top : bottom)
-            let b = CGPoint(x: w - 8, y: level ? middle : descending ? bottom : top)
-            let path = Path { p in
-                p.move(to: a)
-                p.addCurve(to: b, control1: CGPoint(x: w * 0.45, y: a.y), control2: CGPoint(x: w * 0.55, y: b.y))
-            }
-            ZStack(alignment: .topLeading) {
-                Path { p in p.move(to: CGPoint(x: 0, y: h)); p.addLine(to: CGPoint(x: w, y: h)) }.stroke(SetupTheme.border, lineWidth: 1)
-                path.trim(from: 0, to: drawn ? 1 : 0).stroke(SetupTheme.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                Circle().strokeBorder(SetupTheme.ink, lineWidth: 2).background(Circle().fill(SetupTheme.surface)).frame(width: 12, height: 12).position(a)
-                Circle().fill(SetupTheme.highlight).frame(width: 14, height: 14).position(b).opacity(drawn ? 1 : 0)
-                Text(start).font(.caption.weight(.medium)).foregroundStyle(SetupTheme.muted).position(x: 40, y: h + 13)
-                Text(end).font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.ink).position(x: w - 40, y: h + 13)
-            }
-        }
-        .accessibilityElement().accessibilityLabel("From \(start) to \(end)")
-        .onAppear {
-            if reduceMotion { drawn = true }
-            else { withAnimation(DaybookMotion.out(0.6).delay(0.12)) { drawn = true } }
         }
     }
 }

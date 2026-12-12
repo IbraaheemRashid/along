@@ -51,6 +51,7 @@ struct WeightEntry: Codable, Identifiable, Equatable {
     var kilograms: Double
     var isSample = false
     var dateKey: String?
+    var fromHealth: Bool?
 }
 enum WeightUnit: String, Codable, CaseIterable {
     case kg, lb
@@ -98,6 +99,9 @@ struct Journal: Codable, Equatable {
     var requestedPeptides: [String]?
     var doseLogs: [DoseLog]?
     // Optional so journals and backups saved before the Vault decode unchanged.
+    var vaultAlerts: [VaultAlert]?
+    var feelings: [FeelingEntry]?
+    var weightPlans: [WeightPlan]?
     var vaultVials: [VaultVial]?
     var bacWaterBottles: [BacWaterBottle]?
     /// Standalone Progress notes. Dose notes stay on their DoseLog.

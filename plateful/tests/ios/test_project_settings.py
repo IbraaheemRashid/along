@@ -10,19 +10,24 @@ from pathlib import Path
 def check_project_settings():
     ios = Path(__file__).resolve().parents[2] / "apps/ios"
 
-    # Verify both targets' checked-in entitlements declare the matching App Group and no unused HealthKit.
+    # Verify both targets' checked-in entitlements declare the matching App Group and only the app reads weight.
     expected_group = "group.dev.along.prototype"
     app_entitlements = plistlib.loads((ios / "Along/Along.entitlements").read_bytes())
     widget_entitlements = plistlib.loads((ios / "AlongWidget/AlongWidget.entitlements").read_bytes())
     assert expected_group in app_entitlements.get("com.apple.security.application-groups", [])
     assert expected_group in widget_entitlements.get("com.apple.security.application-groups", [])
-    assert "com.apple.developer.healthkit" not in app_entitlements
+    assert app_entitlements.get("com.apple.developer.healthkit") is True
+    assert "com.apple.developer.healthkit" not in widget_entitlements
+    health = (ios / "Along/AppleWeightImport.swift").read_text()
+    assert "requestAuthorization(toShare: [], read: [type])" in health and "HKQuantityType(.bodyMass)" in health
     assert "Default" in app_entitlements.get("com.apple.developer.applesignin", [])
     widget_snapshot = (ios / "Along/WidgetSnapshot.swift").read_text()
     assert f'static let appGroupID = "{expected_group}"' in widget_snapshot
 
     # Verify export compliance flag is declared on both targets.
     app_build_info = plistlib.loads((ios / "Along/BuildInfo.plist").read_bytes())
+    assert "weigh-ins" in app_build_info["NSHealthShareUsageDescription"]
+    assert "NSHealthUpdateUsageDescription" not in app_build_info
     widget_info = plistlib.loads((ios / "AlongWidget/Info.plist").read_bytes())
     assert app_build_info.get("ITSAppUsesNonExemptEncryption") is False
     assert widget_info.get("ITSAppUsesNonExemptEncryption") is False
@@ -117,11 +122,12 @@ def check_project_settings():
         assert public["CFBundleURLTypes"][0]["CFBundleURLSchemes"] == ["along"]
         assert public["ITSAppUsesNonExemptEncryption"] is False
 
-    # Verify the checked-in project also wires both targets' entitlements, privacy manifests, and omits HealthKit.
+    # Verify the checked-in project also wires both targets' entitlements, privacy manifests, and only the read-only weight importer.
     checked_in = (ios / "Along.xcodeproj/project.pbxproj").read_text()
     assert checked_in.count("CODE_SIGN_ENTITLEMENTS = Along/Along.entitlements;") == 2
     assert checked_in.count("CODE_SIGN_ENTITLEMENTS = AlongWidget/AlongWidget.entitlements;") == 2
     assert "HealthKit.framework" not in checked_in
+    assert "AppleWeightImport.swift" in checked_in
     assert "HealthKitStore.swift" not in checked_in
     assert checked_in.count("PrivacyInfo.xcprivacy") == 2
     print("Configured and unconfigured iOS project settings + compliance checks passed")

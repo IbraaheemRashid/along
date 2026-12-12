@@ -1100,10 +1100,106 @@ final class AlongUITests: XCTestCase {
         let note = element("dose.note")
         reveal(note)
         note.tap()
-        note.typeText("Calendar correction")
+        let editor = app.textFields["dose.note"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 4))
+        reveal(editor, centerInScroll: true)
+        editor.tap()
+        editor.typeText("Calendar correction")
         tap("dose.save")
         XCTAssertTrue(entry.label.contains("Calendar correction"))
         capture("calendar-corrected-dose")
+    }
+
+    func testPlanPreviewsStayInSetup() {
+        launchSandbox(arguments: ["--setup-step", "plan"])
+        assertSetupStep("plan")
+        for tab in ["progress", "vault", "today"] {
+            let identifier = "setup.preview.\(tab)"
+            tap(identifier)
+            XCTAssertTrue(app.buttons[identifier].isSelected)
+            assertSetupStep("plan")
+        }
+    }
+
+    func testStockAlertWithEmptyShelf() {
+        launchSandbox(arguments: ["--setup-complete"])
+        navigationTab("Vault").tap()
+        tap("vault.activity")
+        tap("vault.alerts")
+        tap("vault.alert.BPC-157")
+        tap("vault.alert.save")
+        XCTAssertTrue(app.navigationBars["Vial alerts"].waitForExistence(timeout: 4))
+        app.navigationBars["Vial alerts"].buttons["Done"].tap()
+        XCTAssertTrue(app.staticTexts["BPC-157 · 0 on hand · Alert at 0 or fewer"].waitForExistence(timeout: 5))
+        capture("vault-alert-at-zero")
+    }
+
+    func testCalendarBreakNeedsDatesAndPeptide() {
+        launchSandbox(arguments: ["--setup-complete"])
+        navigationTab("Protocol").tap()
+        tap("protocol.calendar")
+        tap("protocol.break.add")
+        let save = app.buttons["protocol.break.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        let day = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'protocol.day.'")).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 5))
+        day.tap()
+        day.tap()
+        XCTAssertFalse(save.isEnabled)
+        tap("protocol.break.peptide")
+        app.buttons["BPC-157"].firstMatch.tap()
+        tap("protocol.break.save")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'protocol.break.edit.'")).firstMatch.waitForExistence(timeout: 5))
+        capture("calendar-saved-break")
+    }
+
+    func testCheckInAppearsInRecapAndHistory() {
+        launchSandbox(arguments: ["--setup-complete"])
+        tap("feeling.today")
+        let none = app.switches["feeling.none"].firstMatch
+        XCTAssertTrue(none.waitForExistence(timeout: 4))
+        none.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
+        tap("feeling.save")
+        navigationTab("Progress").tap()
+        let card = app.buttons["recap.feelings"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("No symptoms"), card.label)
+        tap("recap.feelings")
+        XCTAssertTrue(app.navigationBars["How you felt"].waitForExistence(timeout: 5))
+        capture("feelings-history")
+    }
+
+    func testMaintenancePlanKeepsWeightHistory() {
+        launchSandbox(arguments: ["--setup-complete"])
+        navigationTab("Progress").tap()
+        tap("recap.weight")
+        tap("progress.weight.plan")
+        for (id, text) in [("plan.low", "78"), ("plan.high", "82")] {
+            let field = app.textFields[id]
+            XCTAssertTrue(field.waitForExistence(timeout: 4))
+            field.tap()
+            field.typeText(text)
+        }
+        tap("plan.start")
+        let save = app.buttons["Save plan"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        save.tap()
+        XCTAssertTrue(element("plan.range").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("progress.weight.entries").exists)
+        capture("weight-maintenance")
+    }
+
+    func testReviewReportBeforeSharing() {
+        launchSandbox(arguments: ["--setup-complete"])
+        tap("today.dose.BPC-157.toggle")
+        navigationTab("Progress").tap()
+        tap("progress.share-summary")
+        tap("summary.reports")
+        tap("transfer.share")
+        XCTAssertTrue(app.navigationBars["Review records"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["report.pdf.ready"].waitForExistence(timeout: 5))
+        capture("report-review")
     }
 
     func testMedalsUnlockAndShowDetails() {
@@ -1115,6 +1211,8 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(earned.label.contains("First page"), earned.label)
         XCTAssertFalse(app.buttons["today.medals"].exists)
         navigationTab("Progress").tap()
+        XCTAssertTrue(element("recap.weight").waitForExistence(timeout: 5))
+        tap("recap.weight")
         XCTAssertTrue(element("progress.weight.goal").waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["progress.segment.weight"].isSelected)
         tap("progress.marks")
@@ -1315,6 +1413,7 @@ final class AlongUITests: XCTestCase {
         app.buttons["dose.close"].tap()
 
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         // Found by label: the calendar's own identifier can mask identifiers inside it.
         let legend = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Colour key:")).firstMatch
         reveal(legend)
@@ -1379,6 +1478,7 @@ final class AlongUITests: XCTestCase {
         lot.tap()
         tap("dose.save")
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         let search = app.textFields["progress.ask.field"]
         XCTAssertTrue(search.waitForExistence(timeout: 4))
         search.tap()
@@ -1517,7 +1617,8 @@ final class AlongUITests: XCTestCase {
         tap("dev.feature.tab2")
         let history = app.buttons["progress.segment.history"]
         XCTAssertTrue(history.waitForExistence(timeout: 8))
-        XCTAssertTrue(history.isSelected, "Progress opens on History")
+        XCTAssertTrue(app.buttons["progress.segment.recap"].isSelected, "Progress opens on Recap")
+        history.tap()
         XCTAssertTrue(element("progress.calendar").exists && element("progress.marks").exists)
         capture("progress-history")
 
@@ -1679,6 +1780,7 @@ final class AlongUITests: XCTestCase {
         closeSettings()
 
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 5))
         let seeAll = app.buttons["progress.history.see-all"]
         reveal(seeAll)

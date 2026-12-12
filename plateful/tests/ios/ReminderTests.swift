@@ -73,6 +73,23 @@ import Foundation
         expect(oneshots.count == ReminderPlanner.intervalHorizon && oneshots.allSatisfy { !$0.repeats }, "Interval peptides pre-schedule upcoming one-shot reminders")
         expect(oneshots.first?.dateComponents.hour == 9 && oneshots.first?.dateComponents.minute == 30, "Interval reminders keep the chosen clock time")
 
+        var holiday = daily
+        holiday.excludedDays = ["2026-01-03"..."2026-01-05"]
+        let selectedDays = ReminderPlanner.schedules(for: preferences, sources: [holiday], now: now, calendar: calendar)
+        expect(selectedDays.count == ReminderPlanner.intervalHorizon && selectedDays.allSatisfy { !$0.repeats }, "A future break replaces daily repeating notifications with dated reminders")
+        expect(selectedDays.first?.dateComponents.day == 2 && selectedDays.dropFirst().first?.dateComponents.day == 6, "Both boundary days are excluded and the preceding unanswered time is preserved")
+        holiday.excludedDays = ["2025-12-18"..."2026-01-01"]
+        expect(ReminderPlanner.schedules(for: preferences, sources: [holiday], now: now, calendar: calendar).allSatisfy(\.repeats), "Past breaks return to repeating alerts")
+        var holidayWeek = weekly
+        holidayWeek.excludedDays = ["2026-01-05"..."2026-01-05"]
+        expect(ReminderPlanner.schedules(for: preferences, sources: [holidayWeek], now: now, calendar: calendar).first?.dateComponents.day == 7, "Specific weekdays resume on the next selected weekday")
+        var holidayInterval = interval
+        holidayInterval.excludedDays = ["2026-01-02"..."2026-01-05"]
+        expect(ReminderPlanner.schedules(for: preferences, sources: [holidayInterval], now: now, calendar: calendar).first?.dateComponents.day == 7, "Interrupting an interval preserves its original anchor")
+        holiday.excludedDays = ["2026-01-02"..."2028-12-31"]
+        let resumed = ReminderPlanner.schedules(for: preferences, sources: [holiday], now: now, calendar: calendar)
+        expect(resumed.count == ReminderPlanner.intervalHorizon && resumed.first?.dateComponents.year == 2029, "Long breaks cannot consume the reminder search budget")
+
         var answered = daily
         answered.answeredMinutes = ["2026-01-02": [1200]]
         let afterEarlyLog = ReminderPlanner.schedules(for: preferences, sources: [answered], now: now, calendar: calendar)

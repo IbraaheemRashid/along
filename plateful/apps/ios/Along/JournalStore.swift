@@ -18,6 +18,7 @@ private struct OnboardingArchive: Codable {
         didSet {
             if oldValue.doseLogs != journal.doseLogs || oldValue.notes != journal.notes
                 || oldValue.vaultVials != journal.vaultVials || oldValue.bacWaterBottles != journal.bacWaterBottles
+                || oldValue.feelings != journal.feelings || oldValue.weightPlans != journal.weightPlans
                 || oldValue.weights != journal.weights || oldValue.showWeight != journal.showWeight
                 || oldValue.setupProfile != journal.setupProfile || oldValue.startDate != journal.startDate
                 || oldValue.hasSampleData != journal.hasSampleData {
@@ -86,7 +87,7 @@ private struct OnboardingArchive: Codable {
         journal.hasOnboarded || !journal.protocolPeptides.isEmpty || !journal.protocolLogs.isEmpty ||
             !journal.checkIns.isEmpty || !journal.weights.isEmpty || !journal.milestones.isEmpty ||
             !(journal.routineDays ?? []).isEmpty || !journal.vault.isEmpty || !journal.bottles.isEmpty ||
-            !journal.journalNotes.isEmpty || journal.setupProfile != nil || setup.step != .welcome
+            journal.feelings?.isEmpty == false || journal.weightPlans?.isEmpty == false || journal.vaultAlerts?.isEmpty == false || !journal.journalNotes.isEmpty || journal.setupProfile != nil || setup.step != .welcome
     }
 
     /// Fingerprint the exact persisted files. The sync checkpoint contains no journal content.

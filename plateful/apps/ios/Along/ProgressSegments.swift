@@ -7,6 +7,7 @@ struct ProgressWeightView: View {
     var logWeight: () -> Void
     @Environment(JournalStore.self) private var store
     @State private var period: WeightTrend.Period = .month
+    @State private var editingPlan = false
     @State private var editingWeight: WeightEntry?
     @State private var pendingDelete: WeightEntry?
 
@@ -17,6 +18,15 @@ struct ProgressWeightView: View {
         VStack(alignment: .leading, spacing: 18) {
             WeightTrendCard(trend: trend, unit: unit, period: $period)
             SetupPrimaryButton(title: "Log weight", symbol: "plus", identifier: "progress.weight.log", action: logWeight)
+            if !store.journal.hasSampleData {
+                Button { editingPlan = true } label: {
+                    Label(store.medals.weightGoal?.firstKey(at: 100) != nil ? "Review your next goal" : "Manage weight plan", systemImage: "flag")
+                        .frame(maxWidth: .infinity, minHeight: 46).font(.subheadline.bold())
+                        .foregroundStyle(Daybook.cobalt).daybookCard(fill: Daybook.sage, raised: false)
+                }
+                .accessibilityIdentifier("progress.weight.plan")
+                .sheet(isPresented: $editingPlan) { WeightPlanView() }
+            }
             if !recent.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     AppSectionTitle(title: "Recent weigh-ins",
@@ -71,6 +81,10 @@ private struct WeighInRow: View {
         HStack(alignment: .center, spacing: 8) {
             Button(action: edit) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if entry.fromHealth == true {
+                        Image(systemName: "heart.fill").foregroundStyle(Daybook.cobalt)
+                            .accessibilityLabel("Imported from Apple Health")
+                    }
                     Text(entry.dateText())
                         .font(.subheadline)
                         .foregroundStyle(Daybook.muted)
@@ -333,6 +347,8 @@ private struct WeightTrendCard: View {
 
                     if selection == nil, let goal = store.medals.weightGoal {
                         WeightGoalLine(goal: goal, unit: unit)
+                    } else if selection == nil, let plan = store.journal.activePlan, plan.kind == .range {
+                        MaintenanceSummary(plan: plan)
                     }
 
                     if starting {

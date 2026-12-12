@@ -118,7 +118,7 @@ struct MedalCollectionView: View {
                         }
                     }
                 }
-                Text("Journal days include notes and doses marked taken or skipped. Each day counts once. Breaks never reset progress. Medals reflect your saved entries.")
+                Text("Journal days include check-ins, notes and doses marked taken or skipped. Each day counts once. Breaks never reset progress. Medals reflect your saved entries.")
                     .font(.footnote).foregroundStyle(Daybook.muted)
                 ProtocolAdherenceCard(adherence: ProtocolAdherence(peptides: store.journal.protocolPeptides,
                                                                   logs: store.journal.protocolLogs, todayKey: store.todayKey))
@@ -183,7 +183,7 @@ struct MedalDetail: View {
                         .accessibilityIdentifier("medals.pin")
                     }
                     if medal.series == .days || medal.series == .weeks {
-                        Text("Notes, taken doses and recorded skips all count. Breaks are fine.")
+                        Text("Check-ins, notes, taken doses and recorded skips all count. Breaks are fine.")
                             .font(.footnote).foregroundStyle(Daybook.muted)
                     }
                 }

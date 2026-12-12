@@ -7,12 +7,25 @@ python3 tests/ios/test_project_settings.py
 mkdir -p .build/ModuleCache
 xcrun swiftc -module-cache-path .build/ModuleCache apps/ios/Along/AnalyticsClient.swift tests/ios/AnalyticsTests.swift -o .build/analytics-tests
 .build/analytics-tests
-xcrun swiftc -D DEBUG -module-cache-path .build/ModuleCache apps/ios/Along/Models.swift apps/ios/Along/WeekSummary.swift apps/ios/Along/DayIdentity.swift apps/ios/Along/PipProgression.swift apps/ios/Along/JournalBackup.swift apps/ios/Along/OnboardingModel.swift apps/ios/Along/SetupModel.swift apps/ios/Along/ProtocolModel.swift apps/ios/Along/JournalMedals.swift apps/ios/Along/VaultModel.swift apps/ios/Along/VaultSamples.swift apps/ios/Along/InjectionSpot.swift apps/ios/Along/JournalStore.swift apps/ios/Along/ProtocolStore.swift apps/ios/Along/VaultStore.swift apps/ios/Along/API.swift apps/ios/Along/CloudSync.swift apps/ios/Along/AccountJournals.swift apps/ios/Along/ProtocolReminders.swift apps/ios/Along/ReminderModel.swift tests/ios/AccountSyncTests.swift tests/ios/CoreTests.swift -o .build/core-tests
-.build/core-tests
-xcrun swiftc -D DEBUG -module-cache-path .build/ModuleCache apps/ios/Along/Models.swift apps/ios/Along/WeekSummary.swift apps/ios/Along/DayIdentity.swift apps/ios/Along/PipProgression.swift apps/ios/Along/JournalBackup.swift apps/ios/Along/OnboardingModel.swift apps/ios/Along/SetupModel.swift apps/ios/Along/ProtocolModel.swift apps/ios/Along/JournalMedals.swift apps/ios/Along/VaultModel.swift apps/ios/Along/VaultSamples.swift apps/ios/Along/InjectionSpot.swift apps/ios/Along/JournalStore.swift apps/ios/Along/ProtocolStore.swift apps/ios/Along/VaultStore.swift apps/ios/Along/API.swift apps/ios/Along/CloudSync.swift apps/ios/Along/AccountJournals.swift apps/ios/Along/ProtocolReminders.swift apps/ios/Along/ReminderModel.swift tests/ios/VaultTests.swift -o .build/vault-tests
-.build/vault-tests
-xcrun swiftc -D DEBUG -module-cache-path .build/ModuleCache apps/ios/Along/Models.swift apps/ios/Along/DayIdentity.swift apps/ios/Along/PipProgression.swift apps/ios/Along/JournalBackup.swift apps/ios/Along/OnboardingModel.swift apps/ios/Along/SetupModel.swift apps/ios/Along/ProtocolModel.swift apps/ios/Along/JournalMedals.swift apps/ios/Along/VaultModel.swift apps/ios/Along/VaultSamples.swift apps/ios/Along/InjectionSpot.swift apps/ios/Along/HealthModel.swift apps/ios/Along/SyringeSample.swift apps/ios/Along/AskTopic.swift apps/ios/Along/AskService.swift tests/ios/ProtocolTests.swift -o .build/protocol-tests
-.build/protocol-tests
+# Keep the journal types identical across suites as the saved schema evolves.
+domain=(
+  apps/ios/Along/{Models,JournalInsights,DayIdentity,PipProgression,JournalBackup}.swift
+  apps/ios/Along/{OnboardingModel,SetupModel,ProtocolModel,JournalMedals,VaultModel,VaultSamples,InjectionSpot}.swift
+)
+store_sources=(
+  "${domain[@]}" apps/ios/Along/{WeekSummary,JournalStore,InsightStore,ProtocolStore,VaultStore}.swift
+  apps/ios/Along/{API,CloudSync,AccountJournals,ProtocolReminders,ReminderModel}.swift
+)
+compile_and_run() {
+  local executable=".build/$1-tests"
+  shift
+  xcrun swiftc -D DEBUG -module-cache-path .build/ModuleCache "$@" -o "$executable"
+  "$executable"
+}
+compile_and_run core "${store_sources[@]}" tests/ios/{AccountSyncTests,CoreTests}.swift
+compile_and_run vault "${store_sources[@]}" tests/ios/VaultTests.swift
+compile_and_run protocol "${domain[@]}" apps/ios/Along/{HealthModel,SyringeSample,AskTopic,AskService}.swift tests/ios/ProtocolTests.swift
+compile_and_run transfer "${domain[@]}" apps/ios/Along/TrackerTransfer.swift tests/ios/TransferTests.swift
 bash scripts/check-billing.sh
 bash scripts/check-reminders.sh
 bash scripts/check-backup.sh

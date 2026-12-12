@@ -35,10 +35,15 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 dayStripSection
+                ForEach(store.journal.protocolPeptides.filter { $0.plannedBreak(on: day) != nil }) { peptide in
+                    Label("\(peptide.name) · Planned break", systemImage: "pause.circle")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.muted)
+                }
                 dosesSection
                 if let next = upcomingDose {
                     nextDose(next.slot, at: next.at)
                 }
+                if isToday { FeelingShortcut() }
                 if isToday, let medal = store.pinnedMedal { PinnedMedal(medal: medal) }
             }
             .padding(.horizontal, 20)

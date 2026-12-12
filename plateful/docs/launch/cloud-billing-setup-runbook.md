@@ -26,7 +26,7 @@ Open [Apple Developer Portal — Certificates, Identifiers & Profiles](https://d
    - [x] **App Groups** → click **Configure** → check `group.dev.along.prototype`.
    - [x] **Sign In with Apple** → click **Edit** → **Enable as a primary App ID**.
    - [x] **In-App Purchase** (enabled by default for explicit App IDs).
-   - [ ] **HealthKit** → **LEAVE UNCHECKED** (must also be removed from `Along.entitlements` per Compliance Blocker #2).
+   - [ ] **HealthKit** → enable for the Along app ID only. Refresh signing profiles. Validate read-only weight import, empty results and revoked access on an iPhone.
 3. Click **Save**.
 
 ### 1.3 Register Widget Extension App ID (`dev.along.prototype.widget`)
@@ -348,7 +348,7 @@ Confirm `generate_project.py` prints `+ GoogleService-Info.plist` and `+ AlongWi
 2. Select target **Along** → **Signing & Capabilities**:
    - Select your paid Apple Developer Team for **Along**, **AlongWidgetExtension**, and **AlongUITests**.
    - Verify **App Groups** (`group.dev.along.prototype`) is checked on BOTH **Along** and **AlongWidgetExtension**.
-   - Verify **Sign in with Apple** is enabled on **Along**, and **HealthKit** is REMOVED.
+   - Verify **Sign in with Apple** is enabled on **Along**, and **HealthKit** is enabled on the app only. Check the weight read purpose string and confirm that the widget has no Health access.
 3. Increment `CURRENT_PROJECT_VERSION` (Build number, e.g., `7`) in `generate_project.py` (for both `Along` and `AlongWidgetExtension` so they match!).
 4. Select **Any iOS Device (arm64)** as destination → **Product → Archive**.
 5. In Xcode Organizer:

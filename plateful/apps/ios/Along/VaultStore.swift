@@ -7,6 +7,19 @@ extension JournalStore {
     func vial(_ id: UUID) -> VaultVial? { journal.vault.first { $0.id == id } }
     func bottle(_ id: UUID) -> BacWaterBottle? { journal.bottles.first { $0.id == id } }
 
+    /// In-app alerts follow a peptide name across batches, even after the
+    /// original protocol has been removed. Passing nil switches the alert off.
+    @discardableResult func setVaultAlert(for name: String, threshold: Int?) -> Bool {
+        var alerts = journal.vaultAlerts ?? []
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        alerts.removeAll { $0.id == label.lowercased() }
+        if let threshold {
+            alerts.append(VaultAlert(peptideName: label, threshold: threshold))
+        }
+        guard Vault.validAlerts(alerts) else { error = "Check the vial name and stock count."; return false }
+        return updateJournal { $0.vaultAlerts = alerts.isEmpty ? nil : alerts }
+    }
+
     /// Edit exactly the sealed group shown when the sheet opened. A concurrent
     /// mix, open, correction or removal must not silently affect another group.
     @discardableResult func updateStock(_ group: VaultStock, details: VaultDetails, note: String) -> Bool {
@@ -22,6 +35,8 @@ extension JournalStore {
             let ids = Set(items.map(\.id))
             var list = journal.vault
             for index in list.indices where ids.contains(list[index].id) {
+                guard list[index].details != details.normalized || list[index].note != text else { continue }
+                VaultChange.append(.init(dayKey: todayKey, kind: .edited), to: &list[index].history)
                 list[index].details = details.normalized
                 list[index].note = text
             }
@@ -31,6 +46,8 @@ extension JournalStore {
             let ids = Set(items.map(\.id))
             var list = journal.bottles
             for index in list.indices where ids.contains(list[index].id) {
+                guard list[index].details != details.normalized || list[index].note != text else { continue }
+                VaultChange.append(.init(dayKey: todayKey, kind: .edited), to: &list[index].history)
                 list[index].details = details.normalized
                 list[index].note = text
             }
@@ -97,6 +114,8 @@ extension JournalStore {
     @discardableResult func updateRemaining(vialID: UUID, ml: Double, now: Date = .now) -> Bool {
         guard var item = vial(vialID), item.state == .mixed, let total = item.bacWaterAddedML else { error = "This vial isn’t mixed."; return false }
         guard ml.isFinite, ml >= 0, ml <= total else { error = "Enter an amount from 0 to \(Vault.ml(total)) ml."; return false }
+        guard let key = DayIdentity.key(for: now) else { return false }
+        VaultChange.append(.init(dayKey: key, kind: .amount, remainingML: ml), to: &item.history)
         item.remainingML = ml
         item.remainingUpdatedAt = now
         return replace(item)
@@ -126,6 +145,7 @@ extension JournalStore {
         item.discardByKey = discardDate.flatMap { DayIdentity.key(for: $0) }
         item.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard item.isValid(now: now) else { error = "Check the amounts, use a mixing date no later than today and keep the note to \(VaultLimits.noteLimit) characters."; return false }
+        VaultChange.append(.init(dayKey: todayKey, kind: .edited), to: &item.history)
         return replace(item)
     }
 
@@ -136,9 +156,32 @@ extension JournalStore {
         return replace(item)
     }
 
+    /// Corrections keep the item archived and never silently detach a log.
+    @discardableResult func editUsedUpDate(id: UUID, isVial: Bool, dayKey: String) -> Bool {
+        guard Vault.pastKey(dayKey, now: .now) else { error = "Choose a date no later than today."; return false }
+        if isVial {
+            guard var item = vial(id), item.state == .finished else { error = "This vial is no longer in Used up."; return false }
+            let lastLink = journal.protocolLogs.filter { $0.vialID == id }.map(\.dayKey).max()
+            guard dayKey >= (item.mixedKey ?? item.addedKey), dayKey >= (lastLink ?? "") else {
+                error = "Choose a date on or after the vial’s start and last linked entry."
+                return false
+            }
+            item.finishedKey = dayKey
+            return replace(item)
+        }
+        guard var item = bottle(id), item.state == .finished else { error = "This bottle is no longer in Used up."; return false }
+        guard dayKey >= (item.openedKey ?? item.addedKey) else { error = "Choose a date on or after the bottle’s start."; return false }
+        item.finishedKey = dayKey
+        return replace(item)
+    }
+
     /// Returns a used-up vial to where it was: mixed with its last entry, or unmixed.
     @discardableResult func restoreVial(_ id: UUID) -> Bool {
         guard var item = vial(id), item.state == .finished else { return false }
+        if let finished = item.finishedKey {
+            VaultChange.append(.init(dayKey: finished, kind: .finished), to: &item.history)
+        }
+        VaultChange.append(.init(dayKey: todayKey, kind: .restored), to: &item.history)
         item.finishedKey = nil
         if item.mixedKey != nil {
             item.state = .mixed
@@ -192,6 +235,8 @@ extension JournalStore {
     @discardableResult func updateRemaining(bottleID: UUID, ml: Double, now: Date = .now) -> Bool {
         guard var item = bottle(bottleID), item.state == .open else { error = "This bottle isn’t open."; return false }
         guard ml.isFinite, ml >= 0, ml <= item.sizeML else { error = "Enter an amount from 0 to \(Vault.ml(item.sizeML)) ml."; return false }
+        guard let key = DayIdentity.key(for: now) else { return false }
+        VaultChange.append(.init(dayKey: key, kind: .amount, remainingML: ml), to: &item.history)
         item.remainingML = ml
         item.remainingUpdatedAt = now
         return replace(item)
@@ -206,6 +251,7 @@ extension JournalStore {
         item.discardByKey = discardDate.flatMap { DayIdentity.key(for: $0) }
         item.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard item.isValid(now: now) else { error = "Use an opening date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
+        VaultChange.append(.init(dayKey: todayKey, kind: .edited), to: &item.history)
         return replace(item)
     }
 
@@ -218,6 +264,10 @@ extension JournalStore {
 
     @discardableResult func restoreBottle(_ id: UUID) -> Bool {
         guard var item = bottle(id), item.state == .finished else { return false }
+        if let finished = item.finishedKey {
+            VaultChange.append(.init(dayKey: finished, kind: .finished), to: &item.history)
+        }
+        VaultChange.append(.init(dayKey: todayKey, kind: .restored), to: &item.history)
         item.finishedKey = nil
         if item.openedKey != nil {
             item.state = .open

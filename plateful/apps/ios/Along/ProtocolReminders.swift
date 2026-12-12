@@ -12,7 +12,9 @@ extension TrackedPeptide {
         }
         return DoseReminderSource(id: id.uuidString.lowercased(), name: name, amountText: amountText,
                                   cadence: cadence, times: schedule.sortedTimes.map { DoseReminderSource.Time(hour: $0.hour, minute: $0.minute) },
-                                  startKey: startKey)
+                                  startKey: startKey, excludedDays: (plannedBreaks ?? []).compactMap {
+                                      $0.isValid ? $0.startKey...$0.endKey : nil
+                                  })
     }
 
     var batchExpiryReminderSource: BatchExpiryReminderSource? {

@@ -26,7 +26,7 @@ struct ProtocolPeptidesView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if isTab || canAdd { header }
+                    if isTab || !isEmpty { header }
                     if let reminderPrompt { reminderBanner(reminderPrompt) }
                     if isEmpty {
                         empty
@@ -57,6 +57,17 @@ struct ProtocolPeptidesView: View {
                 DaybookTitle(title: "Protocol", motif: .book, titleID: "protocol.title", showMotif: false)
             } else {
                 Spacer(minLength: 0)
+            }
+            if !isEmpty {
+                NavigationLink { ProtocolCalendar() } label: {
+                    Image(systemName: "calendar")
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(width: 44, height: 44)
+                        .background(Daybook.surface, in: Circle())
+                }
+                .buttonStyle(SetupPressStyle())
+                .accessibilityLabel("Protocol calendar and planned breaks")
+                .accessibilityIdentifier("protocol.calendar")
             }
             if canAdd {
                 Button { editor = .add } label: {
@@ -148,6 +159,7 @@ struct ProtocolPeptidesView: View {
 }
 
 struct PeptideCard: View {
+    @Environment(JournalStore.self) private var store
     var peptide: TrackedPeptide
     var nextDue: String? = nil
     var open: () -> Void
@@ -163,6 +175,10 @@ struct PeptideCard: View {
                     if peptide.isPaused || !peptide.schedule.times.isEmpty {
                         Text(peptide.isPaused ? "Paused" : peptide.schedule.timesSummary)
                             .font(.footnote).foregroundStyle(Daybook.muted)
+                    }
+                    if let period = peptide.plannedBreak(on: store.todayKey) {
+                        Label("On break · \(period.dateLabel)", systemImage: "pause.circle")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Daybook.ink)
                     }
                     if let nextDue {
                         Text(nextDue).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Daybook.cobalt)

@@ -154,6 +154,8 @@ private struct VaultDiscardRows: View {
 private struct VaultDetailsFields: View {
     @Binding var details: VaultDetails
     @State var expanded = false
+    @State private var amount: String?
+    @State private var selectedCurrency: String?
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
@@ -162,12 +164,13 @@ private struct VaultDetailsFields: View {
                 field("Source", $details.source, id: "source")
                 field("Storage location", $details.location, id: "location")
                 field("COA reference", $details.certificate, id: "certificate")
+                priceField
                 Text("Certificate of analysis references are saved as text. Along doesn’t verify them.")
                     .font(.footnote).foregroundStyle(Daybook.muted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
             }
         } label: {
-            Label("Lot, source & storage", systemImage: "tag")
+            Label("Lot, source & cost", systemImage: "tag")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
                 .frame(minHeight: 44)
         }
@@ -176,8 +179,39 @@ private struct VaultDetailsFields: View {
         .daybookCard(radius: 18)
         .accessibilityIdentifier("vault.details")
         if !details.isValid {
-            Text("Use up to \(VaultDetails.limit) characters on one line per field.")
+            Text(details.validPrice ? "Use up to \(VaultDetails.limit) characters on one line per field." : "Use a price from 0 to 999999.99 with up to two decimal places.")
                 .font(.footnote).foregroundStyle(Daybook.ink)
+        }
+    }
+
+    private var currency: String {
+        if let code = selectedCurrency ?? details.currency { return code }
+        if let code = Locale.current.currency?.identifier, Vault.currencies.contains(code) { return code }
+        return "USD"
+    }
+
+    private var priceField: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            Text("Cost per item").font(.caption.weight(.medium)).foregroundStyle(Daybook.muted).padding(.top, 8)
+            HStack {
+                TextField("Cost per item", text: Binding(get: {
+                    amount ?? details.priceMinor.map { (Decimal($0) / 100).formatted(.number.grouping(.never).precision(.fractionLength(2))) } ?? ""
+                }, set: { text in
+                    amount = text
+                    details.priceMinor = text.isEmpty ? nil : (Vault.priceMinor(text) ?? -1)
+                    details.currency = text.isEmpty ? nil : currency
+                }), prompt: Text("Optional"))
+                .keyboardType(.decimalPad).frame(minHeight: 44).foregroundStyle(Daybook.ink)
+                .accessibilityLabel("Cost per item").accessibilityIdentifier("vault.details.price")
+                Picker("Currency", selection: Binding(get: { currency }, set: { code in
+                    selectedCurrency = code
+                    if details.priceMinor != nil { details.currency = code }
+                })) {
+                    ForEach(Vault.currencies, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu).frame(minHeight: 44).accessibilityIdentifier("vault.details.currency")
+            }
         }
     }
 
@@ -1044,6 +1078,12 @@ struct VaultUsedUpView: View {
 
     @State private var pendingRemoval: UUID?
     @State private var restoreFeedback = 0
+    @State private var editing: UsedItem?
+
+    private struct UsedItem: Identifiable {
+        let id: UUID
+        let date: Date
+    }
 
     var body: some View {
         ScrollView {
@@ -1078,6 +1118,9 @@ struct VaultUsedUpView: View {
         .searchable(text: $query, prompt: "Search used items")
         .navigationTitle("Used up").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .sheet(item: $editing) { item in
+            VaultDateCorrection(id: item.id, isVial: kind == .vials, date: item.date).alongSheet(detents: [.medium, .large])
+        }
         .sensoryFeedback(.success, trigger: restoreFeedback)
         .sensoryFeedback(.warning, trigger: pendingRemoval != nil) { _, isPresented in isPresented }
         .confirmationDialog(kind == .vials ? "Remove this vial?" : "Remove this bottle?",
@@ -1088,7 +1131,7 @@ struct VaultUsedUpView: View {
                 pendingRemoval = nil
             }
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
-        } message: { Text("This permanently removes the item and its links. Dose records are kept.") }
+        } message: { Text("This removes the item, cost, activity and links. Dose records are kept.") }
     }
 
     private var emptyLine: some View {
@@ -1123,32 +1166,81 @@ struct VaultUsedUpView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
             : AnyLayout(HStackLayout(spacing: 10))
         return AppCard(padding: 16) {
-            layout {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        if let color { PeptideDot(color: color, size: 9) }
-                        Text(title).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+            VStack(alignment: .leading, spacing: 0) {
+                layout {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            if let color { PeptideDot(color: color, size: 9) }
+                            Text(title).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                        }
+                        Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                Button("Restore", action: restore)
-                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Daybook.cobalt)
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(Daybook.sage, in: Capsule())
+                    .accessibilityElement(children: .combine)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                    Button("Restore", action: restore)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Daybook.cobalt)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(Daybook.sage, in: Capsule())
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityIdentifier("vault.used.\(id.uuidString).restore")
+                    Button(role: .destructive) { pendingRemoval = id } label: {
+                        Image(systemName: "trash")
+                            .font(.subheadline)
+                            .foregroundStyle(SetupTheme.muted)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
                     .buttonStyle(SetupPressStyle())
-                    .accessibilityIdentifier("vault.used.\(id.uuidString).restore")
-                Button(role: .destructive) { pendingRemoval = id } label: {
-                    Image(systemName: "trash")
-                        .font(.subheadline)
-                        .foregroundStyle(SetupTheme.muted)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    .accessibilityLabel("Remove").accessibilityIdentifier("vault.used.\(id.uuidString).remove")
+                }
+                Button {
+                    let key = kind == .vials ? store.vial(id)?.finishedKey : store.bottle(id)?.finishedKey
+                    if let key, let date = DayIdentity.date(for: key) {
+                        editing = UsedItem(id: id, date: min(date, .now))
+                    }
+                } label: {
+                    Label("Edit used-up date", systemImage: "calendar")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.cobalt)
+                        .frame(minHeight: 44)
                 }
                 .buttonStyle(SetupPressStyle())
-                .accessibilityLabel("Remove").accessibilityIdentifier("vault.used.\(id.uuidString).remove")
+                .accessibilityIdentifier("vault.used.\(id.uuidString).date")
             }
+        }
+    }
+}
+
+private struct VaultDateCorrection: View {
+    let id: UUID
+    let isVial: Bool
+    @State var date: Date
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var message: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    DatePicker("Used up on", selection: $date, in: ...Date.now, displayedComponents: .date)
+                        .frame(minHeight: 44).accessibilityIdentifier("vault.used.date")
+                    if let message { Text(message).font(.footnote).foregroundStyle(Daybook.ink) }
+                    SetupPrimaryButton(title: "Save date", identifier: "vault.used.date.save") {
+                        guard let key = DayIdentity.key(for: date) else { return }
+                        if store.editUsedUpDate(id: id, isVial: isVial, dayKey: key) {
+                            dismiss()
+                        } else {
+                            message = store.error
+                            store.error = nil
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .appBackground()
+            .navigationTitle("Used-up date")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 }

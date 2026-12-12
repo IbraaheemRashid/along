@@ -17,15 +17,29 @@ struct VaultDetails: Codable, Hashable {
     var source = ""
     var location = ""
     var certificate = ""
+    /// Cost of one container, in hundredths of the selected currency.
+    var priceMinor: Int?
+    var currency: String?
+
+    var price: String? {
+        guard let currency, let priceMinor else { return nil }
+        return Vault.money(priceMinor, currency: currency)
+    }
+
+    var validPrice: Bool {
+        guard let priceMinor else { return currency == nil }
+        return (0...Vault.maxPrice).contains(priceMinor) && Vault.currencies.contains(currency ?? "")
+    }
 
     var normalized: Self? {
         func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let value = Self(lot: clean(lot), source: clean(source), location: clean(location), certificate: clean(certificate))
+        let value = Self(lot: clean(lot), source: clean(source), location: clean(location), certificate: clean(certificate),
+                         priceMinor: priceMinor, currency: currency)
         return value == Self() ? nil : value
     }
 
     var isValid: Bool {
-        [lot, source, location, certificate].allSatisfy {
+        validPrice && [lot, source, location, certificate].allSatisfy {
             JournalValidation.text($0, limit: Self.limit) && $0.rangeOfCharacter(from: .controlCharacters) == nil
         }
     }
@@ -35,7 +49,7 @@ struct VaultDetails: Codable, Hashable {
     }
 
     var description: String {
-        [caption, certificate.isEmpty ? "" : "COA \(certificate)"].filter { !$0.isEmpty }.joined(separator: " · ")
+        [caption, certificate.isEmpty ? "" : "COA \(certificate)", price ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -64,6 +78,7 @@ struct VaultVial: Codable, Identifiable, Equatable {
     var discardByKey: String?
     var finishedKey: String?
     var details: VaultDetails?
+    var history: [VaultChange]?
     var note = ""
     var isSample = false
 
@@ -89,7 +104,7 @@ struct VaultVial: Codable, Identifiable, Equatable {
 
     func isValid(now: Date = .now) -> Bool {
         let wasMixed = mixedKey != nil
-        guard details?.isValid != false, JournalValidation.text(peptideName, limit: TrackedPeptide.nameLimit, required: true),
+        guard VaultChange.valid(history, now: now), details?.isValid != false, JournalValidation.text(peptideName, limit: TrackedPeptide.nameLimit, required: true),
               JournalValidation.text(note, limit: VaultLimits.noteLimit),
               labelAmount.isFinite, labelAmount > 0, labelAmount <= TrackedPeptide.maximumAmount,
               Vault.pastKey(addedKey, now: now), Vault.optionalPastKey(mixedKey, now: now),
@@ -132,12 +147,13 @@ struct BacWaterBottle: Codable, Identifiable, Equatable {
     var discardByKey: String?
     var finishedKey: String?
     var details: VaultDetails?
+    var history: [VaultChange]?
     var note = ""
     var isSample = false
 
     func isValid(now: Date = .now) -> Bool {
         let wasOpened = openedKey != nil
-        guard details?.isValid != false, Vault.validML(sizeML), JournalValidation.text(note, limit: VaultLimits.noteLimit),
+        guard VaultChange.valid(history, now: now), details?.isValid != false, Vault.validML(sizeML), JournalValidation.text(note, limit: VaultLimits.noteLimit),
               Vault.pastKey(addedKey, now: now), Vault.optionalPastKey(openedKey, now: now),
               Vault.optionalPastKey(finishedKey, now: now), discardByKey.map(DayIdentity.isValid) ?? true,
               remainingUpdatedAt.map({ $0.timeIntervalSinceReferenceDate.isFinite }) ?? true,
@@ -175,7 +191,73 @@ enum VaultStock {
     case bottles([BacWaterBottle])
 }
 
+/// Only manual edits need extra storage. Added, opened, mixed and used-up
+/// dates come from the item itself so backdated corrections stay accurate.
+struct VaultChange: Codable, Equatable {
+    enum Kind: String, Codable { case amount, edited, restored, finished }
+    static let limit = 40
+    let dayKey: String
+    let kind: Kind
+    var remainingML: Double?
+
+    static func valid(_ history: [Self]?, now: Date) -> Bool {
+        guard let history else { return true }
+        return history.count <= limit && history.allSatisfy { change in
+            guard Vault.pastKey(change.dayKey, now: now) else { return false }
+            if change.kind == .amount {
+                guard let ml = change.remainingML else { return false }
+                return ml.isFinite && (0...VaultLimits.maximumML).contains(ml)
+            }
+            return change.remainingML == nil
+        }
+    }
+
+    static func append(_ change: Self, to history: inout [Self]?) {
+        history = Array(((history ?? []) + [change]).suffix(limit))
+    }
+}
+
+struct VaultAlert: Codable, Equatable, Identifiable {
+    let peptideName: String
+    let threshold: Int
+    var id: String { peptideName.lowercased() }
+
+    func count(in journal: Journal) -> Int {
+        journal.vault.filter {
+            !$0.isSample && $0.state != .finished && $0.peptideName.lowercased() == id
+        }.count
+    }
+}
+
 enum Vault {
+    static let currencies = ["AUD", "BRL", "CAD", "CHF", "CNY", "DKK", "EUR", "GBP", "HKD", "INR", "MXN", "NOK", "NZD", "PHP", "PLN", "SEK", "SGD", "USD", "ZAR"]
+    static let maxPrice = 99_999_999
+
+    /// No grouping separators, rounding or floating point in money input.
+    static func priceMinor(_ raw: String) -> Int? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        let pieces = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...2).contains(pieces.count), text.contains(where: \.isNumber),
+              text.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }) else { return nil }
+        let fraction = pieces.count == 2 ? String(pieces[1]) : ""
+        guard fraction.count <= 2, let minor = Int(String(pieces[0]) + fraction + String(repeating: "0", count: 2 - fraction.count)),
+              (0...maxPrice).contains(minor) else { return nil }
+        return minor
+    }
+
+    static func money(_ minor: Int, currency: String) -> String {
+        "\(currency) \((Decimal(minor) / 100).formatted(.number.precision(.fractionLength(2))))"
+    }
+
+    static func validAlerts(_ alerts: [VaultAlert]?) -> Bool {
+        guard let alerts else { return true }
+        return alerts.count <= VaultVial.limit && Set(alerts.map(\.id)).count == alerts.count && alerts.allSatisfy {
+            JournalValidation.text($0.peptideName, limit: TrackedPeptide.nameLimit, required: true)
+                && $0.peptideName == $0.peptideName.trimmingCharacters(in: .whitespacesAndNewlines)
+                && (0...VaultVial.limit).contains($0.threshold)
+        }
+    }
+
     static func matches(_ query: String, fields: [String?]) -> Bool {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return term.isEmpty || fields.contains { $0?.localizedStandardContains(term) == true }
@@ -229,6 +311,20 @@ enum Vault {
 }
 
 extension Journal {
+    var lowStockAlerts: [VaultAlert] {
+        (vaultAlerts ?? []).filter { $0.count(in: self) <= $0.threshold }
+    }
+
+    /// Includes saved used-up items. Deleting an item removes its cost.
+    var vaultSpending: [String: Int] {
+        let prices = vault.filter { !$0.isSample }.compactMap(\.details)
+            + bottles.filter { !$0.isSample }.compactMap(\.details)
+        return prices.reduce(into: [:]) { totals, price in
+            guard price.validPrice, let currency = price.currency, let amount = price.priceMinor else { return }
+            totals[currency, default: 0] += amount
+        }
+    }
+
     /// A vial can predate the protocol. Prefer identity, then match an untracked name.
     func matches(_ vial: VaultVial, peptide: TrackedPeptide) -> Bool {
         vial.peptideID == peptide.id || (!protocolPeptides.contains { $0.id == vial.peptideID }
@@ -245,4 +341,50 @@ extension Journal {
     var vault: [VaultVial] { vaultVials ?? [] }
     var bottles: [BacWaterBottle] { bacWaterBottles ?? [] }
     var journalNotes: [JournalNote] { notes ?? [] }
+}
+
+/// Rebuild the timeline from current dates and each item's recent edits, so
+/// correcting a date or deleting private stock also corrects activity.
+struct VaultActivity: Identifiable {
+    let id: String
+    let dayKey: String
+    let title: String
+    let detail: String
+    let sample: Bool
+
+    static func entries(in journal: Journal) -> [Self] {
+        var result = [Self]()
+        func append(id: UUID, name: String, details: VaultDetails?, sample: Bool, added: String,
+                    opened: String?, opening: String, finished: String?, history: [VaultChange]?) {
+            let lot = details?.lot ?? ""
+            let title = [name, lot.isEmpty ? "" : "Lot \(lot)", "#\(id.uuidString.prefix(6))"].filter { !$0.isEmpty }.joined(separator: " · ")
+            func row(_ day: String, _ text: String, _ suffix: String) {
+                result.append(Self(id: "\(id).\(suffix)", dayKey: day, title: title, detail: text, sample: sample))
+            }
+            row(added, ["Added", details?.price].compactMap { $0 }.joined(separator: " · "), "added")
+            if let opened { row(opened, opening, "opened") }
+            for (index, event) in (history ?? []).enumerated() {
+                let text: String
+                switch event.kind {
+                case .amount:
+                    guard let value = event.remainingML else { continue }
+                    text = "Amount updated · \(Vault.ml(value)) ml left"
+                case .edited: text = "Details edited"
+                case .restored: text = "Restored"
+                case .finished: text = "Marked as used up"
+                }
+                row(event.dayKey, text, String(index))
+            }
+            if let finished { row(finished, "Used up", "finished") }
+        }
+        for item in journal.vault {
+            append(id: item.id, name: item.peptideName, details: item.details, sample: item.isSample, added: item.addedKey,
+                   opened: item.mixedKey, opening: "Mixed", finished: item.finishedKey, history: item.history)
+        }
+        for item in journal.bottles {
+            append(id: item.id, name: "BAC water", details: item.details, sample: item.isSample, added: item.addedKey,
+                   opened: item.openedKey, opening: "Opened", finished: item.finishedKey, history: item.history)
+        }
+        return result.reversed().sorted { $0.dayKey > $1.dayKey }
+    }
 }

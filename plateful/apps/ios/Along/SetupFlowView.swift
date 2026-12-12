@@ -915,7 +915,12 @@ struct SetupFlowView: View {
             VStack(alignment: .leading, spacing: 12) {
                 benefit("checkmark.circle.fill", "One-tap dose log for \(draft.compounds.isEmpty ? "every peptide" : draft.compounds.prefix(2).joined(separator: " and "))")
                 benefit("bell.badge.fill", draft.remindersRequested == true ? draft.reminderSummary : "Optional reminders for each scheduled dose")
-                benefit("mappin.and.ellipse", "3D pin-site history, manual Vault & Daybook seals")
+                benefit("mappin.and.ellipse", "3D site history and manual Vault inventory")
+                if draft.hasChosenTarget && draft.steps.contains(.target) {
+                    benefit("chart.xyaxis.line", "Track your goal of \(draft.formattedWeight(draft.targetKg))")
+                } else {
+                    benefit("chart.xyaxis.line", "Track how you feel alongside your dose history")
+                }
             }.padding(.top, 20)
             MembershipPlans(selection: binding(\.plan), identifierPrefix: "setup.plan", showDebugExamples: true)
                 .padding(.top, 22)

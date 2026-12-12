@@ -256,6 +256,77 @@ import Foundation
             var list = content["vaultVials"] as! [[String: Any]]; list[0]["isSample"] = true; content["vaultVials"] = list
         }, now: now) }
 
+        // Price, date corrections, alert boundaries and preserved manual entries.
+        expect(Vault.priceMinor(" 14,05 ") == 1405 && Vault.priceMinor("0.2") == 20 && Vault.priceMinor(".05") == 5,
+               "Capture costs in hundredths with either decimal separator")
+        expect([".", "-1", "0.009", "1e5", "1,20.50", "1000000"].allSatisfy { Vault.priceMinor($0) == nil },
+               "Never round, truncate, or silently accept a malformed or oversized price")
+        expect(!VaultDetails(priceMinor: 9).isValid && !VaultDetails(priceMinor: 1, currency: "XXX").isValid,
+               "Prices always have a supported currency")
+        expect(!Vault.validAlerts([VaultAlert(peptideName: "TAG", threshold: 2), VaultAlert(peptideName: "tag", threshold: 0)]),
+               "Duplicate alert names can't cause redundant alerts")
+        let shelfURL = directory.appendingPathComponent("activity")
+        let shelf = JournalStore(directory: shelfURL, arguments: [], clearCredentials: {})
+        let price = VaultDetails(lot: "ABC", priceMinor: 1005, currency: "GBP")
+        expect(shelf.addVials(peptideName: "Test", count: 2, labelAmount: 1, unit: .mg, addedKey: yesterday, details: price),
+               "Price is recorded once per container in a sealed group")
+        expect(shelf.addBottles(count: 1, sizeML: 2, addedKey: yesterday, details: VaultDetails(priceMinor: 500, currency: "USD")),
+               "BAC water can be priced in a different currency")
+        let vialID = shelf.journal.vault[0].id
+        let bottleID = shelf.journal.bottles[0].id
+        expect(!shelf.setVaultAlert(for: "Test", threshold: -1) && !shelf.setVaultAlert(for: "Test", threshold: 501),
+               "Thresholds are bounded by Vault capacity")
+        shelf.error = nil
+        expect(shelf.setVaultAlert(for: "TEST", threshold: 1) && shelf.journal.lowStockAlerts.isEmpty, "Count across all lots, case insensitively")
+        expect(shelf.mixVial(vialID, bacWaterAddedML: 1, mixedKey: yesterday, discardByKey: nil)
+               && shelf.updateRemaining(vialID: vialID, ml: 0.8) && shelf.updateRemaining(vialID: vialID, ml: 0.5)
+               && shelf.journal.lowStockAlerts.isEmpty, "Mixing or editing liquid never deducts a vial")
+        expect(shelf.finishVial(vialID) && shelf.journal.lowStockAlerts.count == 1, "Threshold is inclusive")
+        expect(shelf.finishBottle(bottleID) && shelf.editUsedUpDate(id: bottleID, isVial: false, dayKey: yesterday)
+               && shelf.bottle(bottleID)?.finishedKey == yesterday, "BAC used-up date can be backfilled")
+        expect(!shelf.editUsedUpDate(id: vialID, isVial: true, dayKey: future)
+               && !shelf.editUsedUpDate(id: vialID, isVial: true, dayKey: ProtocolSchedule.key(yesterday, adding: -1)!),
+               "An archive correction cannot predate the container's start or be in the future")
+        shelf.error = nil
+        expect(shelf.editUsedUpDate(id: vialID, isVial: true, dayKey: yesterday)
+               && shelf.vial(vialID)?.finishedKey == yesterday && shelf.vial(vialID)?.remainingML == 0.5, "Date corrections preserve manual amounts")
+        expect(shelf.journal.vaultSpending == ["GBP": 2010, "USD": 500], "Totals include used-up items and never combine currencies")
+        var withSample = shelf.journal
+        withSample.vaultVials?[1].isSample = true
+        expect(withSample.vaultSpending["GBP"] == 1005 && withSample.lowStockAlerts.first?.count(in: withSample) == 0,
+               "Sample prices and inventory stay out of personal totals")
+        let beforeRestore = VaultActivity.entries(in: shelf.journal)
+        expect(beforeRestore.filter { $0.detail.contains("Amount updated") }.count == 2
+               && beforeRestore.filter { $0.detail == "Used up" && $0.dayKey == yesterday }.count == 2,
+               "Activity retains successive manual amounts and corrected used-up dates")
+        expect(shelf.restoreVial(vialID) && shelf.journal.lowStockAlerts.isEmpty && shelf.vial(vialID)?.history?.last?.kind == .restored,
+               "Restoring stock clears the alert and records the restoration")
+        expect(!shelf.editUsedUpDate(id: vialID, isVial: true, dayKey: today), "Stale date corrections cannot alter restored stock")
+        shelf.error = nil
+        let reopenedShelf = JournalStore(directory: shelfURL, arguments: [], clearCredentials: {})
+        expect(reopenedShelf.journal.vaultAlerts == shelf.journal.vaultAlerts && reopenedShelf.journal.vault == shelf.journal.vault,
+               "Alerts, costs and history persist locally")
+        let savedShelf = try JournalBackup.make(from: shelf.journal).encoded()
+        let restoredShelf = try JournalBackup.decode(savedShelf).restoring(into: Journal())
+        expect(restoredShelf.vaultAlerts == shelf.journal.vaultAlerts && restoredShelf.vault == shelf.journal.vault
+               && restoredShelf.vaultSpending == shelf.journal.vaultSpending, "Activity, spending and stock thresholds survive archive round-trip")
+        expect(shelf.setVaultAlert(for: "Test", threshold: nil) && shelf.journal.vaultAlerts == nil, "Disabling removes the rule")
+        expect(shelf.removeVial(vialID) && shelf.journal.vaultSpending["GBP"] == 1005, "Removal drops the item's cost")
+        var longHistory: [VaultChange]?
+        for index in 0...VaultChange.limit {
+            VaultChange.append(.init(dayKey: today, kind: .amount, remainingML: Double(index)), to: &longHistory)
+        }
+        expect(longHistory?.count == VaultChange.limit && longHistory?.first?.remainingML == 1,
+               "History is bounded and drops the oldest change first")
+        rejects("invalid manual change in archive") { _ = try JournalBackup.decode(try edited { _, content in
+            var list = content["vaultVials"] as! [[String: Any]]
+            list[0]["history"] = [["kind": "amount", "dayKey": yesterday, "remainingML": -1]]
+            content["vaultVials"] = list
+        }, now: now) }
+        rejects("oversized alert threshold") { _ = try JournalBackup.decode(try edited { _, content in
+            content["vaultAlerts"] = [["peptideName": "Test", "threshold": 12345]]
+        }, now: now) }
+
         // Batch identity and opt-in traceability, independent of stock amounts.
         let detail = VaultDetails(lot: " L-1 ", source: "Private source", location: "Shelf B", certificate: "ABC")
         expect(VaultDetails(lot: " ").normalized == nil && !VaultDetails(lot: "x\ny").isValid, "Empty and multiline metadata are handled explicitly")

@@ -11,8 +11,8 @@ export const legalDocuments = {
       {
         heading: '1. Data stored on your device',
         paragraphs: [
-          'By default, everything you enter in Along — including peptide names, user-entered dose amounts, schedules, dose timestamps, injection site selections, notes, optional weight entries, and manual Vault records (vials and bacteriostatic water bottles) — is stored locally on your device.',
-          'You can export your journal as a JSON backup or delete your local records at any time in Settings.',
+          'By default, everything you enter in Along — including peptide names, user-entered dose amounts, schedules, dose timestamps, injection site selections, notes, optional check-ins, symptoms, weight entries and goals, and manual Vault records (vials and bacteriostatic water bottles) — is stored locally on your device.',
+          'You can export a JSON backup, share selected records as PDF or CSV, or delete local records in Settings. These files are unencrypted. Review the contents and recipient before sharing.',
         ],
       },
       {
@@ -23,9 +23,9 @@ export const legalDocuments = {
         ],
       },
       {
-        heading: '3. Optional Apple Health weight sync',
+        heading: '3. Optional Apple Health weight import',
         paragraphs: [
-          'Weight tracking is optional. If you enable Apple Health sync, Along requests explicit iOS HealthKit permission solely to read or save body weight measurements. HealthKit data is never used for advertising, profiling, or shared with data brokers.',
+          'Weight tracking is optional. When you request an import, Along asks for permission to read only body weight. Along never writes to Apple Health. Confirmed weigh-ins become journal entries that can appear in exports and account backups. Revoking permission stops new reads. You can remove previously imported entries in Along. HealthKit data is never used for advertising, profiling, or shared with data brokers.',
         ],
       },
       {

@@ -41,11 +41,15 @@ struct VaultView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     if isEmpty {
+                        if !(store.journal.vaultAlerts ?? []).isEmpty || store.journal.protocolPeptides.contains(where: { !$0.isSample }) {
+                            VaultActivityLink()
+                        }
                         emptyState
                     } else {
                         AppSegmentedPicker(options: [(Segment.peptides, "Vials", "vault.segment.peptides"),
                                                      (Segment.bac, "BAC water", "vault.segment.bac")],
                                            selection: $segment)
+                        if !searchVisible { VaultActivityLink() }
                         if searchVisible {
                             DaybookSearchField(placeholder: "Search lot, source, storage or note", text: $query,
                                                identifier: "vault.search.field", focus: $searching)

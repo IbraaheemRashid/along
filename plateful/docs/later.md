@@ -9,7 +9,7 @@ Updated 1 November 2026. These are possibilities, not promises or required day-o
 | More Pip accessories and scenes | Actual users value customisation enough to return or pay. Cumulative unlocks remain permanent; no penalties. |
 | Cloud backup and multi-device sync | Users request recovery/sync; implement Better Auth and secure storage, deletion and export before claiming backup. |
 | Shareable milestone or recap cards | Users want to share; default to excluding weights, notes and other sensitive details, with a preview and explicit action. |
-| HealthKit import | Demonstrated demand for fewer manual entries; appropriate permission, provenance and duplicate handling. |
+| Background Health updates | The app supports requested, read-only weight imports. Revisit automatic updates only after validating demand, consent and conflict handling. |
 | A paid tier | Evidence of recurring value; decide free/paid boundary, price and real trial before Superwall integration and sandbox verification. Existing records and export must not become hostage to an upgrade. |
 | Android and additional locales | Validated demand and retention on the first platform; no unsupported claim that the UK is unserved. |
 | A nutrition module | Separate discovery and qualified review. The rejected pantry-led concept is not part of this backlog. |

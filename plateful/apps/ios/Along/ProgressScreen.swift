@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Start with a confirmed personal goal when available. Respect the person's
+/// Start with a personal recap and respect the person’s
 /// choice for the rest of the session.
 struct ProgressScreen: View {
-    enum Segment: String, Hashable { case history, sites, notes, weight }
+    enum Segment: String, Hashable { case recap, history, sites, notes, weight }
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(JournalStore.self) private var store
@@ -35,7 +35,7 @@ struct ProgressScreen: View {
     /// Weight is hidden entirely, not disabled, when the person turned it off.
     private var shownSegment: Segment {
         if let segment { return segment == .weight && !showsWeight ? .history : segment }
-        return store.medals.weightGoal == nil ? .history : .weight
+        return .recap
     }
 
     private var segmentOptions: [(value: Segment, title: String, identifier: String)] {
@@ -47,6 +47,7 @@ struct ProgressScreen: View {
         if showsWeight {
             options.insert((.weight, "Weight", "progress.segment.weight"), at: store.medals.weightGoal == nil ? 1 : 0)
         }
+        options.insert((.recap, "Recap", "progress.segment.recap"), at: 0)
         return options
     }
 
@@ -57,6 +58,8 @@ struct ProgressScreen: View {
                     header
                     AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
                     switch shownSegment {
+                    case .recap:
+                        ProgressRecap { segment = $0 }
                     case .history:
                         historyContent
                     case .sites:
@@ -687,6 +690,12 @@ private struct WeeklySummarySheet: View {
                                                                  todayKey: store.todayKey, period: period, peptideID: selection),
                                       includeNotes: $includeNotes)
                         .id(period)
+                    NavigationLink { TrackerExportView() } label: {
+                        Label("Create PDF or CSV", systemImage: "doc.text").font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(Daybook.cobalt).daybookCard()
+                    }
+                    .accessibilityIdentifier("summary.reports")
                 }
                 .onChange(of: period) { includeNotes = false }
                 .onChange(of: selection) { includeNotes = false }
@@ -895,6 +904,12 @@ private struct CalendarDaySheet: View {
                         dayKey <= today && !slot.isExtra && slot.log == nil
                             && (selectedPeptide == nil || selectedPeptide == slot.peptide.id)
                     }
+                    ForEach(store.journal.protocolPeptides.filter {
+                        (selectedPeptide == nil || selectedPeptide == $0.id) && $0.plannedBreak(on: dayKey) != nil
+                    }) { peptide in
+                        Label("\(peptide.name) · Planned break", systemImage: "pause.circle")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.muted)
+                    }
                     if !unrecorded.isEmpty {
                         AppSectionTitle(title: "Scheduled · no record")
                         VStack(spacing: 0) {
@@ -924,7 +939,13 @@ private struct CalendarDaySheet: View {
                                 .foregroundStyle(Daybook.muted)
                         }
                     } else if !entries.isEmpty {
-                        if !unrecorded.isEmpty { AppSectionTitle(title: "Recorded") }
+                        ForEach(store.journal.protocolPeptides.filter {
+                        (selectedPeptide == nil || selectedPeptide == $0.id) && $0.plannedBreak(on: dayKey) != nil
+                    }) { peptide in
+                        Label("\(peptide.name) · Planned break", systemImage: "pause.circle")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.muted)
+                    }
+                    if !unrecorded.isEmpty { AppSectionTitle(title: "Recorded") }
                         VStack(spacing: 0) {
                             ForEach(Array(entries.enumerated()), id: \.element.id) { index, log in
                                 if index > 0 { Divider().overlay(Daybook.edge) }
