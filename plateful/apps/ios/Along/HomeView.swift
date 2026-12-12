@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(JournalStore.self) private var store
     @Environment(BillingStore.self) private var billing
+    @Environment(AuthStore.self) private var auth
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
@@ -12,6 +13,7 @@ struct HomeView: View {
     @State private var feedback = 0
     @State private var sheet: DoseSheet.Mode?
     @State private var addPeptide: PeptideEditor.Mode?
+    @State private var showProfile = false
     @State private var reviewPromptTask: Task<Void, Never>?
 
     private var today: String { store.todayKey }
@@ -45,6 +47,7 @@ struct HomeView: View {
         .appBackground()
         .sheet(item: $sheet) { DoseSheet(mode: $0) }
         .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }
+        .sheet(isPresented: $showProfile) { SettingsView().alongSheet() }
         .sensoryFeedback(.success, trigger: feedback)
         .onChange(of: store.todayKey) { _, _ in selectedDay = nil }
         .onChange(of: store.homeTodayRequest) { _, _ in selectedDay = nil }
@@ -61,13 +64,21 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        DaybookTitle(
-            title: isToday ? "Today" : DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-            motif: .book,
-            subtitle: isToday ? DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).month(.wide).day()) : nil,
-            titleID: "today.title",
-            showMotif: true
-        )
+        HStack(alignment: .center, spacing: 12) {
+            DaybookTitle(
+                title: isToday ? "Today" : DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+                motif: .book,
+                subtitle: isToday ? DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).month(.wide).day()) : nil,
+                titleID: "today.title",
+                showMotif: false
+            )
+            ProfileAvatarButton(
+                name: auth.user?.displayName ?? store.journal.name,
+                email: auth.user?.email
+            ) {
+                showProfile = true
+            }
+        }
         .padding(.top, 8)
     }
 

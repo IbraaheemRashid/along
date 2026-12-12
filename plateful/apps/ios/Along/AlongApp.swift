@@ -219,7 +219,6 @@ struct RootView: View {
                             .tabItem { Label("Protocol", systemImage: "list.bullet.rectangle.portrait") }.tag(1)
                         ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(2)
                         VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(3)
-                        SettingsView(isTab: true).tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(4)
                     }
                 }
                 .tint(Daybook.cobalt)

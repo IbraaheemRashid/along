@@ -158,7 +158,7 @@ struct DevLabView: View {
                             .accessibilityIdentifier("dev.feature.progress.\(segment)")
                     }
                     feature("Vault", symbol: "archivebox", tab: 3)
-                    feature("Profile", symbol: "person.crop.circle", tab: 4)
+                    feature("Profile & settings", symbol: "person.crop.circle", sheet: .settings)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
                     feature("Syringe prototype", symbol: "syringe", sheet: .syringe)
                     feature("Log weight", symbol: "scalemass", sheet: .weight)

@@ -1,7 +1,46 @@
 import SwiftUI
 
+/// Apple Health-style monogram button that opens the Profile & Settings sheet from Today.
+struct ProfileAvatarButton: View {
+    var name: String?
+    var email: String?
+    var action: () -> Void
+
+    private var initial: String? {
+        let source = [name, email]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        guard let first = source?.first(where: { $0.isLetter || $0.isNumber }) else { return nil }
+        return String(first).uppercased()
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(Daybook.sage)
+                    .overlay(Circle().strokeBorder(Daybook.cobalt.opacity(0.18), lineWidth: 0.8))
+                if let initial {
+                    Text(initial)
+                        .font(.system(.callout, design: .serif, weight: .semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                } else {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                }
+            }
+            .frame(width: 38, height: 38)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityLabel("Profile and settings")
+        .accessibilityIdentifier("today.settings")
+    }
+}
+
 struct SettingsView: View {
-    var isTab = false
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(BillingStore.self) private var billing
@@ -22,10 +61,7 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    if isTab {
-                        DaybookTitle(title: "Profile", motif: .stamp, titleID: "settings.title")
-                        profileSummaryCard
-                    }
+                    profileSummaryCard
                     account
                     preferences
                     data
@@ -33,18 +69,16 @@ struct SettingsView: View {
                     disclaimer
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.top, 12)
                 .padding(.bottom, 40)
             }
             .scrollIndicators(.hidden)
             .appBackground()
-            .navigationTitle(isTab ? "" : "Settings")
+            .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !isTab {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
                 }
             }
         }

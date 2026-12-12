@@ -22,39 +22,32 @@ final class AlongUITests: XCTestCase {
         app = nil
     }
 
-    /// The five shipping tabs: Today, Protocol, Progress, Vault, Profile.
+    /// The four shipping tabs. Profile & settings opens from the monogram avatar on Today.
     private func navigationTab(_ title: String) -> XCUIElement {
-        let name: String
-        switch title {
-        case "Home": name = "Today"
-        case "Settings": name = "Profile"
-        default: name = title
-        }
+        let name = title == "Home" ? "Today" : title
         if UIDevice.current.userInterfaceIdiom != .pad { return app.tabBars.buttons[name] }
         // iPadOS presents the system tabs as top-bar buttons, not a TabBar.
         let icons = [
             "Today": "house.fill",
             "Protocol": "list.bullet.rectangle.portrait",
             "Progress": "chart.bar.xaxis",
-            "Vault": "archivebox",
-            "Profile": "person.crop.circle"
+            "Vault": "archivebox"
         ]
         return app.buttons.matching(identifier: icons[name] ?? name).matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
 
-    /// Switches to the Profile tab (account, membership, preferences, data & help).
+    /// Opens the Profile & settings sheet from the monogram avatar on Today.
     private func openSettings(file: StaticString = #filePath, line: UInt = #line) {
-        let profile = navigationTab("Profile")
-        XCTAssertTrue(profile.waitForExistence(timeout: 5), "Profile tab must exist", file: file, line: line)
-        profile.tap()
-        XCTAssertTrue(element("settings.title").waitForExistence(timeout: 5), "Profile tab must open", file: file, line: line)
+        let today = navigationTab("Today")
+        if today.exists { today.tap() }
+        tap("today.settings", file: file, line: line)
+        XCTAssertTrue(element("settings.done").waitForExistence(timeout: 5), "Profile sheet must open from Today", file: file, line: line)
     }
 
-    /// No-op when Profile is a top-level tab (keeps sheet-era test helpers compatible).
+    /// Dismisses the Profile & settings sheet so a tab can be reached again.
     private func closeSettings(file: StaticString = #filePath, line: UInt = #line) {
-        if element("settings.done").exists {
-            tap("settings.done", file: file, line: line)
-        }
+        tap("settings.done", file: file, line: line)
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 5), file: file, line: line)
     }
 
     /// Every launch, including persistence checks, stays in the UI-test data directory.
