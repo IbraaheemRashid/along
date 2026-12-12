@@ -38,7 +38,10 @@
         "AI_GATEWAY_NAME": "",
         "AI_GATEWAY_BODY_LOGGING_DISABLED": "false",
         "APPLE_TEAM_ID": "",
-        "APPLE_BUNDLE_ID": "dev.along.prototype"
+        "APPLE_BUNDLE_ID": "dev.along.prototype",
+        "BILLING_WEBHOOKS_ENABLED": "false",
+        "BILLING_ENTITLEMENT_ID": "along.membership",
+        "BILLING_PRODUCT_IDS": "dev.along.membership.annual,dev.along.membership.monthly"
       }
       // After Cloudflare account setup, populate secrets with `wrangler secret put --env staging`:
       //   TINYBIRD_APPEND_TOKEN, OPENROUTER_API_KEY, AI_GATEWAY_TOKEN,
@@ -72,7 +75,10 @@
         "AI_GATEWAY_NAME": "",
         "AI_GATEWAY_BODY_LOGGING_DISABLED": "false",
         "APPLE_TEAM_ID": "",
-        "APPLE_BUNDLE_ID": "dev.along.prototype"
+        "APPLE_BUNDLE_ID": "dev.along.prototype",
+        "BILLING_WEBHOOKS_ENABLED": "false",
+        "BILLING_ENTITLEMENT_ID": "along.membership",
+        "BILLING_PRODUCT_IDS": "dev.along.membership.annual,dev.along.membership.monthly"
       }
       // Production remains disabled until staging checks, legal pages, and security review complete.
       // Configure production-only D1, ASK_LIMIT rate limiter, WEB_ORIGIN, APPLE_TEAM_ID,

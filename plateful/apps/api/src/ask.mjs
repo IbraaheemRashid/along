@@ -1,4 +1,5 @@
 import { APIError, exactKeys, json, readJSON } from './http.mjs';
+import { verifyFirebaseMember } from './auth.mjs';
 
 const topics = {
   nextScheduled: 'next entry on the saved schedule',
@@ -31,40 +32,18 @@ export function isAskConfigured(env) {
   );
 }
 
-const unauthorized = () => new APIError(401, 'sign_in_required', 'Sign in to ask an online question.');
 const unavailable = () => new APIError(503, 'ask_unavailable', 'Online questions are unavailable.');
 
-function decodeJwtPayload(segment) {
-  if (typeof segment !== 'string' || !segment || !/^[A-Za-z0-9_-]+$/.test(segment)) throw unauthorized();
-  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-}
-
-// Account lookup verifies the signed token. Bind it to this project and the returned UID.
 async function member(request, env, send) {
-  const token = /^Bearer ([A-Za-z0-9._-]{10,8192})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-  let claims;
   try {
-    const parts = token.split('.');
-    if (parts.length !== 3) throw unauthorized();
-    claims = decodeJwtPayload(parts[1]);
-  } catch { throw unauthorized(); }
-  if (claims?.aud !== env.FIREBASE_PROJECT_ID || claims?.iss !== 'https://securetoken.google.com/' + env.FIREBASE_PROJECT_ID
-      || typeof claims?.sub !== 'string' || !claims.sub || claims.sub.length > 128) throw unauthorized();
-  const url = 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_WEB_API_KEY);
-  const response = await send(url, {
-    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(4000),
-  });
-  if (response.status === 400 || response.status === 401) throw unauthorized();
-  if (!response.ok) throw unavailable();
-  const account = (await response.json()).users?.[0];
-  if (account?.localId !== claims.sub || account.disabled) throw unauthorized();
-  return account.localId;
+    return await verifyFirebaseMember(request, env, send, {
+      unauthorizedMessage: 'Sign in to ask an online question.',
+      unavailableMessage: 'Online questions are unavailable.',
+    });
+  } catch (error) {
+    if (error instanceof APIError && error.status === 401) throw error;
+    throw unavailable();
+  }
 }
 
 export async function ask(request, env, send = fetch) {

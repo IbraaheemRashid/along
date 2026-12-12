@@ -1,7 +1,7 @@
 import { APIError, checkOrigin, isLocalDemo, json, readJSON } from './http.mjs';
 import { ask, isAskConfigured } from './ask.mjs';
 import { anonymousSession } from './auth.mjs';
-import { entitlements, billingWebhook } from './billing.mjs';
+import { entitlements, billingWebhook, billingLiveConfigured } from './billing.mjs';
 import { journey, saveCheckIn, saveMilestone, reflect } from './journal.mjs';
 import { analyticsConfigured, sendToTinybird, validateEvent, validateMilestone } from './events.mjs';
 import { joinWaitlist, pruneWaitlist, waitlistConfigured } from './waitlist.mjs';
@@ -68,6 +68,7 @@ async function route(request, env) {
         ask: isAskConfigured(env),
         waitlist: waitlistConfigured(env),
         universalLinks: Boolean(appleAppSiteConfig(env)),
+        billingWebhooks: billingLiveConfigured(env),
       };
       const liveReady = isLiveEnv && Object.values(features).some(Boolean);
       return json({

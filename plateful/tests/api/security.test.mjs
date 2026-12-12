@@ -38,6 +38,7 @@ test('health identifies demo, setup-required and live-configured modes without r
     ask: false,
     waitlist: false,
     universalLinks: true,
+    billingWebhooks: false,
   });
   assert(!JSON.stringify(configured.body).includes('secret-tb-token'));
   assert(!JSON.stringify(configured.body).includes('AB12CD34EF'));
