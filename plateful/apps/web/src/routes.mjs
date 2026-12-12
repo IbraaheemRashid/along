@@ -12,26 +12,39 @@ const ROUTE_MAP = new Map([
   ['/support', 'support'],
 ]);
 
-function normalizePath(raw) {
-  const cleaned = String(raw || '').trim().toLowerCase().replace(/\/+$/, '');
-  if (!cleaned || cleaned === '/') return '/';
-  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+function normalizeBase(raw) {
+  const cleaned = String(raw || '/').trim().replace(/^\/+|\/+$/g, '');
+  return cleaned ? `/${cleaned.toLowerCase()}` : '';
 }
 
-export function resolveRoute(pathname = '/', hash = '') {
+function normalizePath(raw, base = '/') {
+  let cleaned = String(raw || '').trim().toLowerCase().replace(/\/+$/, '');
+  if (!cleaned || cleaned === '/') return '/';
+  if (!cleaned.startsWith('/')) cleaned = `/${cleaned}`;
+  const prefix = normalizeBase(base);
+  if (prefix && (cleaned === prefix || cleaned.startsWith(`${prefix}/`))) {
+    cleaned = cleaned.slice(prefix.length) || '/';
+  }
+  return cleaned;
+}
+
+export function resolveRoute(pathname = '/', hash = '', base = '/') {
   const rawHash = String(hash || '').trim();
   if (rawHash) {
     const stripped = rawHash.replace(/^#/, '');
     if (stripped.startsWith('/') || LEGAL_ROUTES.includes(stripped.toLowerCase())) {
-      const fromHash = ROUTE_MAP.get(normalizePath(stripped));
+      const fromHash = ROUTE_MAP.get(normalizePath(stripped, base));
       if (fromHash) return fromHash;
     }
   }
-  return ROUTE_MAP.get(normalizePath(pathname)) || 'home';
+  return ROUTE_MAP.get(normalizePath(pathname, base)) || 'home';
 }
 
-export function routePath(route) {
-  return LEGAL_ROUTES.includes(route) ? `/${route}` : '/';
+export function routePath(route, base = '/') {
+  const prefix = normalizeBase(base);
+  const suffix = LEGAL_ROUTES.includes(route) ? `/${route}` : '/';
+  if (!prefix) return suffix;
+  return suffix === '/' ? `${prefix}/` : `${prefix}${suffix}`;
 }
 
 export function routeTitle(route) {

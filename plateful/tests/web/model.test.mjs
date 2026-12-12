@@ -117,6 +117,11 @@ test('legal and support routes resolve via both path and hash routing and disclo
   assert.equal(resolveRoute('/legal/privacy', ''), 'privacy');
   assert.equal(resolveRoute('/legal/terms', ''), 'terms');
   assert.equal(resolveRoute('/legal/eula', ''), 'eula');
+  assert.equal(resolveRoute('/along/privacy', '', '/along/'), 'privacy');
+  assert.equal(resolveRoute('/along/terms/', '', '/along/'), 'terms');
+  assert.equal(resolveRoute('/along/legal/eula', '', '/along/'), 'eula');
+  assert.equal(routePath('privacy', '/along/'), '/along/privacy');
+  assert.equal(routePath('home', '/along/'), '/along/');
 
   const termsText = JSON.stringify(legalDocuments.terms).toLowerCase();
   assert.ok(termsText.includes('no free trial') && termsText.includes('not medical advice'));

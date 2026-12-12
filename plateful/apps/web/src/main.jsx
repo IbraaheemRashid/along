@@ -14,6 +14,7 @@ import { legalDocuments, SUPPORT_EMAIL } from './legalContent.mjs';
 import { joinWaitlist, waitlistConfiguration } from './waitlist.mjs';
 import './style.css';
 
+const BASE_URL = (import.meta.env && import.meta.env.BASE_URL) || '/';
 const demoOnly = new URLSearchParams(window.location.search).get('demo') === '1';
 
 const iconPaths = {
@@ -55,7 +56,7 @@ function Brand({ small = false, onNavigate }) {
   return (
     <a
       className={`brand ${small ? 'brand-small' : ''}`}
-      href="/"
+      href={routePath('home', BASE_URL)}
       onClick={handleClick}
       aria-label="Along home"
     >
@@ -410,7 +411,7 @@ function LegalPage({ route, onNavigate }) {
         <Brand onNavigate={onNavigate} />
         <nav aria-label="Main navigation">
           <a
-            href="/"
+            href={routePath('home', BASE_URL)}
             onClick={e => {
               e.preventDefault();
               onNavigate('home');
@@ -419,7 +420,7 @@ function LegalPage({ route, onNavigate }) {
             Home
           </a>
           <a
-            href="/support"
+            href={routePath('support', BASE_URL)}
             className={route === 'support' ? 'nav-active' : ''}
             onClick={e => {
               e.preventDefault();
@@ -434,7 +435,7 @@ function LegalPage({ route, onNavigate }) {
       <main className="legal-main">
         <a
           className="back-link"
-          href="/"
+          href={routePath('home', BASE_URL)}
           onClick={e => {
             e.preventDefault();
             onNavigate('home');
@@ -464,7 +465,7 @@ function LegalPage({ route, onNavigate }) {
             {LEGAL_ROUTES.map(target => (
               <a
                 key={target}
-                href={routePath(target)}
+                href={routePath(target, BASE_URL)}
                 className={target === route ? 'active' : ''}
                 onClick={e => {
                   e.preventDefault();
@@ -492,7 +493,7 @@ function LegalPage({ route, onNavigate }) {
 function SiteFooter({ onNavigate }) {
   const link = (route, label) => (
     <a
-      href={routePath(route)}
+      href={routePath(route, BASE_URL)}
       onClick={e => {
         e.preventDefault();
         onNavigate(route);
@@ -526,7 +527,7 @@ function LandingPage({ onNavigate }) {
           <nav aria-label="Main navigation">
             <a href="#how-it-works">How it works</a>
             <a
-              href="/support"
+              href={routePath('support', BASE_URL)}
               onClick={e => {
                 e.preventDefault();
                 onNavigate('support');
@@ -647,7 +648,7 @@ function LandingPage({ onNavigate }) {
             claims.
           </p>
         </div>
-        <a href="/?demo=1">
+        <a href={`${routePath('home', BASE_URL)}?demo=1`}>
           Open full preview <Icon name="arrow" size={16} />
         </a>
       </section>
@@ -843,11 +844,11 @@ function WaitlistCard() {
 
 function App() {
   const [route, setRoute] = useState(() =>
-    resolveRoute(window.location.pathname, window.location.hash)
+    resolveRoute(window.location.pathname, window.location.hash, BASE_URL)
   );
 
   useEffect(() => {
-    const sync = () => setRoute(resolveRoute(window.location.pathname, window.location.hash));
+    const sync = () => setRoute(resolveRoute(window.location.pathname, window.location.hash, BASE_URL));
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
     return () => {
@@ -861,7 +862,7 @@ function App() {
   }, [route]);
 
   const navigate = nextRoute => {
-    const nextPath = routePath(nextRoute);
+    const nextPath = routePath(nextRoute, BASE_URL);
     if (window.location.pathname !== nextPath || window.location.hash) {
       window.history.pushState({}, '', nextPath);
     }
@@ -872,7 +873,7 @@ function App() {
   if (demoOnly) {
     return (
       <div className="demo-stage">
-        <a className="demo-back" href="/">
+        <a className="demo-back" href={routePath('home', BASE_URL)}>
           ← Back to Along
         </a>
         <DaybookPreview />
