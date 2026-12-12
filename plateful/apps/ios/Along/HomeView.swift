@@ -11,7 +11,6 @@ struct HomeView: View {
     @State private var selectedDay: String?
     @State private var feedback = 0
     @State private var sheet: DoseSheet.Mode?
-    @State private var showSettings = false
     @State private var addPeptide: PeptideEditor.Mode?
     @State private var reviewPromptTask: Task<Void, Never>?
 
@@ -44,7 +43,6 @@ struct HomeView: View {
         }
         .scrollIndicators(.hidden)
         .appBackground()
-        .sheet(isPresented: $showSettings) { SettingsView().alongSheet() }
         .sheet(item: $sheet) { DoseSheet(mode: $0) }
         .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }
         .sensoryFeedback(.success, trigger: feedback)
@@ -63,26 +61,13 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            DaybookTitle(
-                title: isToday ? "Today" : DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-                motif: .book,
-                subtitle: isToday ? DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).month(.wide).day()) : nil,
-                titleID: "today.title",
-                showMotif: false
-            )
-            Button { showSettings = true } label: {
-                Label("Settings", systemImage: "gearshape")
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Daybook.ink)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-                    .daybookCard(radius: 22)
-            }
-            .buttonStyle(SetupPressStyle())
-            .accessibilityIdentifier("today.settings")
-        }
+        DaybookTitle(
+            title: isToday ? "Today" : DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+            motif: .book,
+            subtitle: isToday ? DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).month(.wide).day()) : nil,
+            titleID: "today.title",
+            showMotif: true
+        )
         .padding(.top, 8)
     }
 

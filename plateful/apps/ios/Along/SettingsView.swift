@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
+    var isTab = false
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(BillingStore.self) private var billing
@@ -21,6 +22,10 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    if isTab {
+                        DaybookTitle(title: "Profile", motif: .stamp, titleID: "settings.title")
+                        profileSummaryCard
+                    }
                     account
                     preferences
                     data
@@ -33,11 +38,13 @@ struct SettingsView: View {
             }
             .scrollIndicators(.hidden)
             .appBackground()
-            .navigationTitle("Settings")
+            .navigationTitle(isTab ? "" : "Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
+                if !isTab {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
+                    }
                 }
             }
         }
@@ -61,6 +68,58 @@ struct SettingsView: View {
         } message: {
             Text("Reminders could not be removed. Your protocol has been kept. Please try deleting again.")
         }
+    }
+
+    private var profileSummaryCard: some View {
+        let displayName = auth.user?.displayName
+            ?? (store.journal.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : store.journal.name)
+            ?? auth.user?.email
+            ?? "Your Daybook"
+        let activePeptides = store.journal.protocolPeptides.filter { !$0.isPaused }.count
+        let takenCount = store.journal.protocolLogs.filter { $0.status == .taken }.count
+        let initials = String(displayName.prefix(1)).uppercased()
+        let subtitle: String = {
+            if let email = auth.user?.email, email != displayName {
+                return email
+            }
+            return "\(activePeptides) \(activePeptides == 1 ? "peptide" : "peptides") tracked · \(takenCount) \(takenCount == 1 ? "dose" : "doses") logged"
+        }()
+
+        return AppCard(padding: 16) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().fill(Daybook.sage)
+                    Text(initials.isEmpty ? "A" : initials)
+                        .font(.system(.title3, design: .serif, weight: .semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                }
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(displayName)
+                        .font(.system(.headline, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(Daybook.muted)
+                        .monospacedDigit()
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                if billing.isEntitled {
+                    Text("Member")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Daybook.sage, in: Capsule())
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("profile.summary")
     }
 
     private var account: some View {

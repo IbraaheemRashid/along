@@ -6,7 +6,7 @@ Working name: Along. Along is a peptide protocol tracker for adults who have jus
 
 - Onboarding is a Cal AI-style flow tailored to peptides, ending in a hard paywall: yearly and monthly plans, no free trial.
 - Core: a protocol of tracked peptides with schedules, one-tap dose logging, dose details (amount, time, injection site, note), per-peptide reminders and progress (adherence, history, optional weight trend).
-- Four tabs: Today, Protocol, Progress and Vault. Settings opens from the gear button on Today. Progress has Weight (only when weight is on), History, Sites and Notes. Sites reuses the dose sheet's SceneKit body in a read-only review mode.
+- Five tabs: Today, Protocol, Progress, Vault and Profile. Progress has History, Sites, Notes and Weight (only when weight is on). Sites reuses the dose sheet's SceneKit body in a read-only review mode.
 - Vault is manual storage only: vials (unmixed, mixed, used up) and bac water bottles (unopened, open, used up). Amounts are exactly what the person enters. Logging a dose never deducts from a vial, and mixing a vial never subtracts from a bottle. Never calculate or show concentration, mg left, doses left or units per dose, and never suggest a bac water volume or a discard date. Recording the bac water the person says they added is fine.
 - Visual language: Daybook paper, ink and cobalt, with serif headings and stationery artwork, as defined in `AppDesign.swift`. Onboarding uses the same palette in `SetupDesign.swift`.
 

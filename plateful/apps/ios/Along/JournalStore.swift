@@ -21,9 +21,9 @@ private struct OnboardingArchive: Codable {
     var setup = SetupDraft() {
         didSet { if !loadingDraft && setup != oldValue { saveSetup() } }
     }
-    /// 0 Home · 1 Progress · 2 Vault · 3 Settings
+    /// 0 Today · 1 Protocol · 2 Progress · 3 Vault · 4 Profile
     var selectedTab = 0 {
-        didSet { if !(0...3).contains(selectedTab) { selectedTab = 0 } }
+        didSet { if !(0...4).contains(selectedTab) { selectedTab = 0 } }
     }
     var referenceDate = Date.now
     /// A one-off request to open a Progress segment (e.g. from Dev Lab). Not saved.

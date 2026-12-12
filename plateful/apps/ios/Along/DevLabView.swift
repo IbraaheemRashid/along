@@ -157,8 +157,8 @@ struct DevLabView: View {
                         Button { launch = DevLaunch(scenario: .sample, tab: 2, progressSegment: segment) } label: { Label("Progress · \(title)", systemImage: symbol) }
                             .accessibilityIdentifier("dev.feature.progress.\(segment)")
                     }
-                    feature("Vault", symbol: "cross.vial.fill", tab: 3)
-                    feature("Settings", symbol: "gearshape", sheet: .settings)
+                    feature("Vault", symbol: "archivebox", tab: 3)
+                    feature("Profile", symbol: "person.crop.circle", tab: 4)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
                     feature("Syringe prototype", symbol: "syringe", sheet: .syringe)
                     feature("Log weight", symbol: "scalemass", sheet: .weight)

@@ -71,38 +71,32 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 
 ---
 
-## 5. Target Information Architecture (Along v1.0)
+## 5. Target Information Architecture (Along v1.0 — 5 Tabs)
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Tab 0: Today        Tab 1: Protocol      Tab 2: Progress   Tab 3: Vault │
-│ "Log what's due"    "What I follow"      "What I've done"  "What I have"│
-├───────────────────  ───────────────────  ────────────────  ─────────────┤
-│ Header: [Gear]      Header: [+ Add]      Header: [Share]   Header: [+Add│
-│ • DayStrip rings    • Reminders-off row  • History|Sites|  • Vials|BAC* │
-│ • Due today (1/3)   • Active peptides      Notes|Weight*   • Mixed/Open │
-│ • Dose rows [Log]     (schedule, times,  • History:          (editable) │
-│ • Inline + Extra      batch expiry)        - Search or ask • Unmixed /  │
-│   dose row          • Paused peptides      - Peptide Menu    Sealed     │
-│ • 1-line Next dose  • Tap → edit;          - Calendar      • Used up →  │
-│   (only when done     long-press Pause     - 3 Recent doses  push view  │
-│   or rest day)                               → push all                 │
-│                                            - Compact Marks              │
-│                                              → push detail              │
-│                                          • Sites:                       │
-│                                            - 3D Body first              │
-│                                            - Ranked areas               │
-│                                          • Notes:                       │
-│                                            - Search + month             │
-│                                              groups + [+New]            │
-│                                          • Weight:                      │
-│                                            - Chart + period             │
-│                                            - Editable rows              │
-└─────────────────────────────────────────────────────────────────────────┘
-  * Weight segment shown only when enabled in Settings.
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ Tab 0: Today      Tab 1: Protocol    Tab 2: Progress    Tab 3: Vault    Tab 4: Profile   │
+│ "Log what's due"  "What I follow"    "What I've done"   "What I have"   "Me & settings"  │
+├─────────────────  ─────────────────  ─────────────────  ──────────────  ─────────────────┤
+│ • DayStrip rings  • Header: [+ Add]  • Header: [Share]  • Header:[+Add] • Identity card  │
+│ • Due today (1/3) • Reminders row    • History|Sites|   • Vials|BAC*    • Account &      │
+│ • Dose rows [Log] • Active peptides    Notes|Weight*    • Mixed/Open      Membership     │
+│ • Inline + Extra    (schedule, times • History:           (editable)    • Preferences    │
+│   dose row           batch expiry)     - Search or ask  • Unmixed /       (Reminders,    │
+│ • 1-line Next     • Paused peptides    - Peptide Menu     Sealed           Weight, kg/lb)│
+│   dose (only when • Tap → edit;        - Calendar       • Used up →     • Your data      │
+│   done/rest day)    long-press Pause   - 3 Recent doses   push view       (Privacy,JSON, │
+│                                          → push all                        Export,Delete)│
+│                                        - Compact Marks                  • Help & Legal   │
+│                                          → push detail                    (Ask & help,   │
+│                                      • Sites: 3D first                     Terms,Policy) │
+│                                      • Notes: search +                                   │
+│                                        month groups                                      │
+│                                      • Weight: chart +                                   │
+│                                        editable rows                                     │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+  * Weight segment shown only when enabled in Profile.
   * Vault segments hidden when Vault is completely empty.
-  * Settings opens as a clean NavigationStack sheet from Today's gear icon
-    with 4 groups: Account & Membership · Preferences · Your Data · Help & Legal.
 ```
 
 ---
