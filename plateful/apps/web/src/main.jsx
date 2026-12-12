@@ -1,25 +1,752 @@
-import React, {useMemo, useState} from 'react';
-import {createRoot} from 'react-dom/client';
-import {appetites,createCheckin,earnedMilestones,moods,saveCheckin,todayKey} from './model.mjs';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  createDoseLog,
+  doseStatuses,
+  injectionSites,
+  samplePreviewSlots,
+  saveDoseLog,
+  summarizeProtocol,
+  todayKey,
+} from './model.mjs';
+import { LEGAL_ROUTES, resolveRoute, routePath, routeTitle } from './routes.mjs';
+import { legalDocuments, SUPPORT_EMAIL } from './legalContent.mjs';
 import './style.css';
 
-const demoOnly=new URLSearchParams(window.location.search).get('demo')==='1';
-const paths={arrow:'M5 12h14m-6-6 6 6-6 6',leaf:'M20 3C7 2 1 10 7 16s14 0 13-13ZM4 21 15 10',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',spark:'m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Z',check:'m5 12 4 4L19 6',journal:'M5 3h15v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18m4-13h5m-5 4h5',heart:'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z'};
-function Icon({name,size=20}) {return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]||paths.leaf}/></svg>;}
-function Brand({small=false}) {return <a className={`brand ${small?'brand-small':''}`} href={demoOnly?'/':'#top'} aria-label="Along home"><span className="brand-mark"><Icon name="leaf" size={small?19:23}/></span>along<span className="brand-dot">.</span></a>;}
-function Pip({mood='bright'}) {return <svg className="pip" viewBox="0 0 300 280" role="img" aria-label="Pip, a round peach woodland companion with little ears and a green backpack"><ellipse cx="151" cy="250" rx="81" ry="15" fill="#4d3b67" opacity=".09"/><path d="M205 130q43 2 45 43v34q-12 26-42 7Z" fill="#94a787" stroke="#71886c" strokeWidth="3"/><path d="M220 151q28 0 29 23m-29 8h27" stroke="#71886c" strokeWidth="3" fill="none"/><ellipse cx="104" cy="235" rx="26" ry="17" fill="#b87b68"/><ellipse cx="187" cy="235" rx="26" ry="17" fill="#b87b68"/><path d="M80 99Q57 40 87 33q35-2 37 48m49 0q2-47 34-48 30 12 10 66" fill="#d99580" stroke="#bf816f" strokeWidth="3"/><path d="M86 80q-8-29 3-30 12 2 17 30m84-1q5-29 15-29 12 3 5 31" fill="#edb29a"/><path d="M150 69c59 0 87 41 87 91 0 58-31 83-87 83-59 0-88-24-88-80 0-52 29-94 88-94Z" fill="#d99580"/><ellipse cx="149" cy="182" rx="54" ry="45" fill="#edbaa1"/><path d="M216 128q9 34 6 63" stroke="#71886c" strokeWidth="10" fill="none" strokeLinecap="round"/><path d="M73 155q-30 18-21 40 11 9 22-13m146-26q31 17 20 36-10 8-20-8" fill="#d99580" stroke="#bf816f" strokeWidth="2"/>{mood==='bright'?<><path d="M110 128q6-10 13 0m51 0q6-10 13 0" fill="none" stroke="#4d3b67" strokeWidth="5" strokeLinecap="round"/><path d="M136 150q13 18 26 0" fill="#4d3b67" stroke="#4d3b67" strokeWidth="3"/></>:<><ellipse cx="116" cy="126" rx="4" ry="6" fill="#4d3b67"/><ellipse cx="181" cy="126" rx="4" ry="6" fill="#4d3b67"/><path d={mood==='tough'?'M141 153q8-4 16 0':'M139 150q11 8 21 0'} fill="none" stroke="#4d3b67" strokeWidth="3.5" strokeLinecap="round"/></>}<ellipse cx="101" cy="143" rx="12" ry="6" fill="#c7786f" opacity=".55"/><ellipse cx="195" cy="143" rx="12" ry="6" fill="#c7786f" opacity=".55"/><path d="M148 75q-13-28 2-43 27 10 10 34m-12 9 7-32" fill="#91a77c" stroke="#6d8764" strokeWidth="2"/><path d="m36 97 5 9 10 1-8 7 2 10-9-5-9 5 2-10-8-7 10-1Zm218-47 3 6 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z" fill="#f2be68"/></svg>;}
-function MoodFace({mood}) {return <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="14" fill={mood==='bright'?'#f2be68':mood==='steady'?'#c9d7be':'#d7cce4'}/><circle cx="11" cy="13" r="1.3" fill="#4d3b67"/><circle cx="21" cy="13" r="1.3" fill="#4d3b67"/><path d={mood==='bright'?'M10 18q6 8 12 0':mood==='steady'?'M12 19q4 3 8 0':'M12 21q4-4 8 0'} fill="none" stroke="#4d3b67" strokeWidth="1.8" strokeLinecap="round"/></svg>;}
+const demoOnly = new URLSearchParams(window.location.search).get('demo') === '1';
 
-function Demo() {
-  const [tab,setTab]=useState('today'),[mood,setMood]=useState(''),[appetite,setAppetite]=useState(''),[selectedRoutines,setSelectedRoutines]=useState([]),[note,setNote]=useState(''),[entries,setEntries]=useState([]),[message,setMessage]=useState(''),[resetOpen,setResetOpen]=useState(false),[error,setError]=useState('');
-  const milestones=useMemo(()=>earnedMilestones(entries),[entries]),checkedToday=entries.some(entry=>entry.date===todayKey());
-  const submit=e=>{e.preventDefault();try{const entry=createCheckin({date:todayKey(),mood,appetite,selectedRoutines,note});setEntries(previous=>saveCheckin(previous,entry));setMessage('Your check-in is here. Every kind of day counts.');setTab('journey');setError('');}catch(err){setError(err.message);}};
-  const reset=()=>{setEntries([]);setMood('');setAppetite('');setSelectedRoutines([]);setNote('');setMessage('Preview reset. Your check-ins have been cleared.');setTab('today');setResetOpen(false);};
-  return <div className={`app-demo ${demoOnly?'full-demo':''}`} id="demo"><div className="phone-top"><span>9:41</span><span className="phone-notch"/><span aria-hidden="true">▮▮ ◔ ▰</span></div><header className="app-header"><Brand small/><span className="prototype-label">PREVIEW</span></header><main className="app-body">{tab==='today'?<><div className="app-welcome"><div><p className="eyebrow">ONE DAY AT A TIME</p><h2>A little moment<br/>for you<span>.</span></h2><p>Pip’s happy you’re here.</p></div><Pip mood={mood}/></div><form onSubmit={submit} className="checkin-form"><div className="form-heading"><h3>Your daily check-in</h3><span>ABOUT A MINUTE</span></div><fieldset><legend>How are you feeling?</legend><div className="mood-options">{moods.map(value=><button type="button" className={mood===value?'selected':''} key={value} aria-pressed={mood===value} onClick={()=>setMood(value)}><MoodFace mood={value}/>{value}</button>)}</div></fieldset><fieldset><legend>And your appetite?</legend><div className="appetite-options">{appetites.map(value=><button type="button" key={value} className={appetite===value?'selected':''} aria-pressed={appetite===value} onClick={()=>setAppetite(value)}>{value}</button>)}</div></fieldset><fieldset className="routine-field"><legend>A little care, in your own way <span>Optional</span></legend>{[['nutrition','Nourished myself','A meal, a snack, a little care.','leaf'],['movement','Moved my way','Whatever movement meant today.','sun'],['reflection','Made space to reflect','A pause to notice how I’m doing.','journal']].map(([value,title,description,icon])=><label className={`routine ${selectedRoutines.includes(value)?'checked':''}`} key={value}><span className="routine-icon"><Icon name={icon}/></span><span><strong>{title}</strong><small>{description}</small></span><input type="checkbox" checked={selectedRoutines.includes(value)} onChange={()=>setSelectedRoutines(previous=>previous.includes(value)?previous.filter(item=>item!==value):[...previous,value])}/></label>)}</fieldset><label className="note-label" htmlFor="daily-note">Anything you’d like to remember? <span>Optional</span></label><textarea id="daily-note" value={note} onChange={e=>setNote(e.target.value)} maxLength="500" rows="2" placeholder="A small win. A hard moment. Anything."/><div className="note-counter">{note.length}/500</div><button className="button button-primary" type="submit" disabled={!mood||!appetite}>{checkedToday?'Update today’s check-in':'Save my check-in'} <Icon name="arrow"/></button>{error&&<p role="alert">{error}</p>}<p className="demo-privacy">Local preview · clears on refresh · nothing is sent</p></form></>:<section className="journey"><div className="journey-heading"><p className="eyebrow">THE BIGGER PICTURE</p><h2>Your path, at<br/>your pace<span>.</span></h2><p>A place for the things the scale can’t tell you.</p></div><div className="pip-note"><Pip mood={entries[0]?.mood||'bright'}/><div><strong>{entries.length?'Thanks for showing up.':'Small steps count.'}</strong><p>{entries.length?'There’s no perfect day to have. I’m glad you made a moment for yourself.':'Your first check-in starts your journey. No streak to protect, no catching up.'}</p><span>— Pip</span></div></div><h3 className="journey-section-title">Little milestones <span>{milestones.filter(item=>item.earned).length} of 3 explored</span></h3><div className="milestones">{milestones.map(item=><article key={item.id} className={item.earned?'earned':''}><span className="milestone-badge"><Icon name={item.symbol} size={25}/>{item.earned&&<i><Icon name="check" size={10}/></i>}</span><strong>{item.name}</strong><small>{item.earned?'Noticed & celebrated':item.description}</small></article>)}</div><div className="journal-top"><h3>Your check-ins</h3>{entries.length>0&&<button className="text-button" onClick={()=>setTab('today')}>Edit today</button>}</div>{entries.length?entries.map(entry=><article className="journal-entry" key={entry.id}><div><MoodFace mood={entry.mood}/><span><strong>{entry.date===todayKey()?'Today':entry.date}</strong><small>{entry.mood} · appetite {entry.appetite}</small></span><span className="local-tag">LOCAL</span></div>{entry.routines.length>0&&<div className="entry-routines">{entry.routines.map(item=><span key={item}><Icon name="check" size={11}/>{item}</span>)}</div>}{entry.note&&<p className="entry-note">{entry.note}</p>}{!entry.note&&<p className="entry-note muted">You made a little space for yourself.</p>}</article>):<div className="empty-state"><Icon name="journal" size={28}/><h4>Your story starts here.</h4><p>A daily check-in brings your mood, appetite and moments of care into one place.</p><button className="button button-primary" onClick={()=>setTab('today')}>Make a little check-in <Icon name="arrow" size={16}/></button></div>}<p className="demo-privacy">This is a prototype. Entries stay in this tab’s memory and clear when you refresh.</p><button className="text-button reset-button" onClick={()=>setResetOpen(true)}>Reset the preview</button>{resetOpen&&<div className="reset-confirm" role="group" aria-label="Confirm reset"><p>Clear the check-ins in this preview?</p><button onClick={reset}>Clear check-ins</button><button onClick={()=>setResetOpen(false)}>Keep them</button></div>}</section>}<p role="status" aria-live="polite" className="sr-only">{message}</p></main><nav className="app-tabs" aria-label="App preview navigation">{[['today','sun','Today'],['journey','leaf','My journey']].map(([key,icon,label])=><button key={key} className={tab===key?'active':''} onClick={()=>setTab(key)} aria-current={tab===key?'page':undefined}><Icon name={icon} size={22}/>{label}</button>)}</nav></div>;
+const iconPaths = {
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  back: 'M19 12H5m6 6-6-6 6-6',
+  book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13ZM8 7h8M8 11h6',
+  calendar: 'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
+  check: 'm5 12 4 4L19 6',
+  clock: 'M12 6v6l4 2m6-2a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z',
+  shield: 'M12 3 4 7v5c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V7l-8-4Z',
+  vault: 'M3 7h18v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 0 2-4h14l2 4M9 12h6',
+  pin: 'M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Zm0-8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
+};
+
+function Icon({ name, size = 18 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={iconPaths[name] || iconPaths.book} />
+    </svg>
+  );
+}
+
+function Brand({ small = false, onNavigate }) {
+  const handleClick = e => {
+    if (!onNavigate) return;
+    e.preventDefault();
+    onNavigate('home');
+  };
+  return (
+    <a
+      className={`brand ${small ? 'brand-small' : ''}`}
+      href="/"
+      onClick={handleClick}
+      aria-label="Along home"
+    >
+      <span className="brand-mark">
+        <Icon name="book" size={small ? 16 : 20} />
+      </span>
+      along<span className="brand-dot">.</span>
+    </a>
+  );
+}
+
+function DaybookPreview() {
+  const [tab, setTab] = useState('today');
+  const [peptide, setPeptide] = useState('');
+  const [amount, setAmount] = useState('');
+  const [status, setStatus] = useState('taken');
+  const [site, setSite] = useState('');
+  const [note, setNote] = useState('');
+  const [editingId, setEditingId] = useState('');
+  const [entries, setEntries] = useState([]);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [resetOpen, setResetOpen] = useState(false);
+
+  const today = todayKey();
+  const summary = useMemo(() => summarizeProtocol(entries, today), [entries, today]);
+
+  const submit = e => {
+    e.preventDefault();
+    try {
+      const entry = createDoseLog({
+        id: editingId || `${today}:${peptide.trim().toLowerCase()}:${entries.length + 1}`,
+        date: today,
+        peptide,
+        amount,
+        status,
+        site,
+        note,
+      });
+      setEntries(prev => saveDoseLog(prev, entry));
+      setEditingId('');
+      setPeptide('');
+      setAmount('');
+      setSite('');
+      setNote('');
+      setStatus('taken');
+      setError('');
+      setMessage('Dose entry saved to this local preview.');
+      setTab('history');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const editEntry = entry => {
+    setEditingId(entry.id);
+    setPeptide(entry.peptide);
+    setAmount(entry.amount);
+    setStatus(entry.status);
+    setSite(entry.site);
+    setNote(entry.note);
+    setError('');
+    setTab('today');
+  };
+
+  const reset = () => {
+    setEntries([]);
+    setEditingId('');
+    setPeptide('');
+    setAmount('');
+    setStatus('taken');
+    setSite('');
+    setNote('');
+    setError('');
+    setResetOpen(false);
+    setTab('today');
+    setMessage('Preview cleared.');
+  };
+
+  return (
+    <div className={`app-demo ${demoOnly ? 'full-demo' : ''}`} id="preview">
+      <div className="phone-top">
+        <span>9:41</span>
+        <span className="phone-notch" />
+        <span aria-hidden="true">5G · 100%</span>
+      </div>
+      <header className="app-header">
+        <Brand small />
+        <span className="prototype-label">SAMPLE PREVIEW</span>
+      </header>
+      <main className="app-body">
+        {tab === 'today' ? (
+          <>
+            <div className="daybook-sheet-head">
+              <div>
+                <p className="eyebrow">TODAY · {today}</p>
+                <h2>Daybook log</h2>
+              </div>
+              <div className="day-ring" aria-label={`${summary.takenToday} doses logged today`}>
+                <strong>{summary.takenToday}</strong>
+                <span>logged</span>
+              </div>
+            </div>
+
+            <div className="sample-banner" role="note">
+              <strong>Sample layout.</strong> Enter your own compound and amount verbatim — Along never suggests doses or schedules.
+            </div>
+
+            <form onSubmit={submit} className="protocol-form">
+              <div className="form-heading">
+                <h3>{editingId ? 'Edit dose entry' : 'Record a dose'}</h3>
+                <span>IN-MEMORY ONLY</span>
+              </div>
+
+              <label className="field-label" htmlFor="preview-peptide">
+                Compound name <span>Required</span>
+              </label>
+              <input
+                id="preview-peptide"
+                className="text-input"
+                type="text"
+                maxLength={60}
+                value={peptide}
+                onChange={e => setPeptide(e.target.value)}
+                placeholder="Enter your own compound name"
+              />
+
+              <label className="field-label" htmlFor="preview-amount">
+                Amount (as you track it) <span>Optional</span>
+              </label>
+              <input
+                id="preview-amount"
+                className="text-input"
+                type="text"
+                maxLength={40}
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+                placeholder="Stored verbatim, e.g. your note"
+              />
+
+              <fieldset>
+                <legend>Status</legend>
+                <div className="status-options">
+                  {doseStatuses.map(value => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={status === value ? 'selected' : ''}
+                      aria-pressed={status === value}
+                      onClick={() => setStatus(value)}
+                    >
+                      {value === 'taken' ? 'Taken' : 'Skipped'}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <label className="field-label" htmlFor="preview-site">
+                Injection site <span>Optional</span>
+              </label>
+              <select
+                id="preview-site"
+                className="text-input"
+                value={site}
+                onChange={e => setSite(e.target.value)}
+              >
+                <option value="">Not recorded</option>
+                {injectionSites.map(option => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+
+              <label className="field-label" htmlFor="preview-note">
+                Note <span>Optional</span>
+              </label>
+              <textarea
+                id="preview-note"
+                value={note}
+                onChange={e => setNote(e.target.value)}
+                maxLength={500}
+                rows={2}
+                placeholder="Timing, site comfort, or anything to remember."
+              />
+              <div className="note-counter">{note.length}/500</div>
+
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={!peptide.trim()}
+              >
+                {editingId ? 'Update dose entry' : 'Save to preview'} <Icon name="arrow" size={16} />
+              </button>
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <p className="demo-privacy">Local preview · clears on refresh · nothing is sent</p>
+            </form>
+          </>
+        ) : (
+          <section className="history-view">
+            <div className="daybook-sheet-head">
+              <div>
+                <p className="eyebrow">PROTOCOL LOG</p>
+                <h2>History &amp; sites</h2>
+              </div>
+              <span className="pill-count">{summary.totalPersonalLogs} logged</span>
+            </div>
+
+            <div className="history-metrics">
+              <div>
+                <strong>{summary.takenToday}</strong>
+                <span>Taken today</span>
+              </div>
+              <div>
+                <strong>{summary.skippedToday}</strong>
+                <span>Skipped</span>
+              </div>
+              <div>
+                <strong>{summary.sitesRecorded}</strong>
+                <span>Sites noted</span>
+              </div>
+            </div>
+
+            {entries.length > 0 ? (
+              <div className="log-list">
+                {entries.map(entry => (
+                  <article className="journal-entry" key={entry.id}>
+                    <div className="entry-head">
+                      <div>
+                        <strong>{entry.peptide}</strong>
+                        <small>
+                          {entry.date === today ? 'Today' : entry.date} · {entry.status}
+                          {entry.amount ? ` · ${entry.amount}` : ''}
+                        </small>
+                      </div>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => editEntry(entry)}
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    {entry.site && (
+                      <div className="entry-tags">
+                        <span>
+                          <Icon name="pin" size={12} /> {entry.site}
+                        </span>
+                        <span className="local-tag">LOCAL</span>
+                      </div>
+                    )}
+                    {!entry.site && (
+                      <div className="entry-tags">
+                        <span className="local-tag">LOCAL</span>
+                      </div>
+                    )}
+                    {entry.note && <p className="entry-note">{entry.note}</p>}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state">
+                <Icon name="book" size={24} />
+                <h4>No preview entries yet.</h4>
+                <p>
+                  Unlogged days stay neutral — never failures or broken streaks. Add a dose entry in
+                  Today to see how your log appears.
+                </p>
+                <div className="sample-slots" aria-label="Illustrative sample schedule">
+                  {samplePreviewSlots.map(slot => (
+                    <div className="sample-slot" key={slot.id}>
+                      <span>{slot.peptide}</span>
+                      <small>{slot.timeLabel} · SAMPLE</small>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => setTab('today')}
+                >
+                  Record a preview entry <Icon name="arrow" size={15} />
+                </button>
+              </div>
+            )}
+
+            <div className="vault-note">
+              <strong>Manual Vault in iOS:</strong> Track vials (unmixed, mixed, used up) and bac
+              water bottles strictly as you enter them. Never auto-deducts or computes concentration.
+            </div>
+
+            <p className="demo-privacy">
+              Entries exist only in this tab’s memory and clear on refresh.
+            </p>
+            <button
+              type="button"
+              className="text-button reset-button"
+              onClick={() => setResetOpen(true)}
+            >
+              Reset preview
+            </button>
+            {resetOpen && (
+              <div className="reset-confirm" role="group" aria-label="Confirm reset">
+                <p>Clear the entries in this preview?</p>
+                <button type="button" onClick={reset}>
+                  Clear entries
+                </button>
+                <button type="button" onClick={() => setResetOpen(false)}>
+                  Keep them
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+        <p role="status" aria-live="polite" className="sr-only">
+          {message}
+        </p>
+      </main>
+
+      <nav className="app-tabs" aria-label="App preview navigation">
+        {[
+          ['today', 'calendar', 'Today'],
+          ['history', 'book', 'History'],
+        ].map(([key, icon, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'active' : ''}
+            onClick={() => setTab(key)}
+            aria-current={tab === key ? 'page' : undefined}
+          >
+            <Icon name={icon} size={20} />
+            {label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function LegalPage({ route, onNavigate }) {
+  const doc = legalDocuments[route];
+  if (!doc) return null;
+
+  return (
+    <div className="site-shell legal-shell">
+      <header className="site-header">
+        <Brand onNavigate={onNavigate} />
+        <nav aria-label="Main navigation">
+          <a
+            href="/"
+            onClick={e => {
+              e.preventDefault();
+              onNavigate('home');
+            }}
+          >
+            Home
+          </a>
+          <a
+            href="/support"
+            className={route === 'support' ? 'nav-active' : ''}
+            onClick={e => {
+              e.preventDefault();
+              onNavigate('support');
+            }}
+          >
+            Support
+          </a>
+        </nav>
+      </header>
+
+      <main className="legal-main">
+        <a
+          className="back-link"
+          href="/"
+          onClick={e => {
+            e.preventDefault();
+            onNavigate('home');
+          }}
+        >
+          <Icon name="back" size={16} /> Back to Along
+        </a>
+
+        <article className="legal-card">
+          <p className="eyebrow">{doc.eyebrow}</p>
+          <h1>{doc.title}</h1>
+          <p className="legal-meta">Effective: {doc.updated}</p>
+          <p className="legal-lead">{doc.lead}</p>
+
+          <div className="legal-sections">
+            {doc.sections.map(section => (
+              <section key={section.heading}>
+                <h2>{section.heading}</h2>
+                {section.paragraphs.map((text, index) => (
+                  <p key={index}>{text}</p>
+                ))}
+              </section>
+            ))}
+          </div>
+
+          <div className="legal-crosslinks" aria-label="Legal and support pages">
+            {LEGAL_ROUTES.map(target => (
+              <a
+                key={target}
+                href={routePath(target)}
+                className={target === route ? 'active' : ''}
+                onClick={e => {
+                  e.preventDefault();
+                  onNavigate(target);
+                }}
+              >
+                {target === 'privacy'
+                  ? 'Privacy Policy'
+                  : target === 'terms'
+                    ? 'Terms of Service'
+                    : target === 'eula'
+                      ? 'EULA'
+                      : 'Support'}
+              </a>
+            ))}
+          </div>
+        </article>
+      </main>
+
+      <SiteFooter onNavigate={onNavigate} />
+    </div>
+  );
+}
+
+function SiteFooter({ onNavigate }) {
+  const link = (route, label) => (
+    <a
+      href={routePath(route)}
+      onClick={e => {
+        e.preventDefault();
+        onNavigate(route);
+      }}
+    >
+      {label}
+    </a>
+  );
+  return (
+    <footer className="site-footer">
+      <div className="footer-brand">
+        <Brand small onNavigate={onNavigate} />
+        <span>Daybook peptide protocol tracker for iPhone.</span>
+      </div>
+      <nav className="footer-links" aria-label="Legal and support links">
+        {link('privacy', 'Privacy')}
+        {link('terms', 'Terms')}
+        {link('eula', 'EULA')}
+        {link('support', 'Support')}
+      </nav>
+    </footer>
+  );
+}
+
+function LandingPage({ onNavigate }) {
+  return (
+    <>
+      <div className="site-shell" id="top">
+        <header className="site-header">
+          <Brand onNavigate={onNavigate} />
+          <nav aria-label="Main navigation">
+            <a href="#how-it-works">How it works</a>
+            <a
+              href="/support"
+              onClick={e => {
+                e.preventDefault();
+                onNavigate('support');
+              }}
+            >
+              Support
+            </a>
+            <a className="nav-cta" href="#early-access">
+              Early access <Icon name="arrow" size={15} />
+            </a>
+          </nav>
+        </header>
+
+        <section className="hero">
+          <div className="hero-copy">
+            <div className="status-pill">
+              <span />
+              DAYBOOK PEPTIDE PROTOCOL TRACKER · IPHONE
+            </div>
+            <h1>
+              Your protocol,
+              <br />
+              every dose,
+              <br />
+              <em>in one calm place.</em>
+            </h1>
+            <p>
+              Built for adults starting or managing their own peptide routine. Keep schedules,
+              one-tap logs, injection sites, reminders, and manual Vault supplies organized without
+              clutter or guesswork.
+            </p>
+            <div className="hero-actions">
+              <a className="button button-primary hero-cta" href="#preview">
+                Try the Daybook preview <Icon name="arrow" size={16} />
+              </a>
+            </div>
+            <div className="hero-footnote">
+              <span className="badge-circle">
+                <Icon name="shield" size={19} />
+              </span>
+              <span>
+                Supporting record-keeping tool only.
+                <br />
+                <strong>Along never sells, recommends, or prescribes peptides.</strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="hero-preview">
+            <div className="floating-note">interactive sample · clears on refresh</div>
+            <DaybookPreview />
+            <p className="demo-annotation">
+              <span />
+              In-memory browser preview · zero storage or tracking
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <section className="how-section" id="how-it-works">
+        <div className="section-heading">
+          <p className="eyebrow">FOUR TABS · ONE NOTEBOOK</p>
+          <h2>Designed like paper.<br />Built for real routines.</h2>
+          <p>
+            Every number and schedule in Along comes from you. Unlogged days stay blank — never
+            penalized as failed streaks.
+          </p>
+        </div>
+
+        <div className="steps-grid">
+          <article>
+            <div className="feature-badge">
+              <Icon name="calendar" size={24} />
+            </div>
+            <span className="step-number">01 / HOME &amp; REMINDERS</span>
+            <h3>One-tap dose logging.</h3>
+            <p>
+              Keep daily, weekday, or custom-interval schedules in view with per-peptide reminders
+              and fast dose details (amount, time, site, and note).
+            </p>
+          </article>
+
+          <article>
+            <div className="feature-badge">
+              <Icon name="pin" size={24} />
+            </div>
+            <span className="step-number">02 / PROGRESS &amp; SITES</span>
+            <h3>Calm history &amp; visual sites.</h3>
+            <p>
+              Review logged history, notes, optional Apple Health weight trends, and a read-only 3D
+              body map of your previously recorded injection sites.
+            </p>
+          </article>
+
+          <article>
+            <div className="feature-badge">
+              <Icon name="vault" size={24} />
+            </div>
+            <span className="step-number">03 / MANUAL VAULT</span>
+            <h3>Supplies, strictly as entered.</h3>
+            <p>
+              Track vials (unmixed, mixed, used up) and bacteriostatic water bottles manually. Along
+              never auto-deducts from vials or calculates concentration.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section className="scope-section">
+        <span className="badge-circle">
+          <Icon name="shield" size={22} />
+        </span>
+        <div>
+          <h3>Clear non-medical boundaries.</h3>
+          <p>
+            Along is an adult record-keeping tool. It never recommends a peptide, dose amount,
+            schedule, reconstitution volume, or cycle length, and makes no diagnostic or efficacy
+            claims.
+          </p>
+        </div>
+        <a href="/?demo=1">
+          Open full preview <Icon name="arrow" size={16} />
+        </a>
+      </section>
+
+      <section className="waitlist-section" id="early-access">
+        <div>
+          <p className="eyebrow">IPHONE APP · COMING SOON</p>
+          <h2>Private by default.<br />Simple membership.</h2>
+          <p>
+            Your journal stays on your iPhone with optional encrypted-in-transit account backup and
+            one-tap JSON export.
+          </p>
+          <span className="early-label">iOS 17+ · Native SwiftUI + Widgets</span>
+          <div className="price-preview">
+            <span>MEMBERSHIP STRUCTURE · NO FREE TRIAL</span>
+            <strong>
+              Yearly &amp; Monthly <small>via Apple App Store</small>
+            </strong>
+            <p>
+              Paid auto-renewing membership with no free trial. Preview only — no checkout, billing,
+              or payment is active on this website.
+            </p>
+          </div>
+        </div>
+
+        <div className="waitlist-card">
+          <span className="badge-circle waitlist-icon">
+            <Icon name="clock" size={22} />
+          </span>
+          <h3>Launch updates opening soon.</h3>
+          <p>
+            A launch waitlist will open once App Store release prep is complete. Until then, you can
+            explore the preview or review our legal policies.
+          </p>
+          <div className="preview-waitlist">
+            <div className="email-placeholder" aria-hidden="true">
+              Email signups are currently closed
+            </div>
+            <button type="button" className="button button-primary" disabled>
+              Signups opening soon <Icon name="arrow" size={16} />
+            </button>
+            <p>Preview only. No email is collected and you have not joined a waitlist.</p>
+          </div>
+          <a href="#preview" className="text-button">
+            Try the Daybook preview instead <Icon name="arrow" size={14} />
+          </a>
+        </div>
+      </section>
+
+      <div className="site-shell">
+        <SiteFooter onNavigate={onNavigate} />
+      </div>
+    </>
+  );
 }
 
 function App() {
-  if(demoOnly)return <div className="demo-stage"><a className="demo-back" href="/">← Back to Along</a><Demo/></div>;
-  return <><div className="site-shell" id="top"><header className="site-header"><Brand/><nav aria-label="Main navigation"><a href="#how-it-works">Meet Along</a><a className="nav-cta" href="#early-access">Early access <Icon name="arrow" size={16}/></a></nav></header><section className="hero"><div className="hero-copy"><div className="status-pill"><span/>YOUR GLP-1 JOURNEY, WITH A LITTLE COMPANY</div><h1>A little company.<br/>A clearer picture<br/><em>of your progress.</em></h1><p>Your days are more than a number. Make space for how you feel, the care you give yourself, and the small wins along the way.</p><a className="button button-primary hero-cta" href="#demo">Try a little check-in <Icon name="arrow"/></a><div className="hero-footnote"><span className="leaf-badge"><Icon name="leaf" size={21}/></span><span>For adults using GLP-1 medication.<br/><strong>At your pace. In your own way.</strong></span></div><div className="pip-intro"><Pip/><div><span className="handwritten">Oh, and this is Pip.</span><p>A small companion for the ordinary<br/>and everything-in-between days.</p></div></div></div><div className="hero-preview"><div className="floating-note">a minute for you<span>↘</span></div><Demo/><p className="demo-annotation"><span/>Interactive prototype. Go on, try it.</p></div></section></div><section className="how-section" id="how-it-works"><div className="section-heading"><p className="eyebrow">MORE THAN BEFORE & AFTER</p><h2>The little things<br/>are part of the picture.</h2><p>A calmer place to notice your journey, without another thing to get perfect.</p></div><div className="steps-grid"><article><div className="feature-art mood-art"><MoodFace mood="bright"/><MoodFace mood="steady"/><MoodFace mood="tough"/></div><span className="step-number">01 / CHECK IN</span><h3>However today feels.</h3><p>A quick mood and appetite check-in. A little note if you want one. Bright days and tough days both belong.</p></article><article><div className="feature-art care-art"><span><Icon name="leaf"/></span><span><Icon name="sun"/></span><span><Icon name="journal"/></span></div><span className="step-number">02 / NOTICE YOUR CARE</span><h3>Small counts, too.</h3><p>Nutrition, movement and reflection, on your terms. Optional moments to recognise, with no all-or-nothing score.</p></article><article><div className="feature-art path-art"><span/><span/><span/><Icon name="spark" size={28}/></div><span className="step-number">03 / SEE YOUR JOURNEY</span><h3>A little perspective.</h3><p>Keep your check-ins together and celebrate gentle milestones. Your progress has more than one way to show up.</p></article></div></section><section className="scope-section"><span className="leaf-badge"><Icon name="heart" size={24}/></span><div><h3>Company for your day. Space for your story.</h3><p>Along is an adult GLP-1 wellbeing concept. The preview explores reflection and optional nutrition and movement routines. It does not offer dosing, treatment advice or clinical assessments.</p></div><a href="/?demo=1">Open app preview <Icon name="arrow" size={18}/></a></section><section className="waitlist-section" id="early-access"><div><p className="eyebrow">A LITTLE FURTHER ALONG</p><h2>Something gentle.<br/>Something for you.</h2><p>An iPhone companion is taking shape. This is a working prototype, and we’re still exploring what people want from it.</p><span className="early-label">iPhone app in development</span><div className="price-preview"><span>PRICING IDEA · NOT AN OFFER</span><strong>$29.99 <small>/ year</small></strong><p>A price to validate. No checkout, trial or payment is active.</p></div></div><div className="waitlist-card"><Pip/><h3>Let’s stay a little closer.</h3><p>A launch waitlist is planned.<br/>For now, you can explore the preview.</p><div className="preview-waitlist"><div className="email-placeholder" aria-hidden="true">Your email address</div><button className="button button-primary" disabled>Signups opening soon <Icon name="arrow"/></button><p>Preview only. No email is collected and you have not joined a waitlist.</p></div><a href="#demo" className="text-button">Try the check-in instead <Icon name="arrow" size={15}/></a></div></section><footer className="site-footer"><Brand small/><span>A little company, along the way.</span><a href="#demo">Explore the prototype ↑</a></footer></>;
+  const [route, setRoute] = useState(() =>
+    resolveRoute(window.location.pathname, window.location.hash)
+  );
+
+  useEffect(() => {
+    const sync = () => setRoute(resolveRoute(window.location.pathname, window.location.hash));
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    document.title = routeTitle(route);
+  }, [route]);
+
+  const navigate = nextRoute => {
+    const nextPath = routePath(nextRoute);
+    if (window.location.pathname !== nextPath || window.location.hash) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setRoute(nextRoute);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  if (demoOnly) {
+    return (
+      <div className="demo-stage">
+        <a className="demo-back" href="/">
+          ← Back to Along
+        </a>
+        <DaybookPreview />
+      </div>
+    );
+  }
+
+  if (route !== 'home') {
+    return <LegalPage route={route} onNavigate={navigate} />;
+  }
+
+  return <LandingPage onNavigate={navigate} />;
 }
-createRoot(document.getElementById('root')).render(<App/>);
+
+createRoot(document.getElementById('root')).render(<App />);

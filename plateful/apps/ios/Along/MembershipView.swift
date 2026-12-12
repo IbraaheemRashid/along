@@ -42,11 +42,21 @@ struct MembershipLegalLinks: View {
         HStack(spacing: compact ? 18 : 24) {
             if let links {
                 Link(compact ? "Terms" : "Terms of Service", destination: links.termsURL)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 Link(compact ? "Privacy" : "Privacy Policy", destination: links.privacyURL)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 Link("EULA", destination: links.eulaURL)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             } else {
                 Button("Terms") { terms = true }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 Button("Privacy") { privacy = true }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
         }
         .font(compact ? .caption : .footnote)
@@ -85,9 +95,6 @@ struct MembershipView: View {
                         benefitsCard
                         MembershipPlans(selection: $plan)
                             .onAppear { analytics.track(.paywallViewed) }
-                        SetupPrimaryButton(title: subscribeTitle, symbol: "lock.open", enabled: billing.canPurchase && !billing.isBusy, identifier: "membership.subscribe") {
-                            Task { await billing.purchase(plan: plan.billingPlan) }
-                        }
                         MembershipDisclosure(plan: plan)
                     }
                     BillingAvailabilityView()
@@ -121,6 +128,39 @@ struct MembershipView: View {
             .scrollIndicators(.hidden)
             .frame(maxWidth: .infinity)
             .appBackground()
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !billing.isEntitled {
+                    VStack(spacing: 8) {
+                        Text("No free trial · Cancel anytime in App Store settings")
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        SetupPrimaryButton(
+                            title: subscribeTitle,
+                            symbol: "lock.open",
+                            enabled: billing.canPurchase && !billing.isBusy,
+                            identifier: "membership.subscribe"
+                        ) {
+                            Task { await billing.purchase(plan: plan.billingPlan) }
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 12)
+                    .padding(.bottom, 10)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+                    .background(alignment: .top) {
+                        Daybook.paper.ignoresSafeArea(edges: .bottom)
+                            .overlay(alignment: .top) {
+                                LinearGradient(colors: [Daybook.paper.opacity(0), Daybook.paper], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 20)
+                                    .offset(y: -20)
+                                    .allowsHitTesting(false)
+                            }
+                    }
+                }
+            }
             .navigationTitle("Along membership")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { if canClose { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } } }
@@ -260,16 +300,56 @@ struct MembershipTermsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                AlongSection(title: "Membership information") { Text("Purchases are unavailable until the App Store plans and final legal documents have been configured. No subscription is created by previewing these screens.") }
-                AlongSection(title: "Proposed membership") {
-                    Text("Along offers monthly and yearly membership. The App Store price is shown before you subscribe. Billing starts immediately after a confirmed purchase. There is no free trial.")
-                    Text("A production membership will renew automatically unless cancelled through the App Store subscription settings. Store pricing and final terms must be configured before purchases are enabled.")
+                VStack(alignment: .leading, spacing: 20) {
+                    termsSection(
+                        title: "Membership information",
+                        paragraphs: [
+                            "Purchases are unavailable until the App Store plans and final legal documents have been configured. No subscription is created by previewing these screens."
+                        ]
+                    )
+                    termsSection(
+                        title: "Proposed membership",
+                        paragraphs: [
+                            "Along offers monthly and yearly membership. The App Store price is shown before you subscribe. Billing starts immediately after a confirmed purchase. There is no free trial.",
+                            "A production membership will renew automatically unless cancelled at least 24 hours before the end of the current period in your App Store subscription settings. Store pricing and final terms must be configured before purchases are enabled."
+                        ]
+                    )
+                    termsSection(
+                        title: "Your protocol",
+                        paragraphs: [
+                            "Your saved peptides and dose logs remain on this device. Along is a tracker, not medical advice, and never recommends a dose or schedule."
+                        ]
+                    )
                 }
-                AlongSection(title: "Your protocol") { Text("Your saved peptides and dose logs remain on this device. Along is a tracker, not medical advice, and never recommends a dose or schedule.") }
-                }.padding(22).frame(maxWidth: 650)
-            }.frame(maxWidth: .infinity).pageBackground().navigationTitle("Membership terms").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+                .padding(22)
+                .frame(maxWidth: 650)
+            }
+            .scrollIndicators(.hidden)
+            .appBackground()
+            .navigationTitle("Membership terms")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    private func termsSection(title: String, paragraphs: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(Daybook.ink)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(paragraphs, id: \.self) { text in
+                    Text(text)
+                        .font(.subheadline)
+                        .foregroundStyle(Daybook.muted)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .daybookCard(radius: 20)
         }
     }
 }

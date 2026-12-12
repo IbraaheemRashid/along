@@ -1,0 +1,26 @@
+DESCRIPTION >
+    Daily aggregate milestone counts for Along's onboarding and activation funnel.
+    Counts reflect consenting installations only; no per-user attribution or payment verification.
+
+NODE daily_milestones
+SQL >
+    %
+    SELECT
+        toDate(timestamp) AS day,
+        platform,
+        countIf(name = 'app_opened') AS app_opened,
+        countIf(name = 'setup_completed') AS setup_completed,
+        countIf(name = 'paywall_viewed') AS paywall_viewed,
+        countIf(name = 'purchase_completed') AS purchase_completed,
+        countIf(name = 'first_log') AS first_log,
+        countIf(name = 'week_two_return') AS week_two_return,
+        count() AS total_events
+    FROM along_events
+    WHERE timestamp >= now() - INTERVAL {{Int32(days, 30)}} DAY
+    {% if defined(platform) %}
+      AND platform = {{String(platform)}}
+    {% end %}
+    GROUP BY day, platform
+    ORDER BY day DESC, platform ASC
+
+TYPE endpoint

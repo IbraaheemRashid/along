@@ -41,6 +41,7 @@ struct JournalBackup: Codable, Equatable {
         var vaultVials: [VaultVial]?
         var bacWaterBottles: [BacWaterBottle]?
         var notes: [JournalNote]?
+        var hasCompletedAppTutorial: Bool?
 
         init(_ journal: Journal) {
             journalVersion = journal.version
@@ -59,6 +60,7 @@ struct JournalBackup: Codable, Equatable {
             doseLogs = journal.doseLogs
             vaultVials = journal.vaultVials; bacWaterBottles = journal.bacWaterBottles
             notes = journal.notes
+            hasCompletedAppTutorial = journal.hasCompletedAppTutorial
         }
     }
 
@@ -128,6 +130,7 @@ struct JournalBackup: Codable, Equatable {
         restored.doseLogs = content.doseLogs
         restored.vaultVials = content.vaultVials; restored.bacWaterBottles = content.bacWaterBottles
         restored.notes = content.notes
+        restored.hasCompletedAppTutorial = content.hasCompletedAppTutorial ?? current.hasCompletedAppTutorial
         restored.hasOnboarded = current.hasOnboarded
         restored.isDesignPreview = current.isDesignPreview
         restored.normalizeDayKeys(sourceTimeZone: TimeZone(identifier: timeZoneID)!)
@@ -285,7 +288,7 @@ struct JournalBackup: Codable, Equatable {
         _ = try object(envelope, required: ["format", "schemaVersion", "exportedAt", "timeZoneID", "content"])
         let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes"]
         let schema = envelope["schemaVersion"] as? Int ?? 0
-        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides"]).union(schema >= 3 ? vaultKeys : []))
+        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides", "hasCompletedAppTutorial"]).union(schema >= 3 ? vaultKeys : []))
         for (key, required, optional, limit) in [
             ("vaultVials", Set(["id", "peptideID", "peptideName", "labelAmount", "labelUnit", "state", "addedKey", "note", "isSample"]),
              Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey"]), VaultVial.limit),

@@ -298,6 +298,7 @@ struct DoseLog: Codable, Identifiable, Equatable {
 
     func isValid(now: Date = .now) -> Bool {
         DayIdentity.isValid(dayKey) && DayIdentity.isNotFuture(dayKey, now: now)
+            && DayIdentity.isPlausible(dayKey, for: takenAt)
             && takenAt.timeIntervalSinceReferenceDate.isFinite && takenAt <= now.addingTimeInterval(300)
             && (scheduledTime?.isValid ?? true)
             && amount.map { $0.isFinite && $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? true

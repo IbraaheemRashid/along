@@ -66,7 +66,14 @@ struct BillingConfiguration: Equatable, Sendable {
         var issues: [String] = []
         let rawKey = ((values["ALONG_SUPERWALL_PUBLIC_KEY"] as? String) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        #if DEBUG
         let localStoreKit = rawKey == localStoreKitKey
+        #else
+        let localStoreKit = false
+        if rawKey == localStoreKitKey {
+            issues.append("Configure ALONG_SUPERWALL_PUBLIC_KEY with a real Superwall public key for Release")
+        }
+        #endif
         func required(_ key: String, allowLocalPlaceholders: Bool = false) -> String {
             guard let raw = values[key] as? String else {
                 issues.append("Missing \(key)")

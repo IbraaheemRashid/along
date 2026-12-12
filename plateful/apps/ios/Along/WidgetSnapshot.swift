@@ -34,6 +34,43 @@ struct AlongWidgetSnapshot: Codable, Equatable, Sendable {
         scheduledToday > 0 && recordedToday >= scheduledToday
     }
 
+    private static func civilDayKey(for date: Date, calendar: Calendar) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = gregorian.dateComponents([.year, .month, .day], from: date)
+        guard let year = parts.year, let month = parts.month, let day = parts.day else { return "" }
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    /// Reconciles a persisted snapshot against the current clock so midnight rollover
+    /// never shows yesterday's "Done" or past doses on a fresh calendar day.
+    func resolved(for now: Date, calendar: Calendar = .current) -> AlongWidgetSnapshot {
+        let todayKey = Self.civilDayKey(for: now, calendar: calendar)
+        guard !dayKey.isEmpty, dayKey != todayKey else { return self }
+        var copy = self
+        copy.dayKey = ""
+        copy.recordedToday = 0
+        copy.scheduledToday = 0
+        copy.upcomingToday = []
+        if let nextTime = copy.nextDoseTime {
+            if nextTime <= now {
+                copy.nextDoseName = nil
+                copy.nextDoseAmount = nil
+                copy.nextDoseTime = nil
+                copy.nextDoseDayLabel = nil
+            } else {
+                let nextKey = Self.civilDayKey(for: nextTime, calendar: calendar)
+                if nextKey == todayKey {
+                    copy.nextDoseDayLabel = "Today"
+                } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+                          nextKey == Self.civilDayKey(for: tomorrow, calendar: calendar) {
+                    copy.nextDoseDayLabel = "Tomorrow"
+                }
+            }
+        }
+        return copy
+    }
+
     /// Compares user-visible content ignoring `updatedAt` so repeated syncs do not
     /// trigger redundant WidgetKit timeline reloads.
     func hasSameContent(as other: AlongWidgetSnapshot) -> Bool {
@@ -64,6 +101,7 @@ struct AlongWidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     /// Fictional sample data used strictly for WidgetKit gallery previews and placeholders.
+    /// Uses neutral non-prescriptive placeholder labels with no numeric doses.
     static func placeholder(now: Date = .now, calendar: Calendar = .current) -> AlongWidgetSnapshot {
         let evening = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now) ?? now.addingTimeInterval(3600)
         let morning = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: now) ?? now
@@ -76,14 +114,14 @@ struct AlongWidgetSnapshot: Codable, Equatable, Sendable {
             dayKey: "",
             recordedToday: 1,
             scheduledToday: 3,
-            nextDoseName: "BPC-157",
-            nextDoseAmount: "250 mcg",
+            nextDoseName: "Example protocol",
+            nextDoseAmount: nil,
             nextDoseTime: evening,
             nextDoseDayLabel: "Today",
             upcomingToday: [
-                AlongWidgetDose(id: "sample-1", name: "BPC-157", amount: "250 mcg", timeLabel: morningText, isLogged: true),
-                AlongWidgetDose(id: "sample-2", name: "BPC-157", amount: "250 mcg", timeLabel: eveningText, isLogged: false),
-                AlongWidgetDose(id: "sample-3", name: "GHK-Cu", amount: "1 mg", timeLabel: nightText, isLogged: false),
+                AlongWidgetDose(id: "sample-1", name: "Morning entry", amount: nil, timeLabel: morningText, isLogged: true),
+                AlongWidgetDose(id: "sample-2", name: "Example protocol", amount: nil, timeLabel: eveningText, isLogged: false),
+                AlongWidgetDose(id: "sample-3", name: "Evening entry", amount: nil, timeLabel: nightText, isLogged: false),
             ],
             isSample: true
         )

@@ -4,10 +4,10 @@ import SwiftUI
 struct SetupPhoneDemo: View {
     var reduceMotion: Bool
     @State private var logged = 0
-    private let doses: [(String, String, String)] = [
-        ("BPC-157", "250 mcg · Morning", "8:00"),
-        ("Tirzepatide", "2.5 mg · Weekly", "9:00"),
-        ("GHK-Cu", "1 mg · Evening", "20:00"),
+    private let doses: [(String, String)] = [
+        ("BPC-157", "Morning schedule"),
+        ("Tirzepatide", "Weekly schedule"),
+        ("GHK-Cu", "Evening schedule"),
     ]
     private let design = CGSize(width: 270, height: 540)
 
@@ -20,7 +20,7 @@ struct SetupPhoneDemo: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .accessibilityElement()
-        .accessibilityLabel("Along showing today’s peptide doses being logged")
+        .accessibilityLabel("Along showing an example protocol with today’s doses being logged")
         .task {
             guard !reduceMotion else { logged = 2; return }
             while !Task.isCancelled {
@@ -34,25 +34,54 @@ struct SetupPhoneDemo: View {
 
     private var phone: some View {
         ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: 46, style: .continuous).fill(Color(white: 0.08))
+            RoundedRectangle(cornerRadius: 46, style: .continuous)
+                .fill(Color(white: 0.09))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 46, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                )
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("9:41").font(.system(size: 12, weight: .semibold))
                     Spacer()
                     Image(systemName: "battery.75").font(.system(size: 12))
-                }.foregroundStyle(Color.black).padding(.horizontal, 22).padding(.top, 16)
-                Text("Today").font(.system(size: 26, weight: .bold)).foregroundStyle(.black).padding(.horizontal, 20).padding(.top, 18)
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.system(size: 12)).foregroundStyle(Color(white: 0.5)).padding(.horizontal, 20)
-                ring.padding(.top, 18).frame(maxWidth: .infinity)
+                }
+                .foregroundStyle(Daybook.ink)
+                .padding(.horizontal, 22)
+                .padding(.top, 16)
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Today")
+                        .font(.system(size: 26, weight: .regular, design: .serif))
+                        .tracking(-0.8)
+                        .foregroundStyle(Daybook.ink)
+                    Spacer(minLength: 4)
+                    Text("Example protocol")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Daybook.sage, in: Capsule())
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+
+                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Daybook.muted)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 2)
+
+                ring.padding(.top, 14).frame(maxWidth: .infinity)
                 VStack(spacing: 8) {
                     ForEach(Array(doses.enumerated()), id: \.offset) { index, dose in row(dose, done: index < logged) }
-                }.padding(.horizontal, 14).padding(.top, 18)
+                }.padding(.horizontal, 14).padding(.top, 16)
                 trend.padding(.horizontal, 14).padding(.top, 10)
                 Spacer(minLength: 0)
             }
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 38, style: .continuous))
+            .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 38, style: .continuous))
             .padding(8)
-            Capsule().fill(Color(white: 0.08)).frame(width: 84, height: 24).padding(.top, 16)
+            Capsule().fill(Color(white: 0.09)).frame(width: 84, height: 24).padding(.top, 16)
         }
         .environment(\.colorScheme, .light)
     }
@@ -60,9 +89,9 @@ struct SetupPhoneDemo: View {
     private var trend: some View {
         HStack(alignment: .bottom, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Weight").font(.system(size: 10, weight: .medium)).foregroundStyle(Color(white: 0.5))
-                Text("84.2 kg").font(.system(size: 17, weight: .bold)).foregroundStyle(.black)
-                Text("From your weigh-ins").font(.system(size: 10, weight: .medium)).foregroundStyle(Color(white: 0.5))
+                Text("Weight").font(.system(size: 10, weight: .medium)).foregroundStyle(Daybook.muted)
+                Text("84.2 kg").font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundStyle(Daybook.ink)
+                Text("From your weigh-ins").font(.system(size: 10, weight: .medium)).foregroundStyle(Daybook.muted)
             }
             Spacer(minLength: 0)
             Path { path in
@@ -72,42 +101,61 @@ struct SetupPhoneDemo: View {
                     if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
             }
-            .stroke(Color.black, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .stroke(Daybook.cobalt, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             .frame(width: 96, height: 40)
         }
         .padding(12)
-        .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Daybook.edge, lineWidth: 0.7))
     }
 
     private var ring: some View {
         ZStack {
-            Circle().stroke(Color(white: 0.93), lineWidth: 12)
+            Circle().stroke(Daybook.sage, lineWidth: 11)
             Circle().trim(from: 0, to: CGFloat(logged) / CGFloat(doses.count))
-                .stroke(Color.black, style: StrokeStyle(lineWidth: 12, lineCap: .round)).rotationEffect(.degrees(-90))
+                .stroke(Daybook.cobalt, style: StrokeStyle(lineWidth: 11, lineCap: .round))
+                .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
-                Text("\(logged)/\(doses.count)").font(.system(size: 26, weight: .bold)).foregroundStyle(.black).contentTransition(.numericText())
-                Text("doses").font(.system(size: 11)).foregroundStyle(Color(white: 0.5))
+                Text("\(logged)/\(doses.count)")
+                    .font(.system(size: 25, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Daybook.ink)
+                    .contentTransition(.numericText())
+                Text("doses").font(.system(size: 11)).foregroundStyle(Daybook.muted)
             }
-        }.frame(width: 118, height: 118)
+        }.frame(width: 114, height: 114)
     }
 
-    private func row(_ dose: (String, String, String), done: Bool) -> some View {
+    private func row(_ dose: (String, String), done: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "syringe").font(.system(size: 13, weight: .medium)).foregroundStyle(.black)
-                .frame(width: 32, height: 32).background(Color(white: 0.95), in: Circle())
+            PeptideBadge(
+                name: dose.0,
+                color: PeptideColor.default(for: Peptide.category(for: dose.0)),
+                size: 32
+            )
             VStack(alignment: .leading, spacing: 1) {
-                Text(dose.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(.black)
-                Text(dose.1).font(.system(size: 10)).foregroundStyle(Color(white: 0.5))
+                Text(dose.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(Daybook.ink)
+                Text(dose.1).font(.system(size: 10)).foregroundStyle(Daybook.muted)
             }
             Spacer()
             ZStack {
-                Circle().strokeBorder(Color(white: 0.85), lineWidth: 1.5)
-                if done { Circle().fill(Color.black); Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).transition(.opacity.combined(with: .scale(scale: 0.92))) }
-            }.frame(width: 24, height: 24)
+                Circle().strokeBorder(done ? Daybook.cobalt : Daybook.edge, lineWidth: 1.4)
+                if done {
+                    Circle().fill(Daybook.cobalt)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Daybook.onCobalt)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+            }.frame(width: 22, height: 22)
         }
-        .padding(.horizontal, 10).frame(height: 52)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color(white: done ? 0.1 : 0.9), lineWidth: done ? 1.5 : 1))
+        .padding(.horizontal, 10)
+        .frame(height: 50)
+        .background(done ? Daybook.sage : Daybook.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(done ? Daybook.cobalt.opacity(0.24) : Daybook.edge, lineWidth: 0.8)
+        )
     }
 }
 
@@ -364,11 +412,12 @@ struct SetupPlanView<Referral: View>: View {
                 summaryRow(symbol: "bell", label: "Reminders", value: draft.reminderSummary)
             }
 
-            if !draft.compounds.isEmpty {
+            if !draft.compounds.isEmpty && draft.asksForSchedule {
                 Button("Edit schedule", action: editSchedule)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Daybook.cobalt)
-                    .frame(minHeight: 36, alignment: .leading)
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("setup.edit-schedule")
             }
         }

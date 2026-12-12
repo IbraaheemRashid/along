@@ -89,9 +89,9 @@ struct InjectionSitePicker: View {
                 }
                 HStack(spacing: 8) {
                     Text(peptideName)
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.inverseInk)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.onCobalt)
                         .padding(.horizontal, 14).frame(minHeight: 34)
-                        .background(SetupTheme.ink, in: Capsule())
+                        .background(Daybook.cobalt, in: Capsule())
                     Spacer()
                     if let lastSpot {
                         Text("Last: \(lastSpot.shortTitle)").font(.caption.weight(.medium)).foregroundStyle(SetupTheme.muted)
@@ -128,10 +128,11 @@ struct InjectionSitePicker: View {
                                 Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
                                 Text("Whole body").font(.footnote.weight(.semibold))
                             }
-                            .foregroundStyle(SetupTheme.ink)
-                            .padding(.horizontal, 12).frame(minHeight: 36)
-                            .background(SetupTheme.surface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(SetupTheme.border))
+                            .foregroundStyle(Daybook.ink)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(Daybook.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Daybook.edge))
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(SetupPressStyle())
                         .accessibilityIdentifier("site.whole-body")
@@ -316,9 +317,9 @@ struct InjectionSitePicker: View {
                     model.focus(areaID: "\(region.rawValue).\(value.rawValue)")
                 } label: {
                     Text(value.title).font(.footnote.weight(.semibold))
-                        .foregroundStyle(side == value ? SetupTheme.inverseInk : SetupTheme.ink)
+                        .foregroundStyle(side == value ? Daybook.onCobalt : Daybook.ink)
                         .padding(.horizontal, 14).frame(minHeight: 34)
-                        .background(side == value ? SetupTheme.ink : Color.clear, in: Capsule())
+                        .background(side == value ? Daybook.cobalt : Color.clear, in: Capsule())
                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
                 .accessibilityAddTraits(side == value ? .isSelected : [])

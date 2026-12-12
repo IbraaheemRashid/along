@@ -332,11 +332,19 @@ import Foundation
         expect(setup.step(after: .weight) == .commitment, "Leaving a retired or hidden screen moves forward")
         setup.goals.insert(.weightLoss)
         expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
-        expect(setup.step(before: .paywall) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on plan, and going back from plan never replays the loader")
-        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .reminders) == .building
+        expect(!setup.steps.contains(.frequency) && !setup.steps.contains(.reminders), "Guided onboarding skips frequency and reminders when no peptides are selected")
+        expect(setup.step(before: .paywall) == .plan && setup.step(before: .plan) == .trust, "With no peptides, going back from plan returns to trust")
+        setup.toggleCompound("BPC-157")
+        expect(setup.steps.contains(.frequency) && setup.steps.contains(.reminders), "Selecting a peptide adds frequency and reminders in guided onboarding")
+        expect(setup.step(before: .paywall) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on plan, and going back from plan lands on reminders")
+        setup.frequency = .daily
+        expect(setup.schedule(for: "BPC-157") == .unscheduled, "Guided onboarding never fabricates an 8:00 AM schedule")
+        setup.frequency = nil
+        setup.toggleCompound("BPC-157")
+        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .reminders) == .plan
                && setup.step(after: .building) == .plan && setup.step(after: .plan) == .paywall
-               && setup.step(after: .frequency) == .obstacles, "Dose time, referral, ready and account are no longer guided onboarding screens")
-        expect(setup.step(after: .referral) == .building && setup.step(after: .doseTime) == .obstacles, "A draft saved on a retired screen moves forward")
+               && setup.step(after: .frequency) == .obstacles, "Dose time, referral, ready, building and account are no longer guided onboarding screens")
+        expect(setup.step(after: .referral) == .plan && setup.step(after: .doseTime) == .obstacles, "A draft saved on a retired screen moves forward")
         do {
             var quick = SetupDraft()
             quick.quickSetup = true
@@ -344,9 +352,8 @@ import Foundation
             expect(!quick.isAdult() && quick.birthDate == nil, "An untouched draft never invents a birthday or adult consent")
             quick.confirmedAdult = true
             quick.step = .compounds
-            let progressBeforeSelection = quick.progress
+            expect(quick.progress > 0 && quick.progress < 1, "Progress reflects visible questionnaire steps")
             quick.toggleCompound("My peptide")
-            expect(quick.progress == progressBeforeSelection, "Selecting a peptide cannot send the progress bar backwards")
             quick.frequency = .weekly
             quick.sharedWeekdays = [2]
             expect(quick.steps == [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall], "A weekly quick setup visits only relevant steps")
@@ -367,7 +374,14 @@ import Foundation
             legacyStore.setup = legacy
             _ = legacyStore.saveSetup()
             let reopened = JournalStore(directory: legacyStore.storageDirectory, arguments: [], clearCredentials: {})
-            expect(!reopened.setup.quickSetup && reopened.setup.step == .building && reopened.setup.birthDate == legacy.birthDate, "A guided draft stopped on the loader keeps that step and its birthday")
+            expect(!reopened.setup.quickSetup && reopened.setup.step == .plan && reopened.setup.birthDate == legacy.birthDate, "A guided draft stopped on retired building advances cleanly to plan")
+            var accountDraft = legacy
+            accountDraft.step = .account
+            let accountStore = JournalStore(directory: testRoot.appendingPathComponent("guided-account-step"), arguments: [], clearCredentials: {})
+            accountStore.setup = accountDraft
+            _ = accountStore.saveSetup()
+            let reopenedAccount = JournalStore(directory: accountStore.storageDirectory, arguments: [], clearCredentials: {})
+            expect(reopenedAccount.setup.step == .account, "Guided onboarding stopped at account is never kicked back to paywall")
             let mayNotFinish = JournalStore(directory: testRoot.appendingPathComponent("pending-age"), arguments: [], clearCredentials: {})
             mayNotFinish.setup.quickSetup = true
             expect(!mayNotFinish.finishSetup(now: now), "Checkout cannot finish without explicit adult confirmation")
@@ -443,16 +457,16 @@ import Foundation
         expect(handover.allSatisfy { $0.amount == nil && $0.startKey == "2026-11-01" }, "Setup never fills in a dose amount")
         expect(handover.allSatisfy { $0.schedule == .unscheduled }, "Onboarding leaves each schedule for the person to set")
         expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.protocolPeptides.count == handover.count, "Finishing twice never duplicates peptides")
-        var weeklySetup = setup; weeklySetup.frequency = .weekly
+        var weeklySetup = setup; weeklySetup.quickSetup = true; weeklySetup.frequency = .weekly
         let morning = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
         expect(weeklySetup.initialPeptides(startKey: "2026-11-04").allSatisfy { $0.schedule == .unscheduled }, "Old weekly drafts never infer a weekday from completion")
         weeklySetup.sharedWeekdays = [6]
         expect(weeklySetup.initialPeptides(startKey: "2026-11-04").first?.schedule == .on([6], at: morning), "Weekly setup uses the selected weekday")
-        var fewSetup = setup; fewSetup.frequency = .fewPerWeek
+        var fewSetup = setup; fewSetup.quickSetup = true; fewSetup.frequency = .fewPerWeek
         expect(!fewSetup.canContinue(at: .doseTime), "Several dose days must be selected explicitly")
         fewSetup.sharedWeekdays = [3, 7]
         expect(fewSetup.canContinue(at: .doseTime) && fewSetup.initialPeptides(startKey: "2026-11-04").allSatisfy { $0.schedule == .on([3, 7], at: morning) }, "Shared weekdays match the user's choices")
-        var varied = setup; varied.frequency = .varies
+        var varied = setup; varied.quickSetup = true; varied.frequency = .varies
         let evening = DoseTime(hour: 20, minute: 45)
         varied.peptideSchedules[setup.compounds[0]] = .on([3], at: evening)
         varied.peptideSchedules[setup.compounds[1]] = .on([2, 6], at: morning)
@@ -470,6 +484,7 @@ import Foundation
         expect(varied.peptideSchedules[setup.compounds[0]] == nil, "Removing a peptide clears its draft schedule")
         do {
             var weeklySetup = setup
+            weeklySetup.quickSetup = true
             weeklySetup.frequency = .weekly
             expect(!weeklySetup.canContinue(at: .doseTime) && weeklySetup.schedule(for: setup.compounds[0]) == .unscheduled, "Weekly setup waits for the person to choose a day")
             weeklySetup.sharedWeekdays = [2]
@@ -478,6 +493,7 @@ import Foundation
             let nextMonday = ProtocolSchedule.nextDose(after: friday, peptides: confirmed, logs: [], timeZone: calendar.timeZone)
             expect(nextMonday?.slot.dayKey == "2026-11-09", "Finishing on Friday preserves the selected Monday")
             var mixed = setup
+            mixed.quickSetup = true
             mixed.frequency = .varies
             mixed.peptideSchedules[mixed.compounds[0]] = .on([2], at: DoseTime(hour: 8, minute: 0))
             let different = mixed.initialPeptides(startKey: "2026-11-06")
@@ -531,10 +547,13 @@ import Foundation
 
         let todaySlots = protocolStore.slots(on: "2026-11-01")
         let morningSlot = todaySlots.first { $0.peptide.id == firstPeptide.id && $0.time == DoseTime(hour: 8, minute: 0) }!
+        let takenBefore = protocolStore.lastTakenLogEvent
         expect(protocolStore.logDose(morningSlot, at: now), "A scheduled dose logs in one tap")
+        expect(protocolStore.lastTakenLogEvent == takenBefore + 1, "Saving a taken dose increments lastTakenLogEvent")
         let logged = protocolStore.journal.protocolLogs.first!
         expect(logged.amount == 250 && logged.unit == .mcg && logged.status == .taken, "One-tap logs copy the protocol's own amount")
         expect(protocolStore.logDose(protocolStore.slots(on: "2026-11-01").first { $0.id == morningSlot.id }!, status: .skipped, at: now) && protocolStore.journal.protocolLogs.count == 1 && protocolStore.journal.protocolLogs[0].status == .skipped, "Changing an answer updates the same record")
+        expect(protocolStore.lastTakenLogEvent == takenBefore + 1, "Saving a skipped dose does not increment lastTakenLogEvent")
         var duplicate = DoseLog(peptideID: firstPeptide.id, dayKey: "2026-11-01", scheduledTime: DoseTime(hour: 8, minute: 0), takenAt: now)
         expect(!protocolStore.saveDose(duplicate), "A slot cannot be answered twice")
         duplicate.scheduledTime = nil; duplicate.site = .thighLeft; duplicate.note = "  Felt fine  "
@@ -596,6 +615,20 @@ import Foundation
         let unchangedAdherence = ProtocolSchedule.adherence(from: "2026-11-01", to: "2026-11-08", peptides: changes.journal.protocolPeptides, logs: changes.journal.protocolLogs, now: changes.referenceDate)
         expect(originalAdherence == unchangedAdherence && originalAdherence.taken == 1, "Changing weekdays preserves historic adherence")
         expect(changes.setPaused(initial.id, true) && changes.slots(on: "2026-11-12").count == 1 && changes.slots(on: "2026-11-26").isEmpty, "Pausing today preserves prior Thursdays")
+        var intervalItem = TrackedPeptide(name: "IntervalCheck", schedule: .every(3, at: morning), startKey: "2026-11-01")
+        expect(changes.savePeptide(intervalItem), "Save interval peptide")
+        intervalItem.schedule.times = [evening]
+        expect(changes.savePeptide(intervalItem, effectiveFrom: "2026-11-05"), "Changing only dose time on an interval peptide succeeds")
+        expect(changes.peptide(intervalItem.id)?.startKey == "2026-11-01", "Changing only dose time preserves interval startKey anchor")
+        intervalItem.schedule = .every(4, at: evening)
+        expect(changes.savePeptide(intervalItem, effectiveFrom: "2026-11-06"), "Changing interval cadence succeeds")
+        expect(changes.peptide(intervalItem.id)?.startKey == "2026-11-06", "Changing intervalDays resets interval startKey to effective day")
+        #if DEBUG
+        let uiFixtureComplete = JournalStore(directory: testRoot.appendingPathComponent("ui-setup-complete"), arguments: ["--setup-complete"], clearCredentials: {})
+        expect(uiFixtureComplete.journal.hasCompletedAppTutorial == true && uiFixtureComplete.journal.protocolPeptides.allSatisfy { $0.schedule.kind == .daily }, "--setup-complete skips first-run tutorial and sets daily schedules")
+        let uiFixtureSample = JournalStore(directory: testRoot.appendingPathComponent("ui-sample-journey"), arguments: ["--sample-journey"], clearCredentials: {})
+        expect(uiFixtureSample.journal.hasCompletedAppTutorial == true, "--sample-journey skips first-run tutorial")
+        #endif
         let revisedBackup = try JournalBackup.decode(JournalBackup.make(from: changes.journal).encoded()).restoring(into: Journal())
         expect(revisedBackup.protocolPeptides == changes.journal.protocolPeptides, "Schedule revisions survive backup and restore")
         let reloaded = JournalStore(directory: setupRoot, arguments: [], clearCredentials: {})

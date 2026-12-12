@@ -101,11 +101,18 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
                 .onChange(of: journals.deletionPending, initial: true) { _, pending in
                     if pending { AlongWidgetStore.clear() }
                 }
+                .onChange(of: journals.chooseDeviceJournal, initial: true) { _, choosing in
+                    if choosing { AlongWidgetStore.clear() }
+                }
+                .onChange(of: auth.user?.id) { oldID, newID in
+                    if oldID != nil && newID == nil { AlongWidgetStore.clear() }
+                }
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == "along" {
                         let destination = url.host?.lowercased() ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
                         if destination.isEmpty || destination == "today" {
                             journals.active.selectedTab = 0
+                            journals.active.homeTodayRequest += 1
                         }
                     }
                     #if canImport(GoogleSignIn)
@@ -161,6 +168,8 @@ struct RootView: View {
     @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var reminderSheet: DoseSheet.Mode?
     var showsDevTools = true
+    var syncsWidget = true
+    private var shouldSyncWidget: Bool { syncsWidget && showsDevTools }
     #if DEBUG
     @State private var showDevLab = false
     #endif
@@ -171,7 +180,13 @@ struct RootView: View {
         #endif
         return nil
     }
-    private var previewAccess: Bool { store.journal.isDesignPreview == true }
+    private var previewAccess: Bool {
+        #if DEBUG
+        store.journal.isDesignPreview == true
+        #else
+        false
+        #endif
+    }
     @State private var tutorialStep: AppTutorialStep = .today
 
     private var needsTutorial: Bool {
@@ -265,16 +280,22 @@ struct RootView: View {
         .task(id: ObjectIdentifier(cloudSync)) { await cloudSync.prepare() }
         .onChange(of: store.journal) { _, _ in cloudSync.changed() }
         .onChange(of: store.journal, initial: true) { _, journal in
-            AlongWidgetStore.sync(journal: journal, referenceDate: store.referenceDate)
+            if shouldSyncWidget {
+                AlongWidgetStore.sync(journal: journal, referenceDate: store.referenceDate)
+            }
         }
         .onChange(of: store.referenceDate) { _, date in
-            AlongWidgetStore.sync(journal: store.journal, referenceDate: date)
+            if shouldSyncWidget {
+                AlongWidgetStore.sync(journal: store.journal, referenceDate: date)
+            }
         }
         .onChange(of: store.setup) { _, _ in cloudSync.changed() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.referenceDate = .now
-                AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate)
+                if shouldSyncWidget {
+                    AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate)
+                }
                 Task {
                     await cloudSync.prepare()
                     await billing.refresh()

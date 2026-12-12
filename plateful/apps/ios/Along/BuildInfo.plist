@@ -17,9 +17,13 @@
 	</array>
 	<key>ALONG_ANALYTICS_URL</key>
 	<string>$(ALONG_ANALYTICS_URL)</string>
+	<key>ALONG_EVENTS_URL</key>
+	<string>$(ALONG_EVENTS_URL)</string>
 	<key>ALONG_ASK_URL</key>
 	<string>$(ALONG_ASK_URL)</string>
 	<key>FirebaseCrashlyticsCollectionEnabled</key>
+	<false/>
+	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>ALONG_BILLING_ANNUAL_PRODUCT_ID</key>
 	<string>$(ALONG_BILLING_ANNUAL_PRODUCT_ID)</string>

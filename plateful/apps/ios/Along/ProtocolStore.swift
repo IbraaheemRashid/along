@@ -53,7 +53,8 @@ extension JournalStore {
                     history.append(PreviousSchedule(until: day, startKey: old.startKey, schedule: old.schedule, isPaused: old.isPaused))
                 }
                 item.previousSchedules = history.isEmpty ? nil : history
-                if old.schedule != item.schedule && item.schedule.kind == .interval && old.startKey == item.startKey && day >= old.startKey {
+                if (old.schedule.kind != .interval || old.schedule.intervalDays != item.schedule.intervalDays)
+                    && item.schedule.kind == .interval && old.startKey == item.startKey && day >= old.startKey {
                     item.startKey = day
                 }
             }
@@ -107,11 +108,15 @@ extension JournalStore {
         if !logs.contains(where: { $0.id == item.id }) && logs.count >= DoseLog.limit {
             error = "Your dose history is full. Export a backup and remove older records to continue."; return false
         }
-        return updateJournal { value in
+        let saved = updateJournal { value in
             var list = value.protocolLogs
             if let index = list.firstIndex(where: { $0.id == item.id }) { item.isSample = list[index].isSample; list[index] = item } else { list.append(item) }
             value.doseLogs = list
         }
+        if saved && item.status == .taken {
+            lastTakenLogEvent += 1
+        }
+        return saved
     }
 
     @discardableResult func removeDose(_ id: UUID) -> Bool {

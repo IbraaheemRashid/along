@@ -1,0 +1,28 @@
+DESCRIPTION >
+    Weekly aggregate milestone cohorts for Along.
+    Because Along stores zero user or device identifiers in Tinybird, this endpoint compares
+    weekly setup_completed, first_log, and week_two_return aggregate counts rather than individual user retention.
+
+NODE weekly_cohorts
+SQL >
+    %
+    SELECT
+        toStartOfWeek(timestamp, 1) AS cohort_week,
+        platform,
+        countIf(name = 'setup_completed') AS setup_completed,
+        countIf(name = 'first_log') AS first_log,
+        countIf(name = 'week_two_return') AS week_two_return,
+        if(
+            countIf(name = 'setup_completed') > 0,
+            round(countIf(name = 'week_two_return') / countIf(name = 'setup_completed'), 4),
+            0
+        ) AS week_two_to_setup_ratio
+    FROM along_events
+    WHERE timestamp >= now() - INTERVAL {{Int32(weeks, 12)}} WEEK
+    {% if defined(platform) %}
+      AND platform = {{String(platform)}}
+    {% end %}
+    GROUP BY cohort_week, platform
+    ORDER BY cohort_week DESC, platform ASC
+
+TYPE endpoint

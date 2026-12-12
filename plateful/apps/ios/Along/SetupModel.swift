@@ -407,9 +407,10 @@ struct SetupDraft: Codable, Equatable {
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) || goals.contains(.muscle) }
 
     /// Screens no longer shown in guided onboarding. Quick setup still visits
-    /// dose time and account. The cases stay so a saved draft that stopped on
-    /// one of them decodes cleanly and moves to the next screen.
-    static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .referral, .ready, .account]
+    /// dose time and account, and account remains reachable if auth requires sign-in
+    /// at checkout without bouncing back to the paywall. The cases stay so a saved
+    /// draft that stopped on one of them decodes cleanly and moves to the next screen.
+    static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .referral, .ready, .building, .account]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 
@@ -425,7 +426,7 @@ struct SetupDraft: Codable, Equatable {
             return route.filter { candidate in
                 switch candidate {
                 case .frequency: !compounds.isEmpty
-                case .doseTime: !compounds.isEmpty && frequency != .later
+                case .doseTime: asksForSchedule
                 case .reminders: hasScheduledPeptides
                 default: true
                 }
@@ -434,6 +435,7 @@ struct SetupDraft: Codable, Equatable {
         return route.filter { candidate in
             switch candidate {
             case .weight, .target: tracksWeightGoal
+            case .frequency, .reminders: !compounds.isEmpty
             default: true
             }
         }
@@ -459,9 +461,9 @@ struct SetupDraft: Codable, Equatable {
         return previous == .building && index >= 2 ? visible[index - 2] : previous
     }
 
-    /// 0...1 across the questionnaire steps only.
+    /// 0...1 across the visible questionnaire steps only.
     var progress: Double {
-        let questions = route.filter(\.showsProgress)
+        let questions = steps.filter(\.showsProgress)
         guard let index = questions.firstIndex(of: step) else { return step == .welcome ? 0 : 1 }
         return Double(index + 1) / Double(questions.count + 1)
     }
@@ -517,12 +519,13 @@ struct SetupDraft: Codable, Equatable {
         return "\(value.formatted(.number.precision(.fractionLength(0...1)))) \(weightUnit.rawValue)"
     }
 
-    /// Onboarding no longer asks for days and times. Finishing setup then
+    /// Guided onboarding no longer asks for days and times. Finishing setup then
     /// leaves every peptide's schedule unset for the person to fill in, so
     /// Along never applies a schedule they didn't choose.
-    var asksForSchedule: Bool { steps.contains(.doseTime) }
+    var asksForSchedule: Bool { quickSetup && !compounds.isEmpty && frequency != .later }
 
     func schedule(for name: String) -> DoseSchedule {
+        guard asksForSchedule else { return .unscheduled }
         let time = DoseTime(hour: doseHour, minute: doseMinute)
         switch frequency {
         case .daily: return .daily(at: time)

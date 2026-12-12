@@ -26,6 +26,13 @@ enum AnalyticsEvent: String, Codable {
     private static let preference = "along.metrics.optIn"
     private static let start = "along.metrics.start"
 
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
     init(info: [String: Any] = Bundle.main.infoDictionary ?? [:], session: URLSession? = nil,
          defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
@@ -34,15 +41,31 @@ enum AnalyticsEvent: String, Codable {
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 20
-        self.session = session ?? URLSession(configuration: config)
-        if let raw = info["ALONG_ANALYTICS_URL"] as? String,
-           let url = URL(string: raw), url.scheme == "https", let host = url.host, host.contains("."),
-           url.user == nil, url.password == nil, url.query == nil, url.fragment == nil {
-            endpoint = url.appending(path: "events")
-        } else {
-            endpoint = nil
-        }
+        self.session = session ?? URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        self.endpoint = Self.resolveEndpoint(from: info)
         isOptedIn = defaults.bool(forKey: Self.preference)
+    }
+
+    static func resolveEndpoint(from info: [String: Any]) -> URL? {
+        for key in ["ALONG_ANALYTICS_URL", "ALONG_EVENTS_URL"] {
+            guard let raw = info[key] as? String else { continue }
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowered = value.lowercased()
+            let unfinished = value.isEmpty || value.contains("$(") || value.contains("${")
+                || lowered.contains("replace_me") || lowered.contains("your_")
+                || lowered.contains("placeholder")
+            guard !unfinished, let url = URL(string: value), url.scheme == "https",
+                  let host = url.host, host.contains("."), host != "localhost",
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+                continue
+            }
+            let normalizedPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if normalizedPath == "events" || normalizedPath.hasSuffix("/events") {
+                return url
+            }
+            return url.appending(path: "events")
+        }
+        return nil
     }
 
     func setOptIn(_ enabled: Bool) {

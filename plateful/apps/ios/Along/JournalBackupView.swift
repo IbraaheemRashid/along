@@ -35,15 +35,19 @@ struct JournalBackupView: View {
         NavigationStack {
             Form {
                 Section {
-                    Label("Keep a copy of your story", systemImage: "externaldrive")
-                        .font(.system(.title3, design: .rounded, weight: .semibold))
-                    Text("Save a backup you can restore in Along. This is separate from the readable journal export.")
+                    Label("Keep a copy of your protocol", systemImage: "externaldrive")
+                        .font(.system(.title3, design: .serif))
+                        .foregroundStyle(Daybook.ink)
+                    Text("Save a backup you can restore in Along. This is separate from the readable export.")
+                        .foregroundStyle(Daybook.muted)
                 }
                 Section("Your private information") {
-                    Text("The backup is an unencrypted JSON file. It contains your notes, mood, appetite, optional weight, routines, preferences and Pip’s progress. Anyone who can open the file can read it.")
+                    Text("The backup is an unencrypted JSON file. It contains your peptide protocol, dose logs, pin sites, notes, Vault inventory, optional weight records and preferences. Anyone who can open the file can read it.")
                     Text("Choose a trusted place in Files. If you choose a cloud provider, that provider will store your copy. Along does not enable automatic cloud or device backup here.")
                     Text("Membership, sign-in credentials and payment information are not included. Deleting data in Along will not remove copies you saved elsewhere.")
-                }.font(.subheadline)
+                }
+                .font(.subheadline)
+                .foregroundStyle(Daybook.ink)
                 Section("Save a backup") {
                     recordCounts(journal())
                     Button { exportBackup() } label: {
@@ -51,8 +55,9 @@ struct JournalBackupView: View {
                     }.accessibilityIdentifier("backup.export").disabled(isReading)
                 }
                 Section("Restore a backup") {
-                    Text("Restoring replaces this device’s journal and preferences. It does not combine two journals. Save a backup of your current journal first if you want to keep it.")
+                    Text("Restoring replaces this device’s protocol, dose history, Vault and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")
                         .font(.subheadline)
+                        .foregroundStyle(Daybook.muted)
                     Button { pending = nil; showImporter = true } label: {
                         Label("Choose backup file", systemImage: "square.and.arrow.down")
                     }.accessibilityIdentifier("backup.import").disabled(isReading)
@@ -61,10 +66,11 @@ struct JournalBackupView: View {
                 if let pending {
                     Section("Backup ready to restore") {
                         LabeledContent("Saved", value: pending.exportedAt.formatted(date: .abbreviated, time: .shortened))
-                        LabeledContent("Check-ins", value: "\(pending.content.checkIns.count)")
-                        LabeledContent("Milestones", value: "\(pending.content.milestones.count)")
+                        LabeledContent("Peptides", value: "\(pending.content.peptides?.count ?? 0)")
+                        LabeledContent("Dose logs", value: "\(pending.content.doseLogs?.count ?? 0)")
+                        LabeledContent("Vault items", value: "\((pending.content.vaultVials?.count ?? 0) + (pending.content.bacWaterBottles?.count ?? 0))")
+                        LabeledContent("Notes", value: "\(pending.content.notes?.count ?? 0)")
                         LabeledContent("Weight records", value: "\(pending.content.weights.count)")
-                        LabeledContent("Routine-only days", value: "\(pending.content.routineDays?.count ?? 0)")
                         if pending.content.hasSampleData {
                             Label("Contains fictional sample records", systemImage: "exclamationmark.circle").font(.subheadline)
                         }
@@ -76,7 +82,9 @@ struct JournalBackupView: View {
                     }.accessibilityIdentifier("backup.preview")
                 }
             }
-            .scrollContentBackground(.hidden).background(Theme.paper).tint(Theme.accent)
+            .scrollContentBackground(.hidden)
+            .background(Daybook.paper.ignoresSafeArea())
+            .tint(Daybook.cobalt)
             .navigationTitle("Backup & restore").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(isReading) } }
             .fileExporter(isPresented: $showExporter, document: document, contentType: .json,
@@ -114,13 +122,15 @@ struct JournalBackupView: View {
                 Button("OK", role: .cancel) { message = nil }
             } message: { Text(message ?? "") }
         }
+        .presentationDragIndicator(.visible)
     }
 
     @ViewBuilder private func recordCounts(_ value: Journal) -> some View {
-        LabeledContent("Check-ins", value: "\(value.checkIns.count)")
-        LabeledContent("Milestones", value: "\(value.milestones.count)")
+        LabeledContent("Peptides", value: "\(value.protocolPeptides.count)")
+        LabeledContent("Dose logs", value: "\(value.protocolLogs.count)")
+        LabeledContent("Vault items", value: "\(value.vault.count + value.bottles.count)")
+        LabeledContent("Notes", value: "\(value.journalNotes.count)")
         LabeledContent("Weight records", value: "\(value.weights.count)")
-        LabeledContent("Routine-only days", value: "\(value.routineDays?.count ?? 0)")
     }
     private var filename: String {
         let formatter = DateFormatter(); formatter.calendar = Calendar(identifier: .gregorian)

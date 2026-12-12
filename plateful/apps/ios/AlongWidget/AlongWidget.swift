@@ -33,17 +33,18 @@ struct AlongTimelineProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: AlongWidgetConfigurationIntent, in context: Context) async -> AlongWidgetEntry {
-        let saved = AlongWidgetStore.load()
+        let now = Date.now
+        let saved = AlongWidgetStore.load()?.resolved(for: now)
         let snapshot: AlongWidgetSnapshot
         if let saved {
             snapshot = saved
         } else if context.isPreview {
-            snapshot = .placeholder(now: .now)
+            snapshot = .placeholder(now: now)
         } else {
-            snapshot = .empty(now: .now)
+            snapshot = .empty(now: now)
         }
         return AlongWidgetEntry(
-            date: .now,
+            date: now,
             snapshot: snapshot,
             hideCompoundNames: configuration.hideCompoundNames
         )
@@ -51,7 +52,7 @@ struct AlongTimelineProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: AlongWidgetConfigurationIntent, in context: Context) async -> Timeline<AlongWidgetEntry> {
         let now = Date.now
-        let snapshot = AlongWidgetStore.load() ?? .empty(now: now)
+        let snapshot = (AlongWidgetStore.load() ?? .empty(now: now)).resolved(for: now)
         let entry = AlongWidgetEntry(
             date: now,
             snapshot: snapshot,
@@ -277,7 +278,7 @@ private struct AlongSmallWidgetView: View {
                     Text("Along")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(WidgetDaybook.ink)
-                    Text("Open to view your protocol")
+                    Text(snapshot.dayKey.isEmpty ? "Open Along for today’s schedule" : "Open to view your protocol")
                         .font(.caption)
                         .foregroundStyle(WidgetDaybook.muted)
                         .lineLimit(2)
@@ -319,9 +320,14 @@ private struct AlongSmallWidgetView: View {
     }
 
     private var smallAccessibilityLabel: String {
-        let countText = snapshot.scheduledToday > 0
-            ? "\(snapshot.recordedToday) of \(snapshot.scheduledToday) doses logged today."
-            : "No doses scheduled today."
+        let countText: String
+        if snapshot.scheduledToday > 0 {
+            countText = "\(snapshot.recordedToday) of \(snapshot.scheduledToday) doses logged today."
+        } else if snapshot.dayKey.isEmpty {
+            countText = "Open Along for today’s schedule."
+        } else {
+            countText = "No doses scheduled today."
+        }
         guard let nextTimeText else { return "Along. \(countText)" }
         if entry.hideCompoundNames {
             return "Along. Next dose at \(nextTimeText). \(countText)"
@@ -473,10 +479,10 @@ private struct AlongMediumWidgetView: View {
             } else {
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("No doses scheduled today")
+                    Text(snapshot.dayKey.isEmpty ? "Open Along for today’s schedule" : "No doses scheduled today")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(WidgetDaybook.ink)
-                    Text("Open Along to review your protocol or log a dose.")
+                    Text(snapshot.dayKey.isEmpty ? "Open Along to refresh your schedule or log a dose." : "Open Along to review your protocol or log a dose.")
                         .font(.caption)
                         .foregroundStyle(WidgetDaybook.muted)
                         .lineLimit(2)
@@ -586,7 +592,7 @@ private struct AlongAccessoryCircularView: View {
         .accessibilityLabel(
             snapshot.scheduledToday > 0
                 ? "Along: \(snapshot.recordedToday) of \(snapshot.scheduledToday) doses logged today"
-                : "Along: no doses scheduled today"
+                : (snapshot.dayKey.isEmpty ? "Open Along for today’s schedule" : "Along: no doses scheduled today")
         )
     }
 }
@@ -662,6 +668,14 @@ private struct AlongAccessoryRectangularView: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                } else if snapshot.dayKey.isEmpty {
+                    Text("Open Along")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text("for today’s schedule")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else {
                     Text("No doses scheduled")
                         .font(.subheadline.weight(.semibold))
@@ -680,8 +694,11 @@ private struct AlongAccessoryRectangularView: View {
 
     private var rectangularAccessibilityLabel: String {
         guard let nextTimeText else {
-            return snapshot.isAllRecordedToday
-                ? "Along. All \(snapshot.scheduledToday) scheduled doses logged today."
+            if snapshot.isAllRecordedToday {
+                return "Along. All \(snapshot.scheduledToday) scheduled doses logged today."
+            }
+            return snapshot.dayKey.isEmpty
+                ? "Open Along for today’s schedule."
                 : "Along. No doses scheduled today."
         }
         if entry.hideCompoundNames {

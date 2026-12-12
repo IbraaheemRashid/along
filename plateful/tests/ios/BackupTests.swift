@@ -14,7 +14,7 @@ import Foundation
         var original = Journal()
         original.startDate = now.addingTimeInterval(-86400 * 30)
         original.name = "Alex"; original.companionName = "Pip"
-        original.hasOnboarded = true; original.isDesignPreview = true
+        original.hasOnboarded = true; original.isDesignPreview = true; original.hasCompletedAppTutorial = true
         original.checkIns = [CheckIn(day: now, mood: .steady, appetite: .comfortable, routines: [.nutrition], note: "Private note 🌿\nA second line.")]
         original.weights = [WeightEntry(date: now, kilograms: 80.125)]
         original.milestones = [Milestone(date: now, title: "A walk with a friend", note: "At my own pace", kind: .everyday)]
@@ -38,6 +38,7 @@ import Foundation
         var destination = Journal(); destination.hasOnboarded = false; destination.isDesignPreview = nil
         let restored = try decoded.restoring(into: destination, now: now)
         expect(!restored.hasOnboarded && restored.isDesignPreview == nil, "Import cannot grant onboarding or development access")
+        expect(restored.hasCompletedAppTutorial == true, "Restore preserves completed tutorial state")
         expect(restored.checkIns == original.checkIns && restored.weights == original.weights && restored.milestones == original.milestones, "Restore preserves records and identity")
         expect(restored.routineDays == original.routineDays && restored.pipProgress == original.pipProgress && restored.companionDiscoveries == original.companionDiscoveries, "Restore preserves routines and cumulative pet history")
         expect(restored.onboardingPreferences == preferences, "Restore preserves routine wording and preferences")

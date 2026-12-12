@@ -37,9 +37,17 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
                 dayStripSection
+                    .tutorialTarget(.today)
                 dosesSection
+                    .background {
+                        if store.journal.protocolPeptides.isEmpty {
+                            Color.clear.tutorialTarget(.logDose)
+                        }
+                    }
                 if !scheduled.isEmpty { summary }
-                if isToday, let next = ProtocolSchedule.nextDose(after: store.referenceDate, peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs) {
+                if isToday,
+                   let next = ProtocolSchedule.nextDose(after: max(store.referenceDate, .now), peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs),
+                   next.slot.dayKey > today || scheduled.allSatisfy({ $0.log != nil }) {
                     nextDose(next.slot, at: next.at)
                 }
                 journalBridges
@@ -63,6 +71,7 @@ struct HomeView: View {
                             .daybookLift()
                     }
                     .buttonStyle(SetupPressStyle())
+                    .tutorialTarget(.logDose)
                     .accessibilityLabel("Log an extra dose")
                     .accessibilityIdentifier("today.log-extra")
                 }
@@ -77,7 +86,13 @@ struct HomeView: View {
         .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }
         .sensoryFeedback(.success, trigger: feedback)
         .onChange(of: store.todayKey) { _, _ in selectedDay = nil }
+        .onChange(of: store.homeTodayRequest) { _, _ in selectedDay = nil }
+        .onChange(of: store.lastTakenLogEvent) { _, _ in scheduleReviewPromptIfEligible() }
         .onDisappear { reviewPromptTask?.cancel() }
+    }
+
+    private var showsAddPeptideButton: Bool {
+        !store.journal.protocolPeptides.isEmpty && store.journal.protocolPeptides.count < TrackedPeptide.limit
     }
 
     private var header: some View {
@@ -86,9 +101,10 @@ struct HomeView: View {
                 title: isToday ? "Today" : "Schedule",
                 motif: .book,
                 subtitle: DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).day().month(.wide)),
-                titleID: "today.title"
+                titleID: "today.title",
+                showMotif: !showsAddPeptideButton
             )
-            if !store.journal.protocolPeptides.isEmpty && store.journal.protocolPeptides.count < TrackedPeptide.limit {
+            if showsAddPeptideButton {
                 Button { addPeptide = .add } label: {
                     Label("Add a peptide", systemImage: "plus")
                         .labelStyle(.iconOnly)
@@ -140,6 +156,7 @@ struct HomeView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                     .buttonStyle(SetupPressStyle())
+                    .accessibilityIdentifier("today.back-to-today")
                 }
                 .padding(.horizontal, 2)
             }
@@ -308,7 +325,7 @@ struct HomeView: View {
                     .font(.subheadline)
                     .foregroundStyle(complete ? Daybook.ink.opacity(0.82) : Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                if complete && progressFraction == 1.0 && adherence.isOnPlanThisWeek {
+                if isToday && complete && progressFraction == 1.0 && adherence.isOnPlanThisWeek {
                     Label("On plan this week", systemImage: "checkmark.seal.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Daybook.cobalt)
@@ -395,12 +412,31 @@ struct HomeView: View {
             .accessibilityLabel("Ask Along")
             .accessibilityIdentifier("today.ask-along")
 
+            protocolBridge
+
             vaultBridge
 
             if isToday {
                 progressBridge
             }
         }
+    }
+
+    /// Direct bridge to edit peptides, days, times, and reminders without hunting in Settings.
+    private var protocolBridge: some View {
+        let count = store.journal.protocolPeptides.count
+        let detail = count == 0
+            ? "Add peptides and set your schedule."
+            : "\(count) \(count == 1 ? "peptide" : "peptides") · edit schedules & reminders"
+        return Button { showPeptides = true } label: {
+            HomeBridgeRow(
+                symbol: "list.bullet.rectangle.portrait",
+                title: "Protocol",
+                detail: detail
+            )
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier("today.protocol")
     }
 
     /// Vault sits on Home so the inventory tab is part of the same day, not a separate place.
@@ -429,13 +465,13 @@ struct HomeView: View {
     /// Light bridge into Progress so Today isn’t a dead-end tracker.
     @ViewBuilder private var progressBridge: some View {
         let insight = SiteRotationInsight.build(logs: store.journal.protocolLogs)
-        let weekStart = ProtocolSchedule.key(today, adding: -6) ?? today
-        let week = ProtocolSchedule.adherence(
-            from: weekStart, to: today,
-            peptides: store.journal.protocolPeptides,
-            logs: store.journal.protocolLogs,
-            now: store.referenceDate
-        )
+        let weekDetail: String = {
+            guard adherence.scheduledThisWeek > 0 else {
+                return "Adherence and pin sites build as you log."
+            }
+            let pct = Int(((Double(adherence.recordedThisWeek) / Double(adherence.scheduledThisWeek)) * 100).rounded())
+            return "\(adherence.recordedThisWeek)/\(adherence.scheduledThisWeek) logged this week (\(pct)%) · open Progress"
+        }()
         if store.journal.protocolPeptides.isEmpty { EmptyView() }
         else {
             Button { store.selectedTab = 1 } label: {
@@ -444,8 +480,7 @@ struct HomeView: View {
                     title: insight.hasEnoughData ? insight.headline : "Your Progress",
                     detail: insight.hasEnoughData
                         ? "Open Progress for pin sites and the full week."
-                        : week.fraction.map { "\(Int(($0 * 100).rounded()))% logged this week · open Progress" }
-                            ?? "Adherence and pin sites build as you log."
+                        : weekDetail
                 )
             }
             .buttonStyle(SetupPressStyle())
@@ -752,15 +787,7 @@ private struct DoseRow: View {
     }
 
     @ViewBuilder private var statusBadge: some View {
-        if slot.isTaken {
-            Text("Taken")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Daybook.cobalt)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Daybook.cobalt.opacity(0.12), in: Capsule())
-                .accessibilityHidden(true)
-        } else if slot.isSkipped {
+        if slot.isSkipped {
             Text("Skipped")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(Daybook.muted)

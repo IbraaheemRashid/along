@@ -11,10 +11,13 @@ project.mkdir(exist_ok=True)
 def ident(value):
     return hashlib.sha1(value.encode()).hexdigest()[:24].upper()
 
-files = sorted(along.glob("*.swift"))
+excluded_sources = {"HealthKitStore.swift", "HealthDashboardView.swift", "HealthModel.swift"}
+files = sorted(f for f in along.glob("*.swift") if f.name not in excluded_sources)
 widget_dir = root / "AlongWidget"
 widget_files = sorted(widget_dir.glob("*.swift")) if widget_dir.is_dir() else []
 has_widget = widget_dir.is_dir() and bool(widget_files)
+secrets_xcconfig = along / "Secrets.xcconfig"
+has_secrets_xcconfig = secrets_xcconfig.exists()
 google_plist = along / "GoogleService-Info.plist"
 reversed_client_id = None
 if google_plist.exists():
@@ -38,13 +41,14 @@ obj("privacy", "isa = PBXFileReference; lastKnownFileType = text.xml; path = Pri
 obj("privacybuild", f'isa = PBXBuildFile; fileRef = {ident("privacy")};')
 obj("storekit", "isa = PBXFileReference; lastKnownFileType = text; path = Along.storekit; sourceTree = \"<group>\";")
 obj("entitlements", "isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Along.entitlements; sourceTree = \"<group>\";")
-obj("healthkit", "isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = HealthKit.framework; path = System/Library/Frameworks/HealthKit.framework; sourceTree = SDKROOT;")
-obj("healthkitbuild", f'isa = PBXBuildFile; fileRef = {ident("healthkit")};')
 obj("authservice", "isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AuthenticationServices.framework; path = System/Library/Frameworks/AuthenticationServices.framework; sourceTree = SDKROOT;")
 obj("authservicebuild", f'isa = PBXBuildFile; fileRef = {ident("authservice")};')
 
 resource_builds = [ident("assetbuild"), ident("privacybuild")]
 source_children = [ident("file:" + f.name) for f in files] + [ident("assets"), ident("privacy"), ident("storekit"), ident("entitlements")]
+if has_secrets_xcconfig:
+    obj("secretsxcconfig", 'isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Secrets.xcconfig"; sourceTree = "<group>";')
+    source_children.append(ident("secretsxcconfig"))
 if google_plist.exists():
     obj("googleplist", 'isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>";')
     obj("googleplistbuild", f'isa = PBXBuildFile; fileRef = {ident("googleplist")};')
@@ -80,7 +84,6 @@ obj("googlesigninbuild", f'isa = PBXBuildFile; productRef = {ident("googlesignin
 
 framework_builds = [
     ident("superwallbuild"),
-    ident("healthkitbuild"),
     ident("authservicebuild"),
     ident("firebasecorebuild"),
     ident("firebaseauthbuild"),
@@ -152,7 +155,8 @@ for scope in ["project", "target"]:
                 )
         else:
             settings += ' SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";'
-        obj(scope + config, f"isa = XCBuildConfiguration; buildSettings = {{ {settings} }}; name = {config};")
+        base_config = f"baseConfigurationReference = {ident('secretsxcconfig')}; " if (scope == "target" and config == "Release" and has_secrets_xcconfig) else ""
+        obj(scope + config, f"isa = XCBuildConfiguration; {base_config}buildSettings = {{ {settings} }}; name = {config};")
     obj(
         scope + "configs",
         f"isa = XCConfigurationList; buildConfigurations = ({ident(scope + 'Debug')},{ident(scope + 'Release')},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;",
@@ -174,6 +178,11 @@ if has_widget:
         widget_source_builds.append(ident("widgetshared:WidgetSnapshot.swift"))
     obj("widgetinfoplist", 'isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>";')
     widget_group_children.append(ident("widgetinfoplist"))
+    obj("widgetentitlements", 'isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "AlongWidget.entitlements"; sourceTree = "<group>";')
+    widget_group_children.append(ident("widgetentitlements"))
+    obj("widgetprivacy", 'isa = PBXFileReference; lastKnownFileType = text.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>";')
+    obj("widgetprivacybuild", f'isa = PBXBuildFile; fileRef = {ident("widgetprivacy")};')
+    widget_group_children.append(ident("widgetprivacy"))
     obj("widgetgroup", f'isa = PBXGroup; children = ({",".join(widget_group_children)},); path = AlongWidget; sourceTree = "<group>";')
     obj("widgetproduct", 'isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AlongWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR;')
     obj("widgetkit", 'isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT;')
@@ -182,13 +191,13 @@ if has_widget:
     obj("swiftuibuild", f'isa = PBXBuildFile; fileRef = {ident("swiftui")};')
     obj("widgetsources", f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({",".join(widget_source_builds)},); runOnlyForDeploymentPostprocessing = 0;')
     obj("widgetframeworks", f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({ident("widgetkitbuild")},{ident("swiftuibuild")},); runOnlyForDeploymentPostprocessing = 0;')
-    obj("widgetresources", 'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
+    obj("widgetresources", f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({ident("widgetprivacybuild")},); runOnlyForDeploymentPostprocessing = 0;')
     for config in ["Debug", "Release"]:
         widget_settings = (
             "CLANG_ENABLE_MODULES = YES; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0;"
             ' PRODUCT_NAME = AlongWidgetExtension; PRODUCT_BUNDLE_IDENTIFIER = dev.along.prototype.widget; TARGETED_DEVICE_FAMILY = "1,2";'
             " GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = AlongWidget/Info.plist; INFOPLIST_KEY_CFBundleDisplayName = Along;"
-            " CURRENT_PROJECT_VERSION = 6; MARKETING_VERSION = 1.0.0; CODE_SIGN_STYLE = Automatic; SKIP_INSTALL = YES;"
+            " CURRENT_PROJECT_VERSION = 6; MARKETING_VERSION = 1.0.0; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = AlongWidget/AlongWidget.entitlements; SKIP_INSTALL = YES;"
             ' LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks"); SWIFT_EMIT_LOC_STRINGS = YES;'
         )
         if config == "Debug":

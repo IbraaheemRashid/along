@@ -172,25 +172,27 @@ enum ReminderPlanner {
     static func schedules(for preferences: ReminderPreferences, sources: [DoseReminderSource] = [],
                           batchExpiries: [BatchExpiryReminderSource] = [],
                           now: Date = .now, calendar: Calendar = .current) -> [ReminderSchedule] {
-        guard preferences.isEnabled, preferences.isValid else { return [] }
+        guard preferences.isEnabled, preferences.isValid,
+              let todayKey = civilKey(for: now, calendar: calendar) else { return [] }
         var result: [ReminderSchedule] = []
         for source in sources {
             let copy = Self.copy(for: source)
-            let today = calendar.startOfDay(for: now)
-            let start = source.startKey.flatMap { date(for: $0, calendar: calendar) }
+            let startKey = source.startKey.flatMap { utcNoon(for: $0) != nil ? $0 : nil }
             let futureAnswer = source.answeredMinutes.contains { key, minutes in
-                guard let day = date(for: key, calendar: calendar) else { return false }
+                guard utcNoon(for: key) != nil else { return false }
                 return minutes.contains { value in
-                    calendar.date(bySettingHour: value / 60, minute: value % 60, second: 0, of: day).map { $0 > now } ?? false
+                    localMoment(on: key, hour: value / 60, minute: value % 60, calendar: calendar).map { $0 > now } ?? false
                 }
             }
-            if start.map({ $0 > today }) == true || futureAnswer {
-                let anchor: Date
+            if startKey.map({ $0 > todayKey }) == true || futureAnswer {
+                let anchorKey: String
                 if case .interval(_, let key) = source.cadence {
-                    guard let intervalStart = date(for: key, calendar: calendar) else { continue }
-                    anchor = intervalStart
-                } else { anchor = start ?? today }
-                result += datedSchedules(for: source, from: anchor, now: now, calendar: calendar)
+                    guard utcNoon(for: key) != nil else { continue }
+                    anchorKey = key
+                } else {
+                    anchorKey = startKey ?? todayKey
+                }
+                result += datedSchedules(for: source, startKey: anchorKey, todayKey: todayKey, now: now, calendar: calendar)
                 continue
             }
             switch source.cadence {
@@ -208,9 +210,9 @@ enum ReminderPlanner {
                                                        weekday: weekday, hour: time.hour, minute: time.minute, repeats: true))
                     }
                 }
-            case .interval(let days, let startKey):
-                guard (2...30).contains(days), let start = date(for: startKey, calendar: calendar) else { continue }
-                result += datedSchedules(for: source, from: start, now: now, calendar: calendar)
+            case .interval(let days, let key):
+                guard (2...30).contains(days), utcNoon(for: key) != nil else { continue }
+                result += datedSchedules(for: source, startKey: key, todayKey: todayKey, now: now, calendar: calendar)
             }
         }
         result += batchSchedules(batchExpiries, now: now, calendar: calendar, room: .max)
@@ -221,7 +223,9 @@ enum ReminderPlanner {
                     : calendar.date(from: schedule.dateComponents)
                 return (schedule, next ?? .distantFuture)
             }
+            // Keep permanent repeating schedules before filling the remaining budget with one-shots.
             ordered.sort { lhs, rhs in
+                if lhs.schedule.repeats != rhs.schedule.repeats { return lhs.schedule.repeats }
                 if lhs.date == rhs.date { return lhs.schedule.id < rhs.schedule.id }
                 return lhs.date < rhs.date
             }
@@ -234,10 +238,10 @@ enum ReminderPlanner {
         guard room > 0 else { return [] }
         var result: [ReminderSchedule] = []
         for batch in batches {
-            guard let expiry = date(for: batch.expiryKey, calendar: calendar) else { continue }
+            guard utcNoon(for: batch.expiryKey) != nil else { continue }
             for lead in batchLeadDays {
-                guard let fireDay = calendar.date(byAdding: .day, value: -lead, to: expiry),
-                      let moment = calendar.date(bySettingHour: batchHour, minute: batchMinute, second: 0, of: fireDay),
+                guard let fireKey = addingDays(-lead, to: batch.expiryKey),
+                      let moment = localMoment(on: fireKey, hour: batchHour, minute: batchMinute, calendar: calendar),
                       moment > now else { continue }
                 let parts = calendar.dateComponents([.year, .month, .day], from: moment)
                 let copy = Self.copy(for: batch, daysBefore: lead)
@@ -253,29 +257,29 @@ enum ReminderPlanner {
 
     /// A repeating calendar trigger has no start boundary. Queue dated occurrences
     /// until the app next opens, when an active daily or weekly rule can repeat.
-    private static func datedSchedules(for source: DoseReminderSource, from start: Date,
+    /// Uses UTC-noon civil day maths so DST midnight transitions never shift intervals by a day.
+    private static func datedSchedules(for source: DoseReminderSource, startKey: String, todayKey: String,
                                        now: Date, calendar: Calendar) -> [ReminderSchedule] {
         let times = source.times.filter { (0...23).contains($0.hour) && (0...59).contains($0.minute) }
             .sorted { $0.minutes < $1.minutes }
         guard !times.isEmpty else { return [] }
-        let today = calendar.startOfDay(for: now)
-        let firstDay = max(start, today)
-        let offset = calendar.dateComponents([.day], from: start, to: firstDay).day ?? 0
+        let firstKey = max(startKey, todayKey)
+        guard let offset = daysBetween(startKey, and: firstKey) else { return [] }
         let copy = Self.copy(for: source)
         var result: [ReminderSchedule] = []
         // Even the longest supported interval yields the full horizon here.
         for delta in 0...(30 * intervalHorizon) {
-            guard let day = calendar.date(byAdding: .day, value: delta, to: firstDay) else { break }
+            guard let dayKey = addingDays(delta, to: firstKey) else { break }
             switch source.cadence {
             case .daily: break
             case .weekdays(let days):
-                guard days.contains(calendar.component(.weekday, from: day)) else { continue }
+                guard let wd = weekday(of: dayKey), days.contains(wd) else { continue }
             case .interval(let days, _):
                 guard (2...30).contains(days), (offset + delta).isMultiple(of: days) else { continue }
             }
             for time in times {
-                guard let moment = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day),
-                      moment > now, calendar.isDate(moment, inSameDayAs: day) else { continue }
+                guard let moment = localMoment(on: dayKey, hour: time.hour, minute: time.minute, calendar: calendar),
+                      moment > now else { continue }
                 let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: moment)
                 guard let year = parts.year, let month = parts.month, let date = parts.day,
                       let hour = parts.hour, let minute = parts.minute else { continue }
@@ -290,12 +294,54 @@ enum ReminderPlanner {
         return result
     }
 
-    private static func date(for key: String, calendar: Calendar) -> Date? {
+    private static let utcCalendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal
+    }()
+
+    private static func civilKey(for date: Date, calendar: Calendar) -> String? {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = gregorian.dateComponents([.year, .month, .day], from: date)
+        guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    private static func utcNoon(for key: String) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var components = DateComponents()
+        components.year = parts[0]; components.month = parts[1]; components.day = parts[2]; components.hour = 12
+        guard let value = utcCalendar.date(from: components),
+              civilKey(for: value, calendar: utcCalendar) == key else { return nil }
+        return value
+    }
+
+    private static func daysBetween(_ startKey: String, and endKey: String) -> Int? {
+        guard let a = utcNoon(for: startKey), let b = utcNoon(for: endKey) else { return nil }
+        return utcCalendar.dateComponents([.day], from: a, to: b).day
+    }
+
+    private static func addingDays(_ days: Int, to key: String) -> String? {
+        guard let noon = utcNoon(for: key),
+              let shifted = utcCalendar.date(byAdding: .day, value: days, to: noon) else { return nil }
+        return civilKey(for: shifted, calendar: utcCalendar)
+    }
+
+    private static func weekday(of key: String) -> Int? {
+        utcNoon(for: key).map { utcCalendar.component(.weekday, from: $0) }
+    }
+
+    private static func localMoment(on key: String, hour: Int, minute: Int, calendar: Calendar) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         var components = DateComponents()
         components.year = parts[0]; components.month = parts[1]; components.day = parts[2]
-        return calendar.date(from: components)
+        components.hour = hour; components.minute = minute; components.second = 0
+        guard let moment = calendar.date(from: components),
+              civilKey(for: moment, calendar: calendar) == key else { return nil }
+        return moment
     }
 }
 

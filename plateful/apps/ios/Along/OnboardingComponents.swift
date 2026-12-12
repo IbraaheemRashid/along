@@ -90,7 +90,7 @@ struct MembershipPlans: View {
         }
         #if DEBUG
         if showDebugExamples && !billing.isConfigured {
-            return plan == .annual ? "£49.99" : "£12.99"
+            return plan == .annual ? "$29.99" : "$5.99"
         }
         #endif
         return nil
@@ -311,7 +311,11 @@ struct MembershipDisclosure: View {
     @Environment(BillingStore.self) private var billing
     var plan: OnboardingPlan
     var body: some View {
-        Text(billing.product(for: plan.billingPlan).map { "\($0.displayPrice) charged when you subscribe, then every \($0.plan.periodLabel) until cancelled. No free trial. Manage or cancel in your App Store subscription settings." } ?? "App Store prices appear when plans are available. No free trial. Payment begins when you subscribe and renews until cancelled.")
+        Text(
+            billing.product(for: plan.billingPlan).map {
+                "\($0.displayPrice) is charged to your Apple Account at confirmation of purchase and renews every \($0.plan.periodLabel) unless cancelled at least 24 hours before the end of the current period. No free trial. Manage or cancel anytime in your App Store subscription settings."
+            } ?? "App Store prices appear when plans are available. Payment is charged to your Apple Account at confirmation of purchase and renews automatically unless cancelled at least 24 hours before the end of the current period. No free trial. Manage or cancel anytime in your App Store subscription settings."
+        )
             .font(.footnote)
             .foregroundStyle(Daybook.muted)
             .monospacedDigit()

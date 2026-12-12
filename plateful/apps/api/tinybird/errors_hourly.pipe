@@ -1,0 +1,24 @@
+DESCRIPTION >
+    Hourly aggregate error and failure-result counts for Along.
+    Uses only predefined non-sensitive event names and metadata labels.
+
+NODE hourly_errors
+SQL >
+    %
+    SELECT
+        toStartOfHour(timestamp) AS hour,
+        platform,
+        feature,
+        surface,
+        name,
+        count() AS error_count
+    FROM along_events
+    WHERE timestamp >= now() - INTERVAL {{Int32(hours, 24)}} HOUR
+      AND (name = 'error' OR result = 'failure')
+    {% if defined(platform) %}
+      AND platform = {{String(platform)}}
+    {% end %}
+    GROUP BY hour, platform, feature, surface, name
+    ORDER BY hour DESC, error_count DESC
+
+TYPE endpoint

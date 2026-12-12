@@ -85,6 +85,7 @@ struct DaybookTitle: View {
     var motif: DaybookMotif
     var subtitle: String?
     var titleID: String
+    var showMotif = true
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 39
     var body: some View {
         HStack(spacing: 10) {
@@ -98,7 +99,7 @@ struct DaybookTitle: View {
                 }
             }
             Spacer(minLength: 0)
-            if !typeSize.isAccessibilitySize { DaybookArt(motif: motif) }
+            if showMotif && !typeSize.isAccessibilitySize { DaybookArt(motif: motif) }
         }
         .padding(.top, 4)
     }
@@ -239,14 +240,19 @@ struct AlongChoice<Value: Hashable>: View {
     var activeInk: Color = Daybook.onCobalt
     var idleInk: Color = Daybook.ink
     var track: Color = SetupTheme.tile
-    var minHeight: CGFloat = 40
+    var minHeight: CGFloat = 44
     var font: Font = .system(.subheadline, weight: .semibold)
 
     @Namespace private var selectionSpace
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.alongReducedMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
+        let vertical = typeSize.isAccessibilitySize
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 0))
+        let containerShape = RoundedRectangle(cornerRadius: vertical ? 18 : 28, style: .continuous)
+        let pillShape = RoundedRectangle(cornerRadius: vertical ? 14 : 24, style: .continuous)
+        layout {
             ForEach(options, id: \.value) { option in
                 let active = option.value == selection
                 Button {
@@ -258,15 +264,20 @@ struct AlongChoice<Value: Hashable>: View {
                     }
                 } label: {
                     Text(option.title).font(font)
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .lineLimit(vertical ? nil : 1)
+                        .minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: vertical)
                         .foregroundStyle(active ? activeInk : idleInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, vertical ? 6 : 0)
                         .frame(maxWidth: .infinity, minHeight: minHeight)
                         .background {
                             if active {
-                                Capsule().fill(fill).matchedGeometryEffect(id: "choice", in: selectionSpace)
+                                pillShape.fill(fill).matchedGeometryEffect(id: "choice", in: selectionSpace)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(pillShape)
                 }
                 .buttonStyle(SetupPressStyle())
                 .accessibilityAddTraits(active ? .isSelected : [])
@@ -274,7 +285,7 @@ struct AlongChoice<Value: Hashable>: View {
             }
         }
         .padding(4)
-        .background(track, in: Capsule())
+        .background(track, in: containerShape)
         .sensoryFeedback(.selection, trigger: selection)
     }
 }

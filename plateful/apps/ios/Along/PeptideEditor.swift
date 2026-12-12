@@ -36,6 +36,7 @@ struct PeptideEditor: View {
     /// category default (and a renamed new peptide follows its new name).
     @State private var pickedColor: PeptideColor?
     @State private var confirmRemove = false
+    @State private var saveFeedback = 0
     @FocusState private var focused: Field?
 
     private enum Field { case name, search, amount, note }
@@ -49,8 +50,11 @@ struct PeptideEditor: View {
         amountText.trimmingCharacters(in: .whitespaces).isEmpty
             || (amount.map { $0.isFinite && $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false)
     }
+    private var normalizedTimes: [DoseTime] {
+        Array(Set(times)).sorted()
+    }
     private var schedule: DoseSchedule {
-        kind == .unscheduled ? .unscheduled : DoseSchedule(kind: kind, weekdays: kind == .weekdays ? weekdays : [], intervalDays: intervalDays, times: times)
+        kind == .unscheduled ? .unscheduled : DoseSchedule(kind: kind, weekdays: kind == .weekdays ? weekdays : [], intervalDays: intervalDays, times: normalizedTimes)
     }
     @State private var effectiveDate = Date.now
     private var effectiveRange: ClosedRange<Date> {
@@ -66,11 +70,19 @@ struct PeptideEditor: View {
             && amountIsValid && schedule.isValid && note.count <= TrackedPeptide.noteLimit
     }
     /// The whole library when the search is empty, otherwise the matches.
-    /// Peptides already in the protocol are left out.
+    private var rawMatches: [Peptide] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty ? Peptide.library : Peptide.matches(query)
+    }
+    /// Canonical matches that are already tracked in the person's protocol.
+    private var alreadyTrackedMatches: [Peptide] {
+        let tracked = store.journal.protocolPeptides
+        return rawMatches.filter { option in tracked.contains { $0.name.caseInsensitiveCompare(option.name) == .orderedSame } }
+    }
+    /// Library matches not yet in the protocol.
     private var matches: [Peptide] {
         let tracked = store.journal.protocolPeptides
-        let source = search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Peptide.library : Peptide.matches(search)
-        return source.filter { option in !tracked.contains { $0.name.caseInsensitiveCompare(option.name) == .orderedSame } }
+        return rawMatches.filter { option in !tracked.contains { $0.name.caseInsensitiveCompare(option.name) == .orderedSame } }
     }
     private var displayColor: PeptideColor { pickedColor ?? .default(for: Peptide.category(for: name)) }
 
@@ -96,6 +108,7 @@ struct PeptideEditor: View {
                                 Text("Uses your dose reminder settings.").font(.caption).foregroundStyle(SetupTheme.muted)
                             }
                         }
+                        .tint(Daybook.cobalt)
                         .accessibilityIdentifier("peptide.reminders")
                     }
                     if let editing, editing.schedule != schedule || editing.isPaused != isPaused || editing.startKey != startKey {
@@ -120,6 +133,7 @@ struct PeptideEditor: View {
         .background(SetupTheme.surface)
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
+        .sensoryFeedback(.success, trigger: saveFeedback)
         .onAppear(perform: prefill)
         .confirmationDialog("Remove \(name.isEmpty ? "this peptide" : name) from your protocol?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
@@ -172,8 +186,34 @@ struct PeptideEditor: View {
 
                 let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !query.isEmpty && matches.isEmpty {
-                    MissingPeptideActions(query: query, customIdentifier: "peptide.pick.custom", addCustom: addCustomName)
+                    if !alreadyTrackedMatches.isEmpty {
+                        let trackedNames = alreadyTrackedMatches.map(\.name).joined(separator: ", ")
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Daybook.cobalt)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Already in your protocol")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Daybook.ink)
+                                Text("\(trackedNames) \(alreadyTrackedMatches.count == 1 ? "is" : "are") already tracked.")
+                                    .font(.caption)
+                                    .foregroundStyle(Daybook.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityIdentifier("peptide.already-tracked")
+                    } else {
+                        MissingPeptideActions(query: query, customIdentifier: "peptide.pick.custom", addCustom: addCustomName)
+                    }
                 } else {
+                    let matchedViaAlias = !query.isEmpty && rawMatches.contains { peptide in
+                        !peptide.name.localizedCaseInsensitiveContains(query)
+                            && !peptide.category.localizedCaseInsensitiveContains(query)
+                    }
                     SetupFlowLayout {
                         ForEach(matches) { peptide in
                             SetupChip(title: peptide.name, detail: peptide.category, selected: false,
@@ -181,7 +221,10 @@ struct PeptideEditor: View {
                                 name = peptide.name; search = ""; focused = nil
                             }
                         }
-                        if !query.isEmpty && !Peptide.library.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame })
+                        if !query.isEmpty
+                            && alreadyTrackedMatches.isEmpty
+                            && !matchedViaAlias
+                            && !Peptide.library.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame })
                             && SetupDraft.validCompound(query) {
                             SetupChip(title: "Add “\(query)”", selected: false, identifier: "peptide.pick.custom") { addCustomName() }
                         }
@@ -195,7 +238,11 @@ struct PeptideEditor: View {
                         Text(Peptide.category(for: name)).font(.caption).foregroundStyle(SetupTheme.muted)
                     }
                     Spacer()
-                    Button("Change") { name = ""; search = "" }.font(.subheadline.weight(.semibold))
+                    Button("Change") { name = ""; search = "" }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                         .accessibilityIdentifier("peptide.change-name")
                 }
                 .padding(12)
@@ -284,7 +331,8 @@ struct PeptideEditor: View {
                     (value: value, title: value == .unscheduled ? "Set later" : value.title, identifier: "peptide.schedule.\(value.rawValue)")
                 },
                 selection: $kind,
-                fill: SetupTheme.ink,
+                fill: Daybook.cobalt,
+                activeInk: Daybook.onCobalt,
                 font: .system(.caption, weight: .semibold)
             )
         }
@@ -319,21 +367,31 @@ struct PeptideEditor: View {
                 if times.count < DoseSchedule.maximumTimes {
                     Button {
                         let next = nextSuggestedTime()
-                        times.append(next); times = Array(Set(times)).sorted()
+                        times.append(next)
                     } label: {
-                        Label("Add time", systemImage: "plus").font(.subheadline.weight(.semibold))
+                        Label("Add time", systemImage: "plus")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.cobalt)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("peptide.add-time")
                 }
             }
-            ForEach(Array(times.enumerated()), id: \.element.id) { index, time in
+            ForEach(Array(times.enumerated()), id: \.offset) { index, _ in
                 HStack {
                     DatePicker("Time \(index + 1)", selection: binding(for: index), displayedComponents: .hourAndMinute)
                         .labelsHidden().accessibilityIdentifier("peptide.time.\(index)")
                     Spacer()
                     if times.count > 1 {
-                        Button(role: .destructive) { times.remove(at: index) } label: {
-                            Image(systemName: "minus.circle.fill").foregroundStyle(SetupTheme.muted)
+                        Button(role: .destructive) {
+                            guard times.indices.contains(index), times.count > 1 else { return }
+                            times.remove(at: index)
+                        } label: {
+                            Image(systemName: "minus.circle.fill")
+                                .foregroundStyle(SetupTheme.muted)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityLabel("Remove time").accessibilityIdentifier("peptide.remove-time.\(index)")
                     }
@@ -400,22 +458,31 @@ struct PeptideEditor: View {
     private func binding(for index: Int) -> Binding<Date> {
         Binding(
             get: {
+                guard times.indices.contains(index) else {
+                    return Calendar.current.date(bySettingHour: 8, minute: 0, second: 0, of: .now) ?? .now
+                }
                 let time = times[index]
                 return Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: .now) ?? .now
             },
             set: { date in
+                guard times.indices.contains(index) else { return }
                 let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                var copy = times
-                copy[index] = DoseTime(hour: parts.hour ?? 8, minute: parts.minute ?? 0)
-                times = Array(Set(copy)).sorted()
+                times[index] = DoseTime(hour: parts.hour ?? 8, minute: parts.minute ?? 0)
             }
         )
     }
 
     private func nextSuggestedTime() -> DoseTime {
+        let existing = Set(times)
         let last = times.sorted().last ?? DoseTime(hour: 8, minute: 0)
         let minutes = min(23 * 60 + 30, last.minutes + 12 * 60)
-        return DoseTime(hour: minutes / 60, minute: minutes % 60)
+        let suggested = DoseTime(hour: minutes / 60, minute: minutes % 60)
+        if !existing.contains(suggested) { return suggested }
+        for hour in [8, 12, 16, 20, 9, 14, 18, 21, 7, 10, 15, 22] {
+            let candidate = DoseTime(hour: hour, minute: 0)
+            if !existing.contains(candidate) { return candidate }
+        }
+        return suggested
     }
 
     private func addCustomName() {
@@ -452,6 +519,7 @@ struct PeptideEditor: View {
     }
 
     private func save() {
+        times = normalizedTimes
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var peptide = editing ?? TrackedPeptide(name: trimmed, schedule: schedule, startKey: startKey)
         peptide.name = trimmed
@@ -465,6 +533,7 @@ struct PeptideEditor: View {
         peptide.doseRemindersEnabled = allowsReminders ? nil : false
         peptide.color = pickedColor
         if store.savePeptide(peptide, effectiveFrom: DayIdentity.key(for: effectiveDate)) {
+            saveFeedback += 1
             store.showToast(editing == nil ? "\(trimmed) added" : "Saved")
             dismiss()
         }

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 struct SetupFlowView: View {
@@ -6,6 +7,7 @@ struct SetupFlowView: View {
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(ReminderStore.self) private var reminders
     @Environment(AuthStore.self) private var auth
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var forward = true
@@ -353,12 +355,17 @@ struct SetupFlowView: View {
                 }
                 .padding(.vertical, 8)
 
-                accountProvider("Continue with Apple", identifier: "apple", filled: true) {
-                    Image(systemName: "apple.logo").font(.system(size: 19, weight: .medium))
-                } action: {
+                AppleContinueButton(
+                    style: colorScheme == .dark ? .white : .black,
+                    isEnabled: !auth.isBusy,
+                    identifier: "setup.account.apple"
+                ) {
                     fieldFocused = false
                     Task { await continueWithProvider(auth.signInWithApple) }
                 }
+                .id(colorScheme)
+                .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+                .accessibilityIdentifier("setup.account.apple")
                 accountProvider("Continue with Google", identifier: "google", filled: false) {
                     Text("G").font(.system(size: 19, weight: .bold, design: .rounded))
                         .foregroundStyle(LinearGradient(colors: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.92, green: 0.26, blue: 0.21), Color(red: 0.98, green: 0.74, blue: 0.02), Color(red: 0.2, green: 0.66, blue: 0.33)], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -494,7 +501,16 @@ struct SetupFlowView: View {
 
     private var weightScreen: some View {
         SetupQuestionPage(title: "What’s your current weight?", subtitle: "Your starting point, saved as your first weight record.") {
-            SetupUnitToggle(left: "lb", right: "kg", isRight: binding(\.usesMetric)).frame(maxWidth: .infinity)
+            SetupUnitToggle(
+                left: "kg",
+                right: "lb",
+                isRight: Binding(
+                    get: { !store.setup.usesMetric },
+                    set: { store.setup.usesMetric = !$0 }
+                )
+            )
+            .frame(maxWidth: 240)
+            .frame(maxWidth: .infinity)
             weightReadout(label: "Current weight", kilograms: draft.weightKg)
             weightRuler(\.weightKg, anchor: nil, label: "Current weight")
         }
@@ -814,6 +830,10 @@ struct SetupFlowView: View {
         }
         .task(id: step) {
             guard step == .paywall else { return }
+            if billing.isEntitled && (!auth.isConfigured || auth.isSignedIn) {
+                await completePaidSetup()
+                return
+            }
             analytics.track(.paywallViewed)
             guard billing.usesSuperwallDashboard else { return }
             _ = await billing.presentOnboardingPaywall()
@@ -957,10 +977,12 @@ struct SetupFlowView: View {
         }
     }
 
+    #if DEBUG
     private func completeSkippedPaywall() async {
         // Development records always stay local.
         _ = store.finishSetupPreview()
     }
+    #endif
 
     /// Keep AuthStore as the source of truth so a view rebuild can’t lose the password.
     private func persistAccountCredentials() {
@@ -975,8 +997,7 @@ struct SetupFlowView: View {
 
     private var paywallFinePrint: some View {
         VStack(spacing: 4) {
-            Text(billing.product(for: draft.plan.billingPlan).map { "\($0.priceWithPeriod), renews automatically until cancelled in Settings." } ?? "Renews automatically until cancelled in Settings.")
-                .font(.caption).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
+            MembershipDisclosure(plan: draft.plan)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 18) { paywallLinks }
                 VStack(spacing: 0) { paywallLinks }
@@ -1063,5 +1084,38 @@ private struct SignedInSetupActions: View {
         }
         Button("Sign out") { auth.signOut() }
             .frame(minHeight: 44)
+    }
+}
+
+/// Native Apple HIG `ASAuthorizationAppleIDButton` wired to `AuthStore.signInWithApple()`.
+private struct AppleContinueButton: UIViewRepresentable {
+    var style: ASAuthorizationAppleIDButton.Style
+    var isEnabled: Bool
+    var identifier: String
+    var action: () -> Void
+
+    final class Coordinator: NSObject {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+        @objc func tapped() { action() }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(action: action)
+    }
+
+    func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
+        let button = ASAuthorizationAppleIDButton(authorizationButtonType: .continue, authorizationButtonStyle: style)
+        button.cornerRadius = 28
+        button.isEnabled = isEnabled
+        button.accessibilityIdentifier = identifier
+        button.addTarget(context.coordinator, action: #selector(Coordinator.tapped), for: .touchUpInside)
+        return button
+    }
+
+    func updateUIView(_ uiView: ASAuthorizationAppleIDButton, context: Context) {
+        context.coordinator.action = action
+        uiView.isEnabled = isEnabled
+        uiView.accessibilityIdentifier = identifier
     }
 }

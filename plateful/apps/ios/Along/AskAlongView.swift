@@ -25,6 +25,9 @@ struct AskAlongView: View {
 
     private var defaultMode: AskService.Mode { online ? .online : (AskService.deviceAvailable ? .device : .guide) }
     private var suggestions: [AskTopic] { turns.last?.topic.suggestions ?? [.nextScheduled, .lastLogged, .peptideDefinition] }
+    private var canSend: Bool {
+        pending == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.utf8.count <= 1800
+    }
 
     var body: some View {
         NavigationStack {
@@ -32,7 +35,9 @@ struct AskAlongView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if store.journal.hasSampleData || store.journal.isDesignPreview == true {
-                            Label("Sample journal", systemImage: "book").font(.caption.bold()).foregroundStyle(Daybook.muted)
+                            Label(store.journal.hasSampleData ? "Sample journal" : "Local preview", systemImage: "book")
+                                .font(.caption.bold())
+                                .foregroundStyle(Daybook.muted)
                         }
                         if turns.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
@@ -124,6 +129,7 @@ struct AskAlongView: View {
             }
         }
         .alongKeyboardDismiss()
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: turns.count) { old, new in new > old }
         .onDisappear { cancel() }
     }
 
@@ -140,23 +146,52 @@ struct AskAlongView: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Daybook.edge))
                     .accessibilityIdentifier("ask.question")
                 Button { send(draft) } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.title).foregroundStyle(Daybook.cobalt).frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title)
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .buttonStyle(SetupPressStyle())
+                .opacity(canSend ? 1 : 0.35)
                 .accessibilityLabel("Send question").accessibilityIdentifier("ask.send")
-                .disabled(pending != nil || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.utf8.count > 1800)
+                .disabled(!canSend)
             }
             if draft.utf8.count > 1800 { Text("Shorten your question to send it.").font(.caption) }
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8).background(Daybook.paper)
     }
 
+    private func matchedPeptideID(in text: String) -> UUID? {
+        if let exact = AskTopic.mentionedPeptide(in: text, journal: store.journal) {
+            return exact
+        }
+        let normalized = AskTopic.normalized(text)
+        let tokens = normalized.split(separator: " ").map(String.init)
+        let compactQuery = normalized.replacingOccurrences(of: " ", with: "")
+        guard !compactQuery.isEmpty else { return nil }
+        return store.journal.protocolPeptides
+            .sorted { $0.name.count > $1.name.count }
+            .first { peptide in
+                let compactName = AskTopic.normalized(peptide.name).replacingOccurrences(of: " ", with: "")
+                guard !compactName.isEmpty else { return false }
+                if tokens.contains(compactName) { return true }
+                return compactName.count >= 4 && compactQuery.contains(compactName)
+            }?.id
+    }
+
     private func send(_ input: String) {
         let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard pending == nil, !question.isEmpty, question.utf8.count <= 1800 else { return }
         let previous = turns.last
-        let selectedID = AskTopic.mentionedPeptide(in: question, journal: store.journal)
-        let followUp = ["it", "that", "its", "there", "one", "about", "for"].contains { (" " + AskTopic.normalized(question) + " ").contains(" " + $0 + " ") }
+        let normalizedQuestion = AskTopic.normalized(question)
+        let paddedQuestion = " " + normalizedQuestion + " "
+        let selectedID = matchedPeptideID(in: question)
+        let pronounFollowUp = ["it", "that", "its", "there", "one", "about", "for"].contains { paddedQuestion.contains(" " + $0 + " ") }
+        let isSiteFollowUp = normalizedQuestion == AskTopic.normalized(AskTopic.lastSite.example)
+            || (previous?.peptideID != nil
+                && ["site", "spot"].contains { paddedQuestion.contains(" " + $0 + " ") }
+                && ["last", "recent"].contains { paddedQuestion.contains(" " + $0 + " ") })
+        let followUp = pronounFollowUp || isSiteFollowUp
         let peptideID = selectedID ?? (followUp ? previous?.peptideID : nil)
         let id = UUID()
         let account = store.accountID
@@ -167,9 +202,11 @@ struct AskAlongView: View {
             do {
                 let answer = try await AskService.answer(question, previous: previous?.topic, online: mode, accountID: account)
                 guard !Task.isCancelled, requestID == id, account == store.accountID else { return }
-                turns.append(Turn(question: question, topic: answer.topic, peptideID: peptideID,
-                                  text: answer.topic.reply(in: store.journal, at: store.referenceDate, peptideID: peptideID,
-                                                         siteOfLastDose: previous?.topic == .lastLogged && followUp),
+                let resolvedPeptideID = peptideID ?? (answer.topic == .lastSite ? previous?.peptideID : nil)
+                let answerDate = max(store.referenceDate, .now)
+                turns.append(Turn(question: question, topic: answer.topic, peptideID: resolvedPeptideID,
+                                  text: answer.topic.reply(in: store.journal, at: answerDate, peptideID: resolvedPeptideID,
+                                                         siteOfLastDose: previous?.topic == .lastLogged && pronounFollowUp),
                                   mode: answer.mode))
             } catch {
                 guard !Task.isCancelled, requestID == id else { return }

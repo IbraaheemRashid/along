@@ -1,0 +1,17 @@
+DESCRIPTION >
+    Non-sensitive aggregate product events for Along (Playbook Ch. 08).
+    Matches apps/api/src/events.mjs and apps/api/README.md.
+    Never stores user IDs, device IDs, emails, peptide names, doses, notes, injection sites, or weight data.
+
+SCHEMA >
+    `id` UUID `json:$.id`,
+    `timestamp` DateTime64(3, 'UTC') `json:$.timestamp`,
+    `name` LowCardinality(String) `json:$.name`,
+    `platform` LowCardinality(String) `json:$.platform`,
+    `feature` LowCardinality(String) `json:$.feature` DEFAULT '',
+    `surface` LowCardinality(String) `json:$.surface` DEFAULT '',
+    `result` LowCardinality(String) `json:$.result` DEFAULT ''
+
+ENGINE "MergeTree"
+ENGINE_PARTITION_KEY "toYYYYMM(timestamp)"
+ENGINE_SORTING_KEY "platform, name, timestamp, id"

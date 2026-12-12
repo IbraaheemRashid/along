@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "check": "node --check src/model.mjs && node --check src/waitlist.mjs && vite build",
+    "check": "node --check src/model.mjs && node --check src/waitlist.mjs && node --check src/routes.mjs && node --check src/legalContent.mjs && vite build",
     "test": "node --test ../../tests/web/*.test.mjs"
   },
   "dependencies": {

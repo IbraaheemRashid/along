@@ -17,7 +17,9 @@ struct ProgressScreen: View {
     @State private var showWeight = false
 
     @State private var selectedDay: HistoryDay?
-    @State private var historyLimit = 20
+    @State private var showAllHistory = false
+    @State private var editingDose: DoseSheet.Mode?
+    @State private var editingPeptide: PeptideEditor.Mode?
     @State private var includeSummaryNotes = false
 
     private struct HistoryDay: Identifiable { let id: String }
@@ -53,11 +55,13 @@ struct ProgressScreen: View {
             VStack(alignment: .leading, spacing: 22) {
                 header
                 AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
+                    .tutorialTarget(.progress)
                 switch shownSegment {
                 case .history:
                     if peptides.isEmpty {
                         empty
                     } else {
+                        peptideChips(selection: $selectedPeptide, prefix: "progress.history.filter")
                         calendar
                         history
                         marksSection
@@ -73,6 +77,7 @@ struct ProgressScreen: View {
                     if peptides.isEmpty {
                         empty
                     } else {
+                        peptideChips(selection: $sitesPeptide, prefix: "progress.sites.filter")
                         siteInsightSection
                         sitesSection
                     }
@@ -84,26 +89,14 @@ struct ProgressScreen: View {
         }
         .scrollIndicators(.hidden)
         .appBackground()
-        .accessibilityHidden(selectedDay != nil || showWeight)
+        .accessibilityHidden(selectedDay != nil || showWeight || showAllHistory || editingDose != nil || editingPeptide != nil)
         .sheet(isPresented: $showWeight) { WeightLogSheet() }
+        .sheet(isPresented: $showAllHistory) { DoseHistorySheet(initialPeptide: selectedPeptide) }
+        .sheet(item: $editingDose) { DoseSheet(mode: $0) }
+        .sheet(item: $editingPeptide) { PeptideEditor(mode: $0) }
         .sheet(item: $selectedDay) { selection in
-            let entries = historyLogs.filter { $0.dayKey == selection.id }
-            NavigationStack {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if entries.isEmpty {
-                            Text("No doses recorded for this day.").foregroundStyle(SetupTheme.muted)
-                        }
-                        ForEach(entries) { log in DoseHistoryRow(log: log, peptide: store.peptide(log.peptideID), inCalendar: true) }
-                    }.padding(20)
-                }
-                .navigationTitle(DayIdentity.formatted(key: selection.id, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selectedDay = nil } } }
-            }
-            .presentationDetents([.medium, .large])
+            CalendarDaySheet(dayKey: selection.id, today: today, selectedPeptide: selectedPeptide)
         }
-        .onChange(of: selectedPeptide) { _, _ in historyLimit = 20 }
         .onChange(of: store.progressSegmentRequest, initial: true) { _, request in
             guard let request, let value = Segment(rawValue: request) else { return }
             segment = value
@@ -113,7 +106,7 @@ struct ProgressScreen: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            DaybookTitle(title: "Progress", motif: .chart, titleID: "progress.title")
+            DaybookTitle(title: "Progress", motif: .chart, titleID: "progress.title", showMotif: false)
             Menu {
                 Toggle("Show weight chart", isOn: Binding(
                     get: { showsWeight },
@@ -226,7 +219,7 @@ struct ProgressScreen: View {
     }
 
     private var siteInsightSection: some View {
-        let insight = SiteRotationInsight.build(logs: logs, peptideID: selectedPeptide)
+        let insight = SiteRotationInsight.build(logs: logs, peptideID: sitesPeptide)
         return VStack(alignment: .leading, spacing: 12) {
             AppSectionTitle(title: "Pin sites")
             AppCard(padding: 20) {
@@ -347,6 +340,7 @@ struct ProgressScreen: View {
         }
         .padding(18)
         .daybookCard(radius: 22)
+        .sensoryFeedback(.selection, trigger: monthOffset)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("progress.calendar")
     }
@@ -388,7 +382,6 @@ struct ProgressScreen: View {
         let heat = ProtocolSchedule.spotHeat(logs: logs, peptideID: sitesPeptide, lastDays: 30, today: today)
         let areas = heat.areas
         return VStack(alignment: .leading, spacing: 16) {
-            peptideChips(selection: $sitesPeptide, prefix: "progress.sites.filter")
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Where you’ve injected")
@@ -470,24 +463,34 @@ struct ProgressScreen: View {
                     AppSectionTitle(title: "Batch expiry")
                     ForEach(batches) { peptide in
                         let offset = peptide.batchExpiryOffset(from: today)
-                        AppCard(padding: 16) {
-                            HStack(spacing: 10) {
-                                PeptideDot(color: peptide.displayColor, size: 9)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(peptide.name).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
-                                    Text(peptide.batchExpirySummary ?? "")
-                                        .font(.caption).foregroundStyle(Daybook.muted)
-                                        .monospacedDigit()
+                        Button {
+                            editingPeptide = .edit(peptide)
+                        } label: {
+                            AppCard(padding: 16) {
+                                HStack(spacing: 10) {
+                                    PeptideDot(color: peptide.displayColor, size: 9)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(peptide.name).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
+                                        Text(peptide.batchExpirySummary ?? "")
+                                            .font(.caption).foregroundStyle(Daybook.muted)
+                                            .monospacedDigit()
+                                    }
+                                    Spacer(minLength: 8)
+                                    Text(batchLabel(offset))
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(batchColor(offset))
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(batchPillFill(offset), in: Capsule())
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Daybook.muted)
+                                        .accessibilityHidden(true)
                                 }
-                                Spacer()
-                                Text(batchLabel(offset))
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(batchColor(offset))
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 4)
-                                    .background(Daybook.sage.opacity(0.75), in: Capsule())
                             }
                         }
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityHint("Edit peptide batch date")
                     }
                 }
                 .accessibilityIdentifier("progress.batches")
@@ -505,10 +508,22 @@ struct ProgressScreen: View {
     }
 
     private func batchColor(_ offset: Int?) -> Color {
-        guard let offset else { return SetupTheme.muted }
-        if offset < 0 { return Color.red.opacity(0.85) }
-        if offset <= 7 { return SetupTheme.ink }
-        return SetupTheme.muted
+        guard let offset else { return Daybook.muted }
+        if offset < 0 {
+            return Color(uiColor: UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.90, green: 0.67, blue: 0.36, alpha: 1)
+                    : UIColor(red: 0.60, green: 0.35, blue: 0.08, alpha: 1)
+            })
+        }
+        if offset <= 7 { return Daybook.ink }
+        return Daybook.muted
+    }
+
+    private func batchPillFill(_ offset: Int?) -> Color {
+        guard let offset else { return Daybook.sage.opacity(0.75) }
+        if offset < 0 { return batchColor(offset).opacity(0.14) }
+        return Daybook.sage.opacity(0.85)
     }
 
     private func peptideChips(selection: Binding<UUID?>, prefix: String) -> some View {
@@ -530,23 +545,26 @@ struct ProgressScreen: View {
 
     private var history: some View {
         let records = historyLogs
-        return VStack(alignment: .leading, spacing: 12) {
-            AppSectionTitle(
-                title: "Dose history",
-                trailing: records.isEmpty ? nil : "\(records.count) \(records.count == 1 ? "entry" : "entries")"
-            )
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    FilterChip(title: "All", selected: selectedPeptide == nil) { selectedPeptide = nil }
-                    ForEach(peptides) { peptide in
-                        FilterChip(title: peptide.name, selected: selectedPeptide == peptide.id, dot: peptide.displayColor) {
-                            selectedPeptide = selectedPeptide == peptide.id ? nil : peptide.id
-                        }
+        let recent = Array(records.prefix(4))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Recent doses")
+                    .font(.system(.headline, weight: .semibold))
+                    .foregroundStyle(Daybook.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !records.isEmpty {
+                    Button { showAllHistory = true } label: {
+                        Text("See all")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.cobalt)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(SetupPressStyle())
+                    .accessibilityIdentifier("progress.history.see-all")
                 }
             }
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
             if records.isEmpty {
                 AppCard(padding: 18) {
                     Text("Doses you log appear here, including entries without notes.")
@@ -554,28 +572,43 @@ struct ProgressScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(records.prefix(historyLimit)) { log in historyRow(log) }
-                }
-                if records.count > historyLimit {
-                    Button {
-                        historyLimit += 20
-                    } label: {
-                        Text("Show older doses")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Daybook.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Daybook.sage, in: Capsule())
-                            .contentShape(Capsule())
+                VStack(spacing: 0) {
+                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, log in
+                        if index > 0 { Divider().overlay(Daybook.edge) }
+                        historyRow(log)
                     }
-                    .buttonStyle(SetupPressStyle())
+                    if records.count > 4 {
+                        Divider().overlay(Daybook.edge)
+                        Button { showAllHistory = true } label: {
+                            HStack {
+                                Text("See all \(records.count) doses")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Daybook.cobalt)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Daybook.cobalt)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityIdentifier("progress.history.see-all.footer")
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .daybookCard(radius: 22)
             }
         }
     }
 
     private func historyRow(_ log: DoseLog) -> some View {
-        DoseHistoryRow(log: log, peptide: store.peptide(log.peptideID))
+        DoseHistoryRow(log: log, peptide: store.peptide(log.peptideID)) {
+            guard let peptide = store.peptide(log.peptideID) else { return }
+            editingDose = .slot(DoseSlot(peptide: peptide, dayKey: log.dayKey, time: log.scheduledTime, log: log))
+        }
     }
 
     private var monthAnchor: Date {
@@ -693,72 +726,276 @@ private struct DoseHistoryRow: View {
     var log: DoseLog
     var peptide: TrackedPeptide?
     var inCalendar = false
-    @State private var editor: DoseSheet.Mode?
+    var onTap: () -> Void
 
     var body: some View {
-        Button {
-            guard let peptide else { return }
-            editor = .slot(DoseSlot(peptide: peptide, dayKey: log.dayKey, time: log.scheduledTime, log: log))
-        } label: { content }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityHint("Edit this dose record")
-        .accessibilityIdentifier((inCalendar ? "progress.day-entry." : "progress.entry.") + log.id.uuidString)
-        .sheet(item: $editor) { DoseSheet(mode: $0) }
+        Button(action: onTap) { content }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityHint("Edit this dose record")
+            .accessibilityIdentifier((inCalendar ? "progress.day-entry." : "progress.entry.") + log.id.uuidString)
     }
 
     private var content: some View {
-        let details = [log.scheduledTime == nil ? "Extra dose" : nil, log.spot?.title ?? log.site?.title]
+        let statusLine = [
+            "\(log.status == .taken ? "Taken" : "Skipped") · \(log.takenAt.formatted(date: .omitted, time: .shortened))",
+            log.spot?.shortTitle ?? log.site?.shortTitle,
+            log.scheduledTime == nil ? "Extra" : nil
+        ]
             .compactMap { $0 }
             .joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                HStack(spacing: 7) {
-                    if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
-                    Text(peptide?.name ?? "Peptide")
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(Daybook.ink)
-                        .lineLimit(1)
+
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 7) {
+                        if let peptide { PeptideDot(color: peptide.displayColor, size: 9) }
+                        Text(peptide?.name ?? "Peptide")
+                            .font(.system(.subheadline, weight: .semibold))
+                            .foregroundStyle(Daybook.ink)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    if let amount = log.amountText, !amount.isEmpty {
+                        Text(amount)
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Daybook.ink)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Daybook.sage, in: Capsule())
+                    }
+                    if !inCalendar {
+                        Text(DayIdentity.formatted(key: log.dayKey, rawDate: log.takenAt, style: .dateTime.month(.abbreviated).day()))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Daybook.muted)
+                            .monospacedDigit()
+                    }
                 }
-                Spacer(minLength: 8)
-                Text(DayIdentity.formatted(key: log.dayKey, rawDate: log.takenAt, style: .dateTime.month(.abbreviated).day()))
-                    .font(.caption.weight(.medium))
+
+                Text(statusLine)
+                    .font(.footnote)
                     .foregroundStyle(Daybook.muted)
                     .monospacedDigit()
-            }
+                    .lineLimit(inCalendar ? 2 : 1)
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(log.status == .taken ? "Taken" : "Skipped") · \(log.takenAt.formatted(date: .omitted, time: .shortened))")
-                    .font(.subheadline)
-                    .foregroundStyle(log.status == .taken ? Daybook.ink : Daybook.muted)
-                    .monospacedDigit()
-                Spacer(minLength: 8)
-                if let amount = log.amountText, !amount.isEmpty {
-                    Text(amount)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Daybook.ink)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(Daybook.sage, in: Capsule())
+                if !log.note.isEmpty {
+                    Text(log.note)
+                        .font(.caption)
+                        .foregroundStyle(Daybook.ink.opacity(0.85))
+                        .lineLimit(inCalendar ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: inCalendar)
                 }
             }
-
-            if !details.isEmpty {
-                Text(details)
-                    .font(.caption)
-                    .foregroundStyle(Daybook.muted)
-            }
-            if !log.note.isEmpty {
-                Text(log.note)
-                    .font(.subheadline)
-                    .foregroundStyle(Daybook.ink)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Daybook.muted)
+                .accessibilityHidden(true)
         }
-        .padding(16)
+        .padding(.vertical, 13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(raised: false, radius: 20)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CalendarDaySheet: View {
+    let dayKey: String
+    let today: String
+    let selectedPeptide: UUID?
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var editingDose: DoseSheet.Mode?
+
+    private var entries: [DoseLog] {
+        store.journal.protocolLogs
+            .filter { $0.dayKey == dayKey && (selectedPeptide == nil || $0.peptideID == selectedPeptide) }
+            .sorted { $0.takenAt > $1.takenAt }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if entries.isEmpty {
+                        AppCard(padding: 18) {
+                            Text("No doses recorded for this day.")
+                                .font(.subheadline)
+                                .foregroundStyle(Daybook.muted)
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, log in
+                                if index > 0 { Divider().overlay(Daybook.edge) }
+                                DoseHistoryRow(log: log, peptide: store.peptide(log.peptideID), inCalendar: true) {
+                                    guard let peptide = store.peptide(log.peptideID) else { return }
+                                    editingDose = .slot(DoseSlot(peptide: peptide, dayKey: log.dayKey, time: log.scheduledTime, log: log))
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                        .daybookCard(radius: 22)
+                    }
+
+                    if dayKey <= today && !store.journal.protocolPeptides.isEmpty {
+                        SetupPrimaryButton(title: "Log a dose", symbol: "plus", identifier: "progress.day.log") {
+                            editingDose = .extra(dayKey: dayKey)
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .scrollIndicators(.hidden)
+            .appBackground()
+            .navigationTitle(DayIdentity.formatted(key: dayKey, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(item: $editingDose) { DoseSheet(mode: $0) }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
+    }
+}
+
+private struct DoseHistorySheet: View {
+    let initialPeptide: UUID?
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var filter: UUID?
+    @State private var query = ""
+    @State private var editingDose: DoseSheet.Mode?
+    @State private var loaded = false
+
+    private struct SectionGroup: Identifiable {
+        let id: String
+        let title: String
+        let logs: [DoseLog]
+    }
+
+    private var peptides: [TrackedPeptide] { store.journal.protocolPeptides }
+    private var today: String { store.todayKey }
+    private var yesterday: String? { ProtocolSchedule.key(today, adding: -1) }
+
+    private var filteredLogs: [DoseLog] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return store.journal.protocolLogs
+            .filter { log in
+                if let filter, log.peptideID != filter { return false }
+                guard !trimmed.isEmpty else { return true }
+                let peptideName = store.peptide(log.peptideID)?.name ?? ""
+                let siteText = log.spot?.title ?? log.site?.title ?? ""
+                return peptideName.localizedCaseInsensitiveContains(trimmed)
+                    || siteText.localizedCaseInsensitiveContains(trimmed)
+                    || log.note.localizedCaseInsensitiveContains(trimmed)
+            }
+            .sorted { $0.takenAt > $1.takenAt }
+    }
+
+    private var sections: [SectionGroup] {
+        var order: [String] = []
+        var titles: [String: String] = [:]
+        var buckets: [String: [DoseLog]] = [:]
+        for log in filteredLogs {
+            let bucketID: String
+            let title: String
+            if log.dayKey == today {
+                bucketID = "0-today"
+                title = "Today"
+            } else if let yesterday, log.dayKey == yesterday {
+                bucketID = "1-yesterday"
+                title = "Yesterday"
+            } else {
+                let monthKey = String(log.dayKey.prefix(7))
+                bucketID = "2-\(monthKey)"
+                title = DayIdentity.formatted(key: log.dayKey, rawDate: log.takenAt, style: .dateTime.month(.wide).year())
+            }
+            if buckets[bucketID] == nil {
+                order.append(bucketID)
+                titles[bucketID] = title
+            }
+            buckets[bucketID, default: []].append(log)
+        }
+        return order.compactMap { id in
+            guard let logs = buckets[id], let title = titles[id] else { return nil }
+            return SectionGroup(id: id, title: title, logs: logs)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !peptides.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                FilterChip(title: "All", selected: filter == nil) { filter = nil }
+                                    .accessibilityIdentifier("progress.history.sheet.filter.all")
+                                ForEach(peptides) { peptide in
+                                    FilterChip(title: peptide.name, selected: filter == peptide.id, dot: peptide.displayColor) {
+                                        filter = filter == peptide.id ? nil : peptide.id
+                                    }
+                                    .accessibilityIdentifier("progress.history.sheet.filter.\(peptide.name)")
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                        .scrollClipDisabled()
+                    }
+
+                    let groups = sections
+                    if groups.isEmpty {
+                        AppCard(padding: 20) {
+                            Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                 ? "No doses recorded for this filter."
+                                 : "No matching doses found.")
+                                .font(.subheadline)
+                                .foregroundStyle(Daybook.muted)
+                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(groups) { group in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    AppSectionTitle(title: group.title, trailing: "\(group.logs.count)")
+                                    VStack(spacing: 0) {
+                                        ForEach(Array(group.logs.enumerated()), id: \.element.id) { index, log in
+                                            if index > 0 { Divider().overlay(Daybook.edge) }
+                                            DoseHistoryRow(log: log, peptide: store.peptide(log.peptideID)) {
+                                                guard let peptide = store.peptide(log.peptideID) else { return }
+                                                editingDose = .slot(DoseSlot(peptide: peptide, dayKey: log.dayKey, time: log.scheduledTime, log: log))
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 4)
+                                    .daybookCard(radius: 22)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .scrollIndicators(.hidden)
+            .appBackground()
+            .navigationTitle("Dose history")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "Search peptide, site, or note")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("progress.history.sheet.done")
+                }
+            }
+            .sheet(item: $editingDose) { DoseSheet(mode: $0) }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            filter = initialPeptide
+        }
     }
 }
 
@@ -768,6 +1005,7 @@ struct WeightLogSheet: View {
     @State private var text = ""
     @State private var date = Date.now
     @State private var unit: WeightUnit = .kg
+    @State private var saveFeedback = 0
     @ScaledMetric(relativeTo: .title) private var weightSize: CGFloat = 28
 
     var body: some View {
@@ -784,6 +1022,7 @@ struct WeightLogSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     SetupUnitToggle(left: "kg", right: "lb", isRight: Binding(get: { unit == .lb }, set: { unit = $0 ? .lb : .kg }))
+                        .frame(maxWidth: 240)
                     HStack(spacing: 10) {
                         TextField("Weight", text: $text)
                             .keyboardType(.decimalPad)
@@ -797,7 +1036,7 @@ struct WeightLogSheet: View {
                     }
                     .padding(.horizontal, 16)
                     .frame(minHeight: 60)
-                    .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .daybookCard(radius: 18)
                     DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
                         .labelsHidden()
                 }
@@ -807,20 +1046,28 @@ struct WeightLogSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             SetupPrimaryButton(title: "Save weight", enabled: parsed != nil, identifier: "progress.weight.save") {
-                if let parsed, store.addWeight(value: parsed, unit: unit, date: date) { dismiss() }
+                if let parsed, store.addWeight(value: parsed, unit: unit, date: date) {
+                    saveFeedback += 1
+                    dismiss()
+                }
             }
             .padding(.horizontal, 22).padding(.vertical, 12)
-            .background(Daybook.surface)
+            .background(Daybook.paper)
         }
-        .background(Daybook.surface)
+        .appBackground()
         .alongKeyboardDismiss()
+        .sensoryFeedback(.success, trigger: saveFeedback)
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
         .onAppear { unit = store.journal.weightUnit }
     }
 
     private var parsed: Double? {
         let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        guard let value = Double(trimmed), value > 0 else { return nil }
+        guard let value = Double(trimmed), value.isFinite else { return nil }
+        let kg = unit.kilograms(value)
+        guard kg > 0 && kg <= 500 else { return nil }
         return value
     }
 }

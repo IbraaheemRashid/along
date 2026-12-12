@@ -11,7 +11,35 @@ const routes = new Map([
   ['/me/entitlements', 'GET'], ['/journey', 'GET'], ['/check-ins', 'POST'],
   ['/milestones', 'POST'], ['/weekly-reflection', 'POST'], ['/events', 'POST'],
   ['/waitlist', 'POST'], ['/webhooks/superwall', 'POST'], ['/webhooks/stripe', 'POST'],
+  ['/.well-known/apple-app-site-association', 'GET'],
 ]);
+
+function appleAppSiteAssociation(env) {
+  const teamId = typeof env.APPLE_TEAM_ID === 'string' ? env.APPLE_TEAM_ID.trim() : '';
+  const bundleId = typeof env.APPLE_BUNDLE_ID === 'string' && env.APPLE_BUNDLE_ID.trim()
+    ? env.APPLE_BUNDLE_ID.trim()
+    : 'dev.along.prototype';
+  if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(bundleId)) {
+    throw new APIError(404, 'not_found', 'Route not found.');
+  }
+  const appId = `${teamId}.${bundleId}`;
+  return json({
+    applinks: {
+      details: [
+        {
+          appIDs: [appId],
+          components: [
+            { '/': '/app/*', comment: 'Along deep links' },
+            { '/': '/invite/*', comment: 'Along invite links' },
+          ],
+        },
+      ],
+    },
+    webcredentials: {
+      apps: [appId],
+    },
+  });
+}
 
 async function route(request, env) {
   const { pathname } = new URL(request.url);
@@ -45,6 +73,7 @@ async function route(request, env) {
     case '/waitlist': return joinWaitlist(request, env);
     case '/webhooks/superwall': return billingWebhook('superwall', request, env);
     case '/webhooks/stripe': return billingWebhook('stripe', request, env);
+    case '/.well-known/apple-app-site-association': return appleAppSiteAssociation(env);
   }
 }
 

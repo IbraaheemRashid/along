@@ -124,7 +124,7 @@ enum Vault {
 
     /// Locale-formatted millilitres with up to two decimals and no trailing zeros.
     static func ml(_ value: Double, locale: Locale = .current) -> String {
-        value.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        value.formatted(.number.grouping(.never).precision(.fractionLength(0...2)).locale(locale))
     }
 
     /// Parses what the person typed, accepting either a comma or a point.

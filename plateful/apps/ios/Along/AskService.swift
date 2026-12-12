@@ -21,9 +21,21 @@ enum AskService {
     }
 
     static var endpoint: URL? {
-        guard let value = Bundle.main.object(forInfoDictionaryKey: "ALONG_ASK_URL") as? String,
-              let url = URL(string: value), url.scheme == "https", url.host != nil,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return nil }
+        endpoint(from: Bundle.main.infoDictionary ?? [:])
+    }
+
+    static func endpoint(from info: [String: Any]) -> URL? {
+        guard let raw = info["ALONG_ASK_URL"] as? String else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowered = value.lowercased()
+        let unfinished = value.isEmpty || value.contains("$(") || value.contains("${")
+            || lowered.contains("replace_me") || lowered.contains("your_")
+            || lowered.contains("placeholder") || lowered.contains("example.")
+        guard !unfinished, let url = URL(string: value), url.scheme == "https",
+              let host = url.host, host.contains("."), host != "localhost",
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+            return nil
+        }
         return url
     }
 

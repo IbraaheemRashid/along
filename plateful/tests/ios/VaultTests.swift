@@ -89,6 +89,9 @@ import Foundation
         let english = Locale(identifier: "en_GB"), german = Locale(identifier: "de_DE")
         expect(Vault.ml(1.2, locale: english) == "1.2" && Vault.ml(2, locale: english) == "2" && Vault.ml(0.126, locale: english) == "0.13", "Amounts show up to two decimals with no trailing zeros")
         expect(Vault.ml(1.5, locale: german) == "1,5", "Amounts follow the locale's decimal separator")
+        expect(Vault.ml(5000, locale: english) == "5000" && Vault.parse(Vault.ml(5000, locale: english)) == 5000, "Large amounts emit no thousands separator and round-trip cleanly")
+        expect(Vault.ml(1000, locale: english) == "1000" && Vault.parse(Vault.ml(1000, locale: english)) == 1000, "1000 ml round-trips cleanly without grouping separator")
+        expect(Vault.ml(1000.25, locale: german) == "1000,25" && Vault.parse(Vault.ml(1000.25, locale: german)) == 1000.25, "Large German-locale amounts round-trip cleanly")
 
         // MARK: Store operations
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("along-vault-\(UUID().uuidString)", isDirectory: true)

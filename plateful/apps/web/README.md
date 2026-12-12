@@ -1,18 +1,22 @@
-# Along local web prototype
+# Along web landing, preview & legal pages
 
-React + Vite companion to the native iOS prototype. The repository directory keeps its earlier `plateful` name; the product shown here is Along, with the original code-native woodland companion Pip.
+React + Vite companion site for Along, the Daybook peptide protocol tracker for iPhone.
 
-Run `pnpm install`, then `pnpm dev`. `pnpm build`, `pnpm check` and `pnpm test` verify the bundle and the check-in rules. Node 22.12+ is supported by the selected Vite release.
+Run `pnpm install`, then `pnpm dev`. `pnpm build`, `pnpm check` and `pnpm test` verify the bundle, protocol preview model, waitlist fail-closed behavior, and legal/support routing. Node 22.12+ is supported by the selected Vite release.
 
-- `/` is the responsive validation landing page and interactive preview.
-- `/?demo=1` opens the portrait app preview for screen recordings.
-- Choose a mood, appetite, optional routines and optional note. Save to see the journey and milestones. Editing today replaces the previous entry. Reset clears the preview.
-- Check-ins exist only in React memory. Refresh clears them. There are no cookies, browser storage, external requests, analytics, AI calls or remote health-data submission.
-- The visible waitlist is intentionally disabled and never accepts an email. The separately tested `waitlist.mjs` adapter is preparatory code, not connected to the page. Live collection needs reviewed privacy information, consent UI, Turnstile and configured API/D1 before it is enabled.
-- `$29.99/year` is explicitly a pricing hypothesis. No checkout or subscription exists.
+## Routes
 
-This is a prototype before market validation. No demand, health outcomes or conversion results are implied. No production deployment is configured or performed.
+- `/` — Responsive Daybook landing page and in-memory interactive preview.
+- `/?demo=1` — Standalone portrait preview frame.
+- `/privacy` (also `/legal/privacy`, `#/privacy`) — Privacy Policy.
+- `/terms` (also `/legal/terms`, `#/terms`) — Terms of Service (non-medical boundaries, manual Vault, auto-renewing yearly/monthly membership with no free trial).
+- `/eula` (also `/legal/eula`, `#/eula`) — Apple App Store End-User License Agreement.
+- `/support` (also `#/support`) — Support & FAQ (membership restore/cancel, backups, account deletion).
 
-Reference APIs: [React createRoot](https://react.dev/reference/react-dom/client/createRoot), [Vite guide](https://vite.dev/guide/).
+`public/_redirects` provides a Cloudflare Pages SPA fallback (`/* /index.html 200`) so direct requests to `/privacy`, `/terms`, `/eula`, `/support`, and `/legal/*` serve the React app cleanly, while hash routes also work on plain static hosting.
 
-Verification: production build and five Node tests pass. `tests/web/browser-check.mjs` also passed in isolated headless Chrome at desktop and 390px mobile widths, covering selection, save/edit/reset, milestones, disabled signups, and absence of storage/external requests. It requires an installed Playwright module and Chrome, and installs neither automatically.
+## Privacy & waitlist posture
+
+- Preview entries exist only in React memory and clear on refresh. There are no cookies, browser storage, external requests, analytics, AI calls, or remote health-data submission.
+- The visible waitlist is intentionally disabled and collects no email address. `src/waitlist.mjs` remains a fail-closed preparatory adapter requiring HTTPS API/privacy URLs, Turnstile site key, and `VITE_WAITLIST_ENABLED=true`.
+- No checkout, payment, or free trial is active on this site.

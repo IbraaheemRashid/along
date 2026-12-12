@@ -30,3 +30,6 @@ WAITLIST_COLLECTION_APPROVED=false
 WAITLIST_PRIVACY_URL=
 WAITLIST_CONSENT_VERSION=
 TURNSTILE_SECRET=
+# Universal Links (leave APPLE_TEAM_ID blank so /.well-known/apple-app-site-association returns 404 until configured)
+APPLE_TEAM_ID=
+APPLE_BUNDLE_ID=dev.along.prototype

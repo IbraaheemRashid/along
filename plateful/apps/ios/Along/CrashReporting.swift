@@ -18,6 +18,12 @@ enum CrashReporting {
     }
 
     static func start() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing")
+            || ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
+            return
+        }
+        #endif
         guard isConfigured, !FirebaseBootstrap.usesAccountEmulators else { return }
         FirebaseBootstrap.configureIfNeeded()
         #if canImport(FirebaseCrashlytics)

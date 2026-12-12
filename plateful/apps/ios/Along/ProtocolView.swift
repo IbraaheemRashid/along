@@ -38,8 +38,11 @@ struct ProtocolPeptidesView: View {
             .overlay(alignment: .bottomTrailing) {
                 if store.journal.protocolPeptides.count < TrackedPeptide.limit {
                     Button { editor = .add } label: {
-                        Image(systemName: "plus").font(.system(size: 22, weight: .semibold)).foregroundStyle(SetupTheme.inverseInk)
-                            .frame(width: 58, height: 58).background(SetupTheme.ink, in: Circle())
+                        Image(systemName: "plus")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Daybook.onCobalt)
+                            .frame(width: 58, height: 58)
+                            .background(Daybook.cobalt, in: Circle())
                             .daybookLift()
                     }
                     .buttonStyle(SetupPressStyle())
@@ -54,9 +57,9 @@ struct ProtocolPeptidesView: View {
     private var empty: some View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Build your protocol").font(.headline).foregroundStyle(SetupTheme.ink)
+                Text("Build your protocol").font(.headline).foregroundStyle(Daybook.ink)
                 Text("Add each peptide with the schedule you follow. Amounts stay blank until you enter them.")
-                    .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
                 SetupPrimaryButton(title: "Add a peptide", symbol: "plus", identifier: "protocol.empty-add") { editor = .add }
             }
         }
@@ -72,23 +75,22 @@ struct PeptideCard: View {
             HStack(spacing: 14) {
                 PeptideBadge(name: peptide.name, color: peptide.displayColor, dimmed: peptide.isPaused)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                    Text(peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(Daybook.ink)
                     Text([peptide.amountText ?? "Dose not set", peptide.schedule.summary].joined(separator: " · "))
-                        .font(.footnote).foregroundStyle(SetupTheme.muted)
+                        .font(.footnote).foregroundStyle(Daybook.muted)
                     if peptide.isPaused || !peptide.schedule.times.isEmpty {
                         Text(peptide.isPaused ? "Paused" : peptide.schedule.timesSummary)
-                            .font(.footnote).foregroundStyle(SetupTheme.muted)
+                            .font(.footnote).foregroundStyle(Daybook.muted)
                     }
                     if let expiry = peptide.batchExpirySummary {
-                        Text(expiry).font(.footnote.weight(.medium)).foregroundStyle(SetupTheme.ink.opacity(0.7))
+                        Text(expiry).font(.footnote.weight(.medium)).foregroundStyle(Daybook.ink.opacity(0.7))
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
             }
             .padding(18)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(SetupTheme.border))
+            .daybookCard(radius: 22)
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(SetupPressStyle())

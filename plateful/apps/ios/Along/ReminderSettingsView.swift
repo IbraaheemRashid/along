@@ -5,6 +5,7 @@ struct ReminderSettingsView: View {
     @Environment(ReminderStore.self) private var reminders
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var draft = ReminderPreferences()
     @State private var loaded = false
 
@@ -31,34 +32,46 @@ struct ReminderSettingsView: View {
                     Text("Add a peptide schedule to choose reminder times.")
                         .font(.caption).foregroundStyle(SetupTheme.muted)
                 } else {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         Text("Will remind for").font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+                        let rowLayout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
                         ForEach(sources, id: \.id) { source in
-                            HStack {
-                                Text(source.name).font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.ink)
-                                Spacer()
-                                Text(source.amountText ?? source.times.map(timeText).joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(SetupTheme.muted)
+                            rowLayout {
+                                Text(source.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Daybook.ink)
+                                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                                Text(scheduleText(for: source))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Daybook.muted)
+                                    .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                             }
                         }
                         ForEach(batches, id: \.id) { batch in
-                            HStack {
-                                Text(batch.name).font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.ink)
-                                Spacer()
-                                Text("Batch · \(batch.expiryKey)").font(.caption).foregroundStyle(SetupTheme.muted)
+                            rowLayout {
+                                Text(batch.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Daybook.ink)
+                                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                                Text("Batch · \(batch.expiryKey)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Daybook.muted)
                             }
                         }
                         if planned.contains(where: { !$0.repeats && $0.id.hasPrefix(ReminderPlanner.idPrefix) }) {
                             Text("Along queues upcoming doses and refreshes the list when you open the app.")
-                                .font(.caption).foregroundStyle(SetupTheme.muted)
+                                .font(.caption).foregroundStyle(Daybook.muted)
                         }
                         if planned.count >= ReminderPlanner.maximumSchedules {
                             Text("Showing the first \(ReminderPlanner.maximumSchedules) reminders. iOS caps pending notifications.")
-                                .font(.caption).foregroundStyle(SetupTheme.muted)
+                                .font(.caption).foregroundStyle(Daybook.muted)
                         }
                     }
-                    .padding(14)
-                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .daybookCard(radius: 18)
                 }
             }
 
@@ -113,6 +126,11 @@ struct ReminderSettingsView: View {
                 }
             }
         }
+    }
+
+    private func scheduleText(for source: DoseReminderSource) -> String {
+        let parts = [source.amountText].compactMap { $0 } + source.times.map(timeText)
+        return parts.joined(separator: " · ")
     }
 
     private func timeText(_ time: DoseReminderSource.Time) -> String {

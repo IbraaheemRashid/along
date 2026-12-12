@@ -114,9 +114,13 @@ import Foundation
         let batchCopy = batchPlans.map { $0.title + " " + $0.body }.joined(separator: " ").lowercased()
         expect(batchCopy.contains("batch") && !batchCopy.contains("dose"), "Batch copy talks about the vial date, not dosing")
 
-        // Cap under iOS's 64 pending-notification limit.
+        // Cap under iOS's 64 pending-notification limit, prioritizing repeating schedules over one-shots.
         let many = (0..<40).map { DoseReminderSource(id: "p\($0)", name: "P\($0)", amountText: nil, cadence: .weekdays(Set(1...7)), times: [.init(hour: 8, minute: 0)]) }
         expect(ReminderPlanner.schedules(for: preferences, sources: many).count == ReminderPlanner.maximumSchedules, "Planner never exceeds the reserved notification budget")
+        let fiveIntervals = (0..<5).map { DoseReminderSource(id: "int\($0)", name: "I\($0)", amountText: nil, cadence: .interval(days: 2, startKey: "2026-01-01"), times: [.init(hour: 8, minute: 0)]) }
+        let weeklyRepeating = DoseReminderSource(id: "wk-keep", name: "Weekly", amountText: nil, cadence: .weekdays([7]), times: [.init(hour: 21, minute: 0)])
+        let prioritized = ReminderPlanner.schedules(for: preferences, sources: fiveIntervals + [weeklyRepeating], now: now, calendar: calendar)
+        expect(prioritized.count == ReminderPlanner.maximumSchedules && prioritized.contains { $0.id.contains("wk-keep") && $0.repeats }, "Repeating schedules survive capping ahead of one-shot interval notifications")
 
         var invalid = preferences; invalid.dailyMinute = 60
         expect(!invalid.isValid && ReminderPlanner.schedules(for: invalid, sources: [daily]).isEmpty, "Invalid persisted times never schedule")
@@ -130,6 +134,9 @@ import Foundation
         let dailyOnly = ReminderPlanner.schedules(for: preferences, sources: [DoseReminderSource(id: "d", name: "X", amountText: nil, cadence: .daily, times: [.init(hour: 7, minute: 35)])])
         let next = london.nextDate(after: beforeDST, matching: dailyOnly[0].dateComponents, matchingPolicy: .nextTime)!
         expect(london.component(.hour, from: next) == 7 && london.component(.minute, from: next) == 35, "Local schedule preserves the chosen clock time after DST")
+        let dstInterval = DoseReminderSource(id: "dst-int", name: "Interval", amountText: nil, cadence: .interval(days: 3, startKey: "2026-03-27"), times: [.init(hour: 9, minute: 0)])
+        let dstPlans = ReminderPlanner.schedules(for: preferences, sources: [dstInterval], now: beforeDST, calendar: london)
+        expect(dstPlans.first?.dateComponents.month == 3 && dstPlans.first?.dateComponents.day == 30 && dstPlans.first?.dateComponents.hour == 9, "Interval reminders preserve exact civil-day spacing across DST spring-forward")
 
         let fake = FakeReminderClient()
         let store = ReminderStore(defaults: defaults, client: fake, arguments: [])
@@ -142,6 +149,11 @@ import Foundation
         let reloaded = ReminderStore(defaults: defaults, client: fake, arguments: [])
         expect(reloaded.preferences == preferences && reloaded.hasSavedPreferences, "Saved preferences survive restart")
         expect(await reloaded.sync(sources: [daily, weekly]) && reloaded.isScheduled && fake.requestCount == 1, "Sync reschedules without prompting again")
+        let silentClient = FakeReminderClient()
+        let silentStore = ReminderStore(defaults: defaults, client: silentClient, arguments: [])
+        expect(!(await silentStore.sync(sources: [daily])) && silentClient.requestCount == 0, "Background sync never triggers an unsolicited permission prompt")
+        let futureBatch = BatchExpiryReminderSource(id: "batch-only", name: "BPC-157", expiryKey: "2099-01-10")
+        expect(await store.save(preferences, sources: [], batchExpiries: [futureBatch]) && store.isScheduled && !store.statusText.contains("Add a peptide"), "Batch-only reminders report as scheduled")
         expect(await store.save(preferences, sources: [daily, weekly]) && fake.requestCount == 1, "A second save with authorization does not ask again")
 
         fake.holdNextReplace = true

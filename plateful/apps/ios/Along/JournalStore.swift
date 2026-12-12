@@ -28,6 +28,12 @@ private struct OnboardingArchive: Codable {
     var referenceDate = Date.now
     /// A one-off request to open a Progress segment (e.g. from Dev Lab). Not saved.
     var progressSegmentRequest: String?
+    /// Incremented on `along://today` deep links so HomeView resets its selected day to Today. Not saved.
+    var homeTodayRequest = 0
+    /// Incremented whenever a `.taken` dose log is saved. Not saved.
+    var lastTakenLogEvent = 0
+    /// Live global frames keyed by `AppTutorialStep.rawValue` while the first-run tutorial is active. Not saved.
+    var tutorialFrames: [Int: CGRect] = [:]
     var toast: String?
     var error: String?
     static var writeOptions: Data.WritingOptions {
@@ -158,7 +164,7 @@ private struct OnboardingArchive: Codable {
             setup = profile
         }
         if !journal.hasOnboarded {
-            if !setup.steps.contains(setup.step), let visible = setup.step(after: setup.step) {
+            if setup.step != .account, !setup.steps.contains(setup.step), let visible = setup.step(after: setup.step) {
                 setup.step = visible
             }
             if let index = setup.steps.firstIndex(of: setup.step),
@@ -185,13 +191,14 @@ private struct OnboardingArchive: Codable {
             finishSetupPreview()
             // Test fixture: someone who has since set a daily schedule for each
             // peptide in the app. Real onboarding leaves schedules unset.
-            let fixture = setup
-            journal.peptides = journal.protocolPeptides.map { var peptide = $0; peptide.schedule = fixture.schedule(for: peptide.name); return peptide }
+            let fixtureTime = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
+            journal.peptides = journal.protocolPeptides.map { var peptide = $0; peptide.schedule = .daily(at: fixtureTime); return peptide }
+            journal.hasCompletedAppTutorial = true
             persist()
             error = nil
         }
         if arguments.contains("--sample-journey") {
-            journal = Journal.sample(); journal.name = "Alex"; journal.hasOnboarded = true; journal.isDesignPreview = true; canSave = true; error = nil; persist()
+            journal = Journal.sample(); journal.name = "Alex"; journal.hasOnboarded = true; journal.isDesignPreview = true; journal.hasCompletedAppTutorial = true; canSave = true; error = nil; persist()
         }
         if isReviewSession, let index = arguments.firstIndex(of: "--pip-preview-days"), arguments.indices.contains(index + 1), let days = Int(arguments[index + 1]) {
             journal.reconcileProgress()
@@ -440,6 +447,7 @@ private struct OnboardingArchive: Codable {
     /// Temporary unlock while StoreKit / Superwall aren’t wired. Still a local
     /// preview flag — not an App Store entitlement.
     @discardableResult func finishSetupPreview(now: Date = .now) -> Bool {
+        #if DEBUG
         guard var candidate = journalAfterSetup(now: now) else { return false }
         candidate.hasOnboarded = true
         candidate.isDesignPreview = true
@@ -450,6 +458,10 @@ private struct OnboardingArchive: Codable {
         setup.lastInjections.removeAll()
         _ = saveSetup()
         return true
+        #else
+        error = "Design preview access is only available in a development build. No subscription has been activated."
+        return false
+        #endif
     }
 
     @discardableResult func completeAppTutorial() -> Bool {

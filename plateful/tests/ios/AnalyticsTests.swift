@@ -43,6 +43,13 @@ private final class MetricsTransport: URLProtocol, @unchecked Sendable {
         }
         let client = makeClient()
         precondition(!AnalyticsClient(info: [:]).isEnabled)
+        precondition(!AnalyticsClient(info: ["ALONG_ANALYTICS_URL": "$(ALONG_ANALYTICS_URL)"]).isEnabled)
+        precondition(!AnalyticsClient(info: ["ALONG_ANALYTICS_URL": "https://your_worker.workers.dev"]).isEnabled)
+        precondition(!AnalyticsClient(info: ["ALONG_ANALYTICS_URL": "http://metrics.example.org"]).isEnabled)
+        precondition(!AnalyticsClient(info: ["ALONG_ANALYTICS_URL": "https://localhost"]).isEnabled)
+        precondition(AnalyticsClient.resolveEndpoint(from: ["ALONG_EVENTS_URL": " https://api.along.app "])?.absoluteString == "https://api.along.app/events")
+        precondition(AnalyticsClient.resolveEndpoint(from: ["ALONG_EVENTS_URL": "https://api.along.app/events"])?.absoluteString == "https://api.along.app/events")
+        precondition(AnalyticsClient.resolveEndpoint(from: ["ALONG_ANALYTICS_URL": "$(ALONG_ANALYTICS_URL)", "ALONG_EVENTS_URL": "https://api.along.app"])?.absoluteString == "https://api.along.app/events")
         precondition(!client.isOptedIn && client.track(.appOpened) == nil)
         client.setOptIn(true)
         for event in [AnalyticsEvent.appOpened, .paywallViewed, .setupCompleted, .purchaseCompleted] {

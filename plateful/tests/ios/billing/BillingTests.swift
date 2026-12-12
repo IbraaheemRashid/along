@@ -80,6 +80,9 @@ import Foundation
             invalid["ALONG_BILLING_ANNUAL_PRODUCT_ID"] = placeholder
             expect(BillingConfiguration.load(values: invalid).value == nil, "Placeholders cannot enable production purchases")
         }
+        var localSentinel = values
+        localSentinel["ALONG_SUPERWALL_PUBLIC_KEY"] = BillingConfiguration.localStoreKitKey
+        expect(BillingConfiguration.load(values: localSentinel).value == nil, "Local StoreKit sentinel key cannot enable Release purchases")
         var invalid = values
         invalid["ALONG_BILLING_MONTHLY_PRODUCT_ID"] = values["ALONG_BILLING_ANNUAL_PRODUCT_ID"]
         expect(BillingConfiguration.load(values: invalid).value == nil, "Two price buttons cannot map to the same SKU")

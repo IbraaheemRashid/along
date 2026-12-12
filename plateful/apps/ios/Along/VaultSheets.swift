@@ -46,7 +46,7 @@ private struct VaultRow<Control: View>: View {
         }
         .padding(.horizontal, 18).frame(minHeight: 56)
         .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
-        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .daybookCard(radius: 18)
     }
     private var label: some View {
         Text(title).font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
@@ -118,8 +118,12 @@ struct VaultAmountSheet: View {
     var target: VaultAmountTarget
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var text = ""
     @State private var askFinish = false
+    @State private var saveFeedback = 0
+    @State private var stepFeedback = 0
     @FocusState private var focused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 64
     @ScaledMetric(relativeTo: .title) private var unitSize: CGFloat = 26
@@ -143,8 +147,10 @@ struct VaultAmountSheet: View {
         if let info {
             content(info)
         } else {
-            VStack { Text("This item is no longer in your Vault.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
+            VStack(spacing: 12) { Text("This item is no longer in your Vault.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
                 .padding(40)
+                .appBackground()
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -157,26 +163,20 @@ struct VaultAmountSheet: View {
                 VStack(spacing: 16) {
                     Text(info.isVial ? "How much is left in this vial?" : "How much is left in this bottle?")
                         .font(.subheadline).foregroundStyle(SetupTheme.muted)
-                    HStack(spacing: 18) {
-                        stepButton("minus", label: "Less", identifier: "vault.amount.minus") { step(-0.1, info) }
-                        HStack(alignment: .lastTextBaseline, spacing: 4) {
-                            TextField("0", text: $text)
-                                .keyboardType(.decimalPad)
-                                .focused($focused)
-                                .font(.system(size: amountSize, weight: .bold)).tracking(-2)
-                                .multilineTextAlignment(.center)
-                                .fixedSize()
-                                .foregroundStyle(SetupTheme.ink)
-                                .accessibilityLabel("Millilitres left")
-                                .accessibilityIdentifier("vault.amount.field")
-                            Button { focused = true } label: {
-                                Text("ml").font(.system(size: unitSize, weight: .bold)).foregroundStyle(SetupTheme.muted)
-                                    .frame(minWidth: 44, minHeight: 44)
+                    if typeSize.isAccessibilitySize {
+                        VStack(spacing: 14) {
+                            amountField
+                            HStack(spacing: 24) {
+                                stepButton("minus", label: "Less", identifier: "vault.amount.minus") { step(-0.1, info) }
+                                stepButton("plus", label: "More", identifier: "vault.amount.plus") { step(0.1, info) }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityHidden(true)
                         }
-                        stepButton("plus", label: "More", identifier: "vault.amount.plus") { step(0.1, info) }
+                    } else {
+                        HStack(spacing: 16) {
+                            stepButton("minus", label: "Less", identifier: "vault.amount.minus") { step(-0.1, info) }
+                            amountField
+                            stepButton("plus", label: "More", identifier: "vault.amount.plus") { step(0.1, info) }
+                        }
                     }
                     Text(info.isVial ? "of \(Vault.ml(info.total)) ml when mixed" : "of a \(Vault.ml(info.total)) ml bottle")
                         .font(.subheadline).foregroundStyle(SetupTheme.muted)
@@ -190,7 +190,7 @@ struct VaultAmountSheet: View {
                         else { BacBottleDrawing(fraction: shown / info.total) }
                     }
                     .frame(height: 190)
-                    .animation(DaybookMotion.out(0.2), value: shown)
+                    .animation(reduceMotion ? nil : DaybookMotion.out(0.2), value: shown)
                     Text("Tap the number to type it, or use − and + (0.1 ml)")
                         .font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
                     VaultRow(title: "Last entry") {
@@ -209,33 +209,73 @@ struct VaultAmountSheet: View {
             VStack(spacing: 10) {
                 SetupPrimaryButton(title: "Save", enabled: inRange, identifier: "vault.amount.save") {
                     guard let value, inRange else { return }
-                    if value == 0 { askFinish = true } else if save(value) { dismiss() }
+                    if value == 0 { askFinish = true }
+                    else if save(value) {
+                        saveFeedback += 1
+                        dismiss()
+                    }
                 }
                 Text("Along shows exactly what you enter. It doesn’t subtract doses for you.")
                     .font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 22).padding(.vertical, 12)
         }
-        .background(SetupTheme.surface)
+        .appBackground()
         .alongKeyboardDismiss()
+        .sensoryFeedback(.success, trigger: saveFeedback)
+        .sensoryFeedback(.selection, trigger: stepFeedback)
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
         .onAppear { if text.isEmpty { text = Vault.ml(info.last) } }
         .confirmationDialog(info.isVial ? "Is this vial finished?" : "Is this bottle finished?", isPresented: $askFinish, titleVisibility: .visible) {
             Button("Mark as finished") {
-                if save(0) && finish() { store.showToast("Moved to Used up"); dismiss() }
+                if save(0) && finish() {
+                    saveFeedback += 1
+                    store.showToast("Moved to Used up")
+                    dismiss()
+                }
             }
             .accessibilityIdentifier("vault.amount.finish")
-            Button("Save 0 ml") { if save(0) { dismiss() } }
+            Button("Save 0 ml") {
+                if save(0) {
+                    saveFeedback += 1
+                    dismiss()
+                }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("You entered 0 ml. You can move it to Used up, or keep it here at 0 ml.")
         }
     }
 
+    private var amountField: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 4) {
+            TextField("0", text: $text)
+                .keyboardType(.decimalPad)
+                .focused($focused)
+                .font(.system(size: amountSize, weight: .bold).monospacedDigit()).tracking(-2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .multilineTextAlignment(.center)
+                .frame(minWidth: 64, maxWidth: 150)
+                .foregroundStyle(SetupTheme.ink)
+                .accessibilityLabel("Millilitres left")
+                .accessibilityIdentifier("vault.amount.field")
+            Button { focused = true } label: {
+                Text("ml").font(.system(size: unitSize, weight: .bold)).foregroundStyle(SetupTheme.muted)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        }
+    }
+
     private func stepButton(_ symbol: String, label: String, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 20, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                .frame(width: 56, height: 56).background(SetupTheme.tile, in: Circle())
+                .frame(width: 56, height: 56).background(Daybook.surface, in: Circle())
+                .overlay(Circle().strokeBorder(Daybook.edge, lineWidth: 0.6))
         }
         .buttonStyle(SetupPressStyle())
         .accessibilityLabel("\(label), 0.1 millilitres")
@@ -246,6 +286,7 @@ struct VaultAmountSheet: View {
         let base = min(max(value ?? info.last, 0), info.total)
         let next = min(max(((base + delta) * 10).rounded() / 10, 0), info.total)
         text = Vault.ml(next)
+        stepFeedback += 1
     }
 
     private func save(_ ml: Double) -> Bool {
@@ -269,12 +310,14 @@ struct VaultMixSheet: View {
     var vialID: UUID
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var labelText = ""
     @State private var waterText = ""
     @State private var mixedOn = Date.now
     @State private var hasDiscard = false
     @State private var discardBy = Date.now
     @State private var note = ""
+    @State private var saveFeedback = 0
 
     var body: some View {
         if let vial = store.vial(vialID), vial.state == .unmixed {
@@ -282,6 +325,8 @@ struct VaultMixSheet: View {
         } else {
             VStack(spacing: 12) { Text("This vial is no longer waiting to be mixed.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
                 .padding(40)
+                .appBackground()
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -323,7 +368,10 @@ struct VaultMixSheet: View {
                         DatePicker("Date mixed", selection: $mixedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                     }
                     VaultRow(title: "Discard by · you choose") {
-                        Toggle("Discard by", isOn: $hasDiscard.animation(DaybookMotion.out(0.2))).labelsHidden().accessibilityIdentifier("vault.mix.discard.toggle")
+                        Toggle("Discard by", isOn: reduceMotion ? $hasDiscard : $hasDiscard.animation(DaybookMotion.out(0.2)))
+                            .labelsHidden()
+                            .tint(Daybook.cobalt)
+                            .accessibilityIdentifier("vault.mix.discard.toggle")
                     }
                     if hasDiscard {
                         VaultRow(title: "Discard by") {
@@ -343,15 +391,19 @@ struct VaultMixSheet: View {
                 if store.mixVial(vial.id, bacWaterAddedML: water, mixedKey: dayKey(mixedOn),
                                  discardByKey: hasDiscard ? dayKey(max(discardBy, mixedOn)) : nil,
                                  note: note.isEmpty ? nil : String(note.prefix(VaultLimits.noteLimit)), labelAmount: label) {
+                    saveFeedback += 1
                     store.showToast("Vial marked as mixed")
                     dismiss()
                 }
             }
             .padding(.horizontal, 22).padding(.vertical, 12)
         }
-        .background(SetupTheme.surface)
+        .appBackground()
         .alongKeyboardDismiss()
+        .sensoryFeedback(.success, trigger: saveFeedback)
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
         .onAppear { if labelText.isEmpty { labelText = Vault.ml(vial.labelAmount) } }
     }
 }
@@ -362,9 +414,11 @@ struct VaultOpenBottleSheet: View {
     var bottleID: UUID
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var openedOn = Date.now
     @State private var hasDiscard = false
     @State private var discardBy = Date.now
+    @State private var saveFeedback = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -381,7 +435,9 @@ struct VaultOpenBottleSheet: View {
                             DatePicker("Date opened", selection: $openedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                         }
                         VaultRow(title: "Discard by · you choose") {
-                            Toggle("Discard by", isOn: $hasDiscard.animation(DaybookMotion.out(0.2))).labelsHidden()
+                            Toggle("Discard by", isOn: reduceMotion ? $hasDiscard : $hasDiscard.animation(DaybookMotion.out(0.2)))
+                                .labelsHidden()
+                                .tint(Daybook.cobalt)
                         }
                         if hasDiscard {
                             VaultRow(title: "Discard by") {
@@ -393,6 +449,7 @@ struct VaultOpenBottleSheet: View {
                 }
                 SetupPrimaryButton(title: "Mark as open", identifier: "vault.open.save") {
                     if store.openBottle(bottle.id, openedKey: dayKey(openedOn), discardByKey: hasDiscard ? dayKey(max(discardBy, openedOn)) : nil) {
+                        saveFeedback += 1
                         store.showToast("Bottle marked as open")
                         dismiss()
                     }
@@ -403,8 +460,11 @@ struct VaultOpenBottleSheet: View {
                 Spacer()
             }
         }
-        .background(SetupTheme.surface)
+        .appBackground()
+        .sensoryFeedback(.success, trigger: saveFeedback)
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
     }
 }
 
@@ -425,6 +485,7 @@ struct VaultAddSheet: View {
     @State private var note = ""
     @State private var sizeText = ""
     @State private var showPeptides = false
+    @State private var saveFeedback = 0
 
     private var current: Kind { kind ?? initialKind }
     private var peptides: [TrackedPeptide] { store.journal.protocolPeptides }
@@ -440,9 +501,13 @@ struct VaultAddSheet: View {
             .padding(.horizontal, 22).padding(.bottom, 8)
             if current == .vials { vialsForm } else { bacForm }
         }
-        .background(SetupTheme.surface)
+        .appBackground()
         .alongKeyboardDismiss()
+        .sensoryFeedback(.success, trigger: saveFeedback)
+        .sensoryFeedback(.selection, trigger: kind)
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
         .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
         .onAppear { if peptideID == nil, let first = peptides.first { choose(first) } }
         .onChange(of: peptides.map(\.id)) { _, ids in
@@ -454,9 +519,10 @@ struct VaultAddSheet: View {
         let active = current == value
         return Button { kind = value; count = 1 } label: {
             Text(title).font(.system(.subheadline, weight: .semibold))
-                .foregroundStyle(active ? SetupTheme.inverseInk : SetupTheme.ink)
+                .foregroundStyle(active ? Daybook.onCobalt : Daybook.ink)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(active ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
+                .background(active ? Daybook.cobalt : Daybook.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(active ? Daybook.cobalt : Daybook.edge))
         }
         .buttonStyle(SetupPressStyle())
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -537,6 +603,7 @@ struct VaultAddSheet: View {
                 guard let amount else { return }
                 if store.addVials(peptideID: peptide.id, count: count, labelAmount: amount, unit: unit,
                                   addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                    saveFeedback += 1
                     store.showToast(count == 1 ? "1 vial added" : "\(count) vials added")
                     onSaved(.vials)
                     dismiss()
@@ -580,6 +647,7 @@ struct VaultAddSheet: View {
         SetupPrimaryButton(title: count == 1 ? "Add 1 bottle" : "Add \(count) bottles", enabled: ready, identifier: "vault.add.save") {
             guard let size else { return }
             if store.addBottles(count: count, sizeML: size, addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                saveFeedback += 1
                 store.showToast(count == 1 ? "1 bottle added" : "\(count) bottles added")
                 onSaved(.bacWater)
                 dismiss()
@@ -596,6 +664,7 @@ struct VaultUsedUpSheet: View {
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var pendingRemoval: UUID?
+    @State private var restoreFeedback = 0
 
     var body: some View {
         NavigationStack {
@@ -610,7 +679,7 @@ struct VaultUsedUpSheet: View {
                             row(id: vial.id, title: vial.peptideName, color: vial.displayColor,
                                 detail: detail(finished: vial.finishedKey, last: vial.remainingML, of: vial.bacWaterAddedML,
                                                fallback: "\(Vault.ml(vial.labelAmount)) \(vial.labelUnit.title) · not mixed")) {
-                                _ = store.restoreVial(vial.id)
+                                if store.restoreVial(vial.id) { restoreFeedback += 1 }
                             }
                         }
                     } else {
@@ -619,16 +688,19 @@ struct VaultUsedUpSheet: View {
                         ForEach(items) { bottle in
                             row(id: bottle.id, title: "BAC water · \(Vault.ml(bottle.sizeML)) ml", color: nil,
                                 detail: detail(finished: bottle.finishedKey, last: bottle.remainingML, of: bottle.sizeML, fallback: "unopened")) {
-                                _ = store.restoreBottle(bottle.id)
+                                if store.restoreBottle(bottle.id) { restoreFeedback += 1 }
                             }
                         }
                     }
                 }
                 .padding(20)
             }
-            .background(SetupTheme.tile)
+            .scrollIndicators(.hidden)
+            .appBackground()
             .navigationTitle("Used up").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("vault.used.done") } }
+            .sensoryFeedback(.success, trigger: restoreFeedback)
+            .sensoryFeedback(.warning, trigger: pendingRemoval != nil) { _, isPresented in isPresented }
             .confirmationDialog(kind == .vials ? "Remove this vial?" : "Remove this bottle?",
                                 isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
                                 titleVisibility: .visible) {
@@ -639,6 +711,8 @@ struct VaultUsedUpSheet: View {
                 Button("Cancel", role: .cancel) { pendingRemoval = nil }
             } message: { Text("It will be removed from your Vault and your backups. This can’t be undone.") }
         }
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
     }
 
     private var emptyLine: some View {
@@ -654,7 +728,7 @@ struct VaultUsedUpSheet: View {
 
     private func row(id: UUID, title: String, color: PeptideColor?, detail: String, restore: @escaping () -> Void) -> some View {
         AppCard(padding: 16) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let color { PeptideDot(color: color, size: 9) }
@@ -665,13 +739,19 @@ struct VaultUsedUpSheet: View {
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 8)
                 Button("Restore", action: restore)
-                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    .padding(.horizontal, 14).frame(minHeight: 40)
-                    .background(SetupTheme.tile, in: Capsule())
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Daybook.cobalt)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Daybook.sage, in: Capsule())
+                    .buttonStyle(SetupPressStyle())
                     .accessibilityIdentifier("vault.used.\(id.uuidString).restore")
                 Button { pendingRemoval = id } label: {
-                    Image(systemName: "trash").font(.subheadline).foregroundStyle(SetupTheme.muted).frame(width: 40, height: 40)
+                    Image(systemName: "trash")
+                        .font(.subheadline)
+                        .foregroundStyle(SetupTheme.muted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("Remove").accessibilityIdentifier("vault.used.\(id.uuidString).remove")
             }
         }

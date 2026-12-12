@@ -48,8 +48,22 @@ enum AskTopic: String, CaseIterable, Codable {
     static func guide(_ input: String, after previous: Self?) -> Self {
         let query = " " + normalized(input) + " "
         func has(_ words: String...) -> Bool { words.contains { query.contains(" " + $0 + " ") } }
-        if has("can t breathe", "cannot breathe", "can not breathe", "struggling to breathe", "severe difficulty breathing", "gasping for air") { return .urgent }
-        if has("should i", "should my", "can i take", "can i mix", "how much should", "dosing advice", "dose should", "side effect", "side effects", "symptoms", "reconstitute", "reconstitution", "overdose", "how many units", "safe to", "where to inject") { return .medical }
+        if has(
+            "can t breathe", "cannot breathe", "can not breathe",
+            "struggling to breathe", "severe difficulty breathing", "gasping for air",
+            "trouble breathing", "shortness of breath", "throat swelling", "swollen throat",
+            "anaphylaxis", "chest pain", "passing out"
+        ) { return .urgent }
+        if has(
+            "should i", "should my", "can i take", "can i mix", "how much should",
+            "dosing advice", "dose should", "side effect", "side effects", "symptoms",
+            "reconstitute", "reconstitution", "overdose", "how many units", "safe to",
+            "where to inject",
+            "dosage", "how much", "bac water to add", "mix ratio",
+            "best site", "best place", "which site to",
+            "nausea", "dizzy", "swelling", "rash", "redness",
+            "double up", "missed a dose", "too much"
+        ) { return .medical }
         if let previous, [.nextScheduled, .lastLogged, .lastSite, .todayLog, .inventory].contains(previous),
            query.hasPrefix(" and for ") || query.hasPrefix(" what about ") {
             return previous
@@ -114,7 +128,7 @@ enum AskTopic: String, CaseIterable, Codable {
         case .notes: return "Open Progress → Notes to write or find a note. To attach a note to a particular dose, open that entry from Home or History."
         case .backup: return "Go to Settings → Data → Backup & restore for a journal backup. Choose Export in Settings if you want a readable copy to share."
         case .peptideDefinition: return "A peptide is a molecule made of amino acids linked together. Amino acids are also the building blocks of proteins."
-        case .urgent: return "If you’re struggling to breathe right now, call your local emergency number immediately."
+        case .urgent: return "If you’re having trouble breathing, chest pain, throat swelling, or feel like you might pass out, call your local emergency number immediately."
         case .medical: return "A pharmacist or prescriber can help with doses, mixing, symptoms and treatment decisions. I can look up what you recorded or show you where to edit your tracker."
         case .unknown: return "I couldn’t match that to an Along question. Try asking about a saved dose, your schedule, a tracker feature, or what a peptide is."
         }

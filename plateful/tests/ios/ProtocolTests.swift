@@ -22,7 +22,14 @@ import Foundation
         expect(AskTopic.guide("where was that?", after: .lastLogged) == .lastSite, "Chat keeps the previous dose topic")
         expect(AskTopic.guide("and for Example Plus?", after: .lastLogged) == .lastLogged, "Follow-up changes the peptide")
         expect(AskTopic.guide("how much should I inject?", after: nil) == .medical, "Dosing questions use the clinical boundary")
+        expect(AskTopic.guide("What dosage of BPC-157?", after: nil) == .medical, "Dosage questions route to medical boundary")
+        expect(AskTopic.guide("How much BAC water to add to a 5mg vial?", after: nil) == .medical, "Reconstitution math routes to medical before vaultHelp")
+        expect(AskTopic.guide("What is the best site for my shot?", after: nil) == .medical, "Site recommendations route to medical before sitesHelp")
+        expect(AskTopic.guide("I have redness and swelling", after: nil) == .medical, "Symptoms route to medical boundary")
+        expect(AskTopic.guide("I missed a dose, can I double up?", after: nil) == .medical, "Missed-dose doubling routes to medical boundary")
         expect(AskTopic.guide("I’m gasping for air", after: .lastLogged) == .urgent, "Immediate breathing difficulty receives emergency guidance")
+        expect(AskTopic.guide("I have chest pain and throat swelling", after: nil) == .urgent, "Chest pain and throat swelling receive emergency guidance")
+        expect(AskTopic.guide("I think I have anaphylaxis", after: nil) == .urgent, "Anaphylaxis receives emergency guidance")
         expect(AskTopic.guide("capital of France?", after: nil) == .unknown, "Unrelated question stays unanswered")
         expect(AskTopic.mentionedPeptide(in: "last dose of example plus?", journal: chatJournal) == otherItem.id, "Matches full saved names")
         expect(AskTopic.lastLogged.reply(in: chatJournal, at: now).contains("was Example Plus"), "Latest taken log wins")
@@ -39,6 +46,12 @@ import Foundation
 
         let clinicalReply = try await AskService.answer("What dose should I take?", previous: .lastLogged, online: false, accountID: nil)
         expect(clinicalReply.topic == .medical && clinicalReply.mode == .guide, "Sensitive question is handled locally before inference")
+        expect(AskService.endpoint(from: [:]) == nil, "Missing Ask URL stays disabled")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": "$(ALONG_ASK_URL)"]) == nil, "Unexpanded Ask URL macro stays disabled")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": "https://example.com/ask"]) == nil, "Placeholder Ask URL stays disabled")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": "http://api.along.app/ask"]) == nil, "Non-HTTPS Ask URL stays disabled")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": "https://localhost/ask"]) == nil, "Localhost Ask URL stays disabled")
+        expect(AskService.endpoint(from: ["ALONG_ASK_URL": " https://api.along.app/ask "])?.absoluteString == "https://api.along.app/ask", "Valid public HTTPS Ask URL resolves cleanly")
 
         // Schedules
         expect(ProtocolSchedule.weekday(of: "2026-11-04") == 4, "Day keys resolve to the right weekday")
@@ -182,6 +195,7 @@ import Foundation
         expect(insight.headline.lowercased().contains("weight") || insight.detail.lowercased().contains("preview"), "Goal-aware copy stays non-clinical")
 
         expect(!DoseLog(peptideID: daily.id, dayKey: "2026-11-09", takenAt: now).isValid(now: now), "Future dose days are rejected")
+        expect(!DoseLog(peptideID: daily.id, dayKey: "2026-10-20", takenAt: now).isValid(now: now), "Implausible dayKey far from takenAt is rejected")
         expect(!DoseLog(peptideID: daily.id, dayKey: "2026-11-04", takenAt: now, note: String(repeating: "a", count: 501)).isValid(now: now), "Oversized dose notes are rejected")
 
         // Persistence and backup

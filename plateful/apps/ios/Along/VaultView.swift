@@ -66,7 +66,7 @@ struct VaultView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            DaybookTitle(title: "Vault", motif: .file, titleID: "vault.title")
+            DaybookTitle(title: "Vault", motif: .file, titleID: "vault.title", showMotif: false)
             Button { sheet = .add } label: {
                 Label("Add", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(Daybook.onCobalt)
@@ -137,7 +137,8 @@ struct VaultView: View {
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 layout(spacing: 16) {
-                    DaybookArt(motif: .file, size: 62)
+                    VialDrawing(fraction: total > 0 ? left / total : 0, tint: vial.displayColor.color)
+                        .frame(width: 40, height: 70)
                     VStack(alignment: .leading, spacing: 4) {
                         nameLine(vial.peptideName, color: vial.displayColor, sample: vial.isSample)
                         amountLine(left: left, total: total)
@@ -247,7 +248,8 @@ struct VaultView: View {
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
                 layout(spacing: 16) {
-                    DaybookArt(motif: .file, size: 62)
+                    BacBottleDrawing(fraction: bottle.sizeML > 0 ? left / bottle.sizeML : 0)
+                        .frame(width: 44, height: 68)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             Image(systemName: "drop.fill").font(.caption).foregroundStyle(VaultArt.bacCap)

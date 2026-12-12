@@ -136,6 +136,7 @@ struct DoseSheet: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .sensoryFeedback(.success, trigger: saveFeedback)
+        .sensoryFeedback(.warning, trigger: confirmDelete) { _, presented in presented }
         .onAppear(perform: prefill)
         .fullScreenCover(isPresented: $showSitePicker) {
             InjectionSitePicker(
@@ -284,7 +285,10 @@ struct DoseSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 cardLabel("Amount", trailing: peptide?.amount == nil ? "Optional" : nil)
-                HStack(spacing: 10) {
+                let amountLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                amountLayout {
                     TextField("Amount", text: $amountText)
                         .keyboardType(.decimalPad)
                         .focused($focused)
@@ -311,7 +315,7 @@ struct DoseSheet: View {
                         }
                         .foregroundStyle(Daybook.ink)
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 54)
+                        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54, alignment: .leading)
                         .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -341,10 +345,23 @@ struct DoseSheet: View {
                 if !dynamicTypeSize.isAccessibilitySize {
                     Spacer(minLength: 8)
                 }
-                DatePicker("Time taken", selection: $takenAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                if let scheduledSlot = slot, !scheduledSlot.isExtra {
+                    let range = scheduledTimeRange(for: scheduledSlot.dayKey)
+                    DatePicker(
+                        "Time taken",
+                        selection: anchoredTakenAtBinding(for: scheduledSlot.dayKey, range: range),
+                        in: range,
+                        displayedComponents: .hourAndMinute
+                    )
                     .labelsHidden()
                     .tint(Daybook.cobalt)
                     .accessibilityIdentifier("dose.time")
+                } else {
+                    DatePicker("Time taken", selection: $takenAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                        .labelsHidden()
+                        .tint(Daybook.cobalt)
+                        .accessibilityIdentifier("dose.time")
+                }
             }
         }
         .padding(16)
@@ -442,6 +459,31 @@ struct DoseSheet: View {
 
     private static func format(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) }
 
+    private func scheduledTimeRange(for dayKey: String) -> ClosedRange<Date> {
+        let calendar = Calendar.current
+        let anchor = DayIdentity.date(for: dayKey) ?? .now
+        let startOfDay = calendar.startOfDay(for: anchor)
+        let endOfDay = calendar.date(byAdding: DateComponents(day: 1, second: -1), to: startOfDay) ?? anchor
+        if dayKey == store.todayKey {
+            let upper = max(startOfDay, min(endOfDay, .now))
+            return startOfDay...upper
+        }
+        return startOfDay...endOfDay
+    }
+
+    private func anchoredTakenAtBinding(for dayKey: String, range: ClosedRange<Date>) -> Binding<Date> {
+        Binding(
+            get: { min(max(takenAt, range.lowerBound), range.upperBound) },
+            set: { picked in
+                let calendar = Calendar.current
+                let parts = calendar.dateComponents([.hour, .minute], from: picked)
+                let anchor = DayIdentity.date(for: dayKey) ?? picked
+                let combined = calendar.date(bySettingHour: parts.hour ?? 8, minute: parts.minute ?? 0, second: 0, of: anchor) ?? anchor
+                takenAt = min(max(combined, range.lowerBound), range.upperBound)
+            }
+        )
+    }
+
     private func prefill() {
         switch mode {
         case .slot(let slot):
@@ -471,7 +513,18 @@ struct DoseSheet: View {
         log.peptideID = peptideID
         log.dayKey = dayKey
         log.status = status
-        log.takenAt = min(takenAt, .now)
+        let clampedTakenAt: Date
+        if let slot, !slot.isExtra {
+            let range = scheduledTimeRange(for: slot.dayKey)
+            let calendar = Calendar.current
+            let parts = calendar.dateComponents([.hour, .minute], from: takenAt)
+            let anchor = DayIdentity.date(for: slot.dayKey) ?? takenAt
+            let combined = calendar.date(bySettingHour: parts.hour ?? 8, minute: parts.minute ?? 0, second: 0, of: anchor) ?? anchor
+            clampedTakenAt = min(max(combined, range.lowerBound), range.upperBound)
+        } else {
+            clampedTakenAt = min(takenAt, .now)
+        }
+        log.takenAt = clampedTakenAt
         log.amount = status == .taken ? amount : nil
         log.unit = unit
         log.spot = status == .taken ? spot : nil

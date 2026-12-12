@@ -41,7 +41,7 @@ import UserNotifications
     }
 
     var isScheduled: Bool {
-        let expected = Set(ReminderPlanner.schedules(for: preferences, sources: sources).map(\.id))
+        let expected = Set(ReminderPlanner.schedules(for: preferences, sources: sources, batchExpiries: batchExpiries).map(\.id))
         return deliveryEnabled && permission.canSchedule && !expected.isEmpty && expected == scheduledIDs
     }
 
@@ -49,7 +49,7 @@ import UserNotifications
         if !deliveryEnabled { return "Reminders are disabled in this development preview." }
         if !readablePreferences { return "Reminder settings need attention." }
         if !preferences.isEnabled { return "Dose reminders are off." }
-        if sources.isEmpty { return "Add a peptide to your protocol to schedule dose reminders." }
+        if sources.isEmpty && batchExpiries.isEmpty { return "Add a peptide to your protocol to schedule dose reminders." }
         if permission == .denied { return "Notifications are off in iOS Settings." }
         if !hasRefreshed { return "Checking notification settings…" }
         if isScheduled {
@@ -83,12 +83,13 @@ import UserNotifications
             return false
         }
         guard preferences.isEnabled else { return false }
-        return await save(preferences, sources: sources, batchExpiries: batchExpiries)
+        return await save(preferences, sources: sources, batchExpiries: batchExpiries, allowPrompt: false)
     }
 
     /// Invoke only from an explicit user action, such as Save reminders.
     @discardableResult func save(_ requested: ReminderPreferences, sources: [DoseReminderSource]? = nil,
-                                 batchExpiries: [BatchExpiryReminderSource]? = nil) async -> Bool {
+                                 batchExpiries: [BatchExpiryReminderSource]? = nil,
+                                 allowPrompt: Bool = true) async -> Bool {
         if let sources { self.sources = sources }
         if let batchExpiries { self.batchExpiries = batchExpiries }
         guard deliveryEnabled else {
@@ -124,6 +125,12 @@ import UserNotifications
         }
         var state = await client.state()
         if state.permission == .notDetermined {
+            guard allowPrompt else {
+                permission = state.permission
+                scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
+                hasRefreshed = true
+                return false
+            }
             do { _ = try await client.requestPermission() }
             catch { message = "iOS couldn’t open the notification permission request. Please try again."; return false }
             state = await client.state()

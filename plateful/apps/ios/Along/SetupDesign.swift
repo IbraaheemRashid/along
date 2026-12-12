@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// First-run setup uses the same Daybook paper, ink and cobalt as the rest of Along.
@@ -152,6 +153,7 @@ struct SetupPressStyle: ButtonStyle {
 }
 
 struct SetupPrimaryButton: View {
+    @Environment(\.alongReducedMotion) private var reduceMotion
     var title: String
     var symbol: String?
     var enabled = true
@@ -172,7 +174,7 @@ struct SetupPrimaryButton: View {
         }
         .buttonStyle(SetupPressStyle())
         .disabled(!enabled)
-        .animation(DaybookMotion.out(0.15), value: enabled)
+        .animation(reduceMotion ? nil : DaybookMotion.out(0.15), value: enabled)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -226,6 +228,7 @@ struct SheetCloseButton: View {
 }
 
 struct SetupProgressBar: View {
+    @Environment(\.alongReducedMotion) private var reduceMotion
     var progress: Double
     var body: some View {
         GeometryReader { proxy in
@@ -235,7 +238,7 @@ struct SetupProgressBar: View {
             }
         }
         .frame(height: 4)
-        .animation(DaybookMotion.out(0.22), value: progress)
+        .animation(reduceMotion ? nil : DaybookMotion.out(0.22), value: progress)
         .accessibilityElement().accessibilityLabel("Setup progress").accessibilityValue("\(Int(progress * 100)) percent")
     }
 }
@@ -252,7 +255,6 @@ struct SetupUnitToggle: View {
             segment(right, active: isRight) { choose(true) }
         }
         .padding(3).background(SetupTheme.tile, in: Capsule())
-        .frame(width: 240)
         .sensoryFeedback(.selection, trigger: isRight)
     }
     private func choose(_ right: Bool) {
@@ -262,8 +264,13 @@ struct SetupUnitToggle: View {
     }
     private func segment(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(.subheadline, weight: .medium)).foregroundStyle(active ? SetupTheme.ink : SetupTheme.muted)
-                .frame(maxWidth: .infinity, minHeight: 36)
+            Text(title)
+                .font(.system(.subheadline, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .foregroundStyle(active ? Daybook.cobalt : SetupTheme.muted)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, minHeight: 40)
                 .background {
                     if active {
                         Capsule().fill(SetupTheme.surface)
@@ -418,19 +425,19 @@ struct SetupChip: View {
             HStack(spacing: 6) {
                 if let dot {
                     Circle().fill(dot).frame(width: 10, height: 10)
-                        .overlay(Circle().strokeBorder(selected ? SetupTheme.inverseInk.opacity(0.9) : .clear, lineWidth: 1.5))
+                        .overlay(Circle().strokeBorder(selected ? Daybook.onCobalt.opacity(0.9) : .clear, lineWidth: 1.5))
                         .accessibilityHidden(true)
                     if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
                 } else {
                     Image(systemName: selected ? "checkmark" : (leading ?? "plus")).font(.system(size: 12, weight: .bold))
                 }
                 Text(title).font(.system(.subheadline, weight: .medium)).lineLimit(typeSize.isAccessibilitySize ? nil : 1).layoutPriority(1)
-                if let detail { Text(detail).font(.caption).foregroundStyle(selected ? SetupTheme.inverseInk.opacity(0.7) : SetupTheme.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
+                if let detail { Text(detail).font(.caption).foregroundStyle(selected ? Daybook.onCobalt.opacity(0.75) : SetupTheme.muted).lineLimit(typeSize.isAccessibilitySize ? nil : 1) }
             }
-            .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
+            .foregroundStyle(selected ? Daybook.onCobalt : SetupTheme.ink)
             .padding(.horizontal, 14).frame(minHeight: 44)
-            .background(selected ? SetupTheme.ink : SetupTheme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? SetupTheme.ink : SetupTheme.border))
+            .background(selected ? Daybook.cobalt : SetupTheme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? Daybook.cobalt : SetupTheme.border))
             .contentShape(Capsule())
         }
         .buttonStyle(SetupPressStyle())
@@ -456,6 +463,7 @@ struct SetupSignInSheet: View {
     var onSignedIn: (() -> Void)? = nil
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var email = ""
     @State private var password = ""
     @State private var showEmailForm = false
@@ -483,13 +491,20 @@ struct SetupSignInSheet: View {
                             .multilineTextAlignment(.center)
                             .accessibilityIdentifier("setup.sign-in.unavailable")
                     } else {
-                        provider("Sign in with Apple", identifier: "apple", filled: true) {
-                            Image(systemName: "apple.logo").font(.system(size: 19, weight: .medium))
-                        } action: {
+                        Button {
                             Task {
                                 if let id = await auth.signInWithApple(), auth.user?.id == id { onSignedIn?(); dismiss() }
                             }
+                        } label: {
+                            SignInWithAppleButton(.signIn, onRequest: { _ in }, onCompletion: { _ in })
+                                .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                                .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+                                .clipShape(Capsule())
+                                .allowsHitTesting(false)
                         }
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityLabel("Sign in with Apple")
+                        .accessibilityIdentifier("setup.sign-in.apple")
                         provider("Sign in with Google", identifier: "google", filled: false) {
                             Text("G").font(.system(size: 19, weight: .bold, design: .rounded))
                                 .foregroundStyle(LinearGradient(colors: [Color(red: 0.26, green: 0.52, blue: 0.96), Color(red: 0.92, green: 0.26, blue: 0.21), Color(red: 0.98, green: 0.74, blue: 0.02), Color(red: 0.2, green: 0.66, blue: 0.33)], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -510,9 +525,9 @@ struct SetupSignInSheet: View {
                             Button(action: submitEmail) {
                                 Text(auth.isBusy ? "Please wait…" : "Continue")
                                     .font(.system(.body, weight: .semibold))
-                                    .foregroundStyle(SetupTheme.inverseInk)
+                                    .foregroundStyle(Daybook.onCobalt)
                                     .frame(maxWidth: .infinity, minHeight: 48)
-                                    .background(SetupTheme.ink, in: Capsule())
+                                    .background(Daybook.cobalt, in: Capsule())
                             }
                             .disabled(auth.isBusy)
                             .accessibilityIdentifier("setup.sign-in.email.submit")
@@ -542,7 +557,7 @@ struct SetupSignInSheet: View {
                 .padding(.bottom, 6)
             }
         }
-        .background(SetupTheme.surface)
+        .background(Daybook.paper)
         .ignoresSafeArea(.keyboard)
         .alongKeyboardDismiss()
         .presentationDetents([.large])
@@ -590,9 +605,8 @@ struct WeekdayPicker: View {
         if typeSize.isAccessibilitySize {
             VStack(spacing: 4) { dayButtons }
         } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) { dayButtons }.fixedSize(horizontal: true, vertical: false)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) { dayButtons }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                dayButtons
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -610,9 +624,11 @@ struct WeekdayPicker: View {
             } label: {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(selected ? SetupTheme.inverseInk : SetupTheme.ink)
-                    .frame(minWidth: max(44, dayWidth), maxWidth: .infinity, minHeight: 44)
-                    .background(selected ? SetupTheme.ink : SetupTheme.tile, in: Capsule())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(selected ? Daybook.onCobalt : SetupTheme.ink)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(selected ? Daybook.cobalt : SetupTheme.tile, in: Capsule())
                     .contentShape(Rectangle())
             }
             .buttonStyle(SetupPressStyle())

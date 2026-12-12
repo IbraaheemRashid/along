@@ -12,6 +12,8 @@ struct ProgressWeightView: View {
     let mode: Mode
     @Environment(JournalStore.self) private var store
     @State private var period: WeightTrend.Period = .month
+    @State private var showAllWeighIns = false
+    @State private var pendingDelete: WeightEntry?
 
     var body: some View {
         let trend = WeightTrend(entries: store.journal.weights, period: period, ending: store.referenceDate)
@@ -36,31 +38,50 @@ struct ProgressWeightView: View {
                 SetupPrimaryButton(title: "Log weight", symbol: "plus", identifier: "progress.weight.log", action: logWeight)
                 if !trend.readings.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        AppSectionTitle(
-                            title: "Recent weigh-ins",
-                            trailing: "\(trend.readings.count) \(trend.readings.count == 1 ? "entry" : "entries")"
-                        )
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Recent weigh-ins")
+                                .font(.system(.headline, weight: .semibold))
+                                .foregroundStyle(Daybook.ink)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            if trend.readings.count > 5 {
+                                Button { showAllWeighIns = true } label: {
+                                    Text("See all")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Daybook.cobalt)
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(SetupPressStyle())
+                            } else {
+                                Text("\(trend.readings.count) \(trend.readings.count == 1 ? "entry" : "entries")")
+                                    .font(.subheadline)
+                                    .foregroundStyle(SetupTheme.muted)
+                            }
+                        }
                         VStack(spacing: 0) {
                             ForEach(Array(trend.readings.suffix(5).reversed().enumerated()), id: \.element.id) { index, reading in
                                 if index > 0 { Divider().overlay(Daybook.edge) }
-                                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                    Text(reading.entry.dateText())
-                                        .font(.subheadline)
-                                        .foregroundStyle(Daybook.muted)
-                                        .monospacedDigit()
-                                    Spacer()
-                                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                        Text(unit.display(reading.entry.kilograms), format: .number.precision(.fractionLength(1)))
-                                            .font(.body.weight(.semibold))
-                                            .foregroundStyle(Daybook.ink)
-                                            .monospacedDigit()
-                                        Text(unit.rawValue)
-                                            .font(.footnote.weight(.medium))
-                                            .foregroundStyle(Daybook.muted)
+                                weighInRow(reading, unit: unit)
+                            }
+                            if trend.readings.count > 5 {
+                                Divider().overlay(Daybook.edge)
+                                Button { showAllWeighIns = true } label: {
+                                    HStack {
+                                        Text("See all \(trend.readings.count) weigh-ins")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(Daybook.cobalt)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Daybook.cobalt)
+                                            .accessibilityHidden(true)
                                     }
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.vertical, 14)
-                                .accessibilityElement(children: .combine)
+                                .buttonStyle(SetupPressStyle())
+                                .accessibilityIdentifier("progress.weight.see-all")
                             }
                         }
                         .padding(.horizontal, 18).padding(.vertical, 2)
@@ -69,7 +90,179 @@ struct ProgressWeightView: View {
                     }
                 }
             }
+            .sensoryFeedback(.warning, trigger: pendingDelete != nil) { _, isPresented in isPresented }
+            .confirmationDialog(
+                "Delete this weigh-in?",
+                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let entry = pendingDelete {
+                        store.removeWeight(entry.id)
+                    }
+                    pendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: {
+                if let entry = pendingDelete {
+                    Text("\(entry.dateText()) · \(unit.display(entry.kilograms).formatted(.number.precision(.fractionLength(1)))) \(unit.rawValue) will be removed from your log.")
+                }
+            }
+            .sheet(isPresented: $showAllWeighIns) {
+                WeightHistorySheet(unit: unit)
+            }
         }
+    }
+
+    private func weighInRow(_ reading: WeightTrend.Reading, unit: WeightUnit) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(reading.entry.dateText())
+                    .font(.subheadline)
+                    .foregroundStyle(Daybook.muted)
+                    .monospacedDigit()
+                Spacer()
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(unit.display(reading.entry.kilograms), format: .number.precision(.fractionLength(1)))
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Daybook.ink)
+                        .monospacedDigit()
+                    Text(unit.rawValue)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Daybook.muted)
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            Button {
+                pendingDelete = reading.entry
+            } label: {
+                Image(systemName: "trash")
+                    .font(.footnote)
+                    .foregroundStyle(Daybook.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityLabel("Delete weigh-in from \(reading.entry.dateText())")
+        }
+        .padding(.vertical, 4)
+        .contextMenu {
+            Button(role: .destructive) {
+                pendingDelete = reading.entry
+            } label: {
+                Label("Delete weigh-in", systemImage: "trash")
+            }
+        }
+    }
+}
+
+private struct WeightHistorySheet: View {
+    let unit: WeightUnit
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var pendingDelete: WeightEntry?
+
+    private var entries: [WeightEntry] {
+        store.journal.weights.sorted {
+            let lhs = DayIdentity.displayDate(key: $0.dateKey, rawDate: $0.date)
+            let rhs = DayIdentity.displayDate(key: $1.dateKey, rawDate: $1.date)
+            return lhs > rhs
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if entries.isEmpty {
+                        AppCard(padding: 20) {
+                            Text("No weigh-ins recorded.")
+                                .font(.subheadline)
+                                .foregroundStyle(Daybook.muted)
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                if index > 0 { Divider().overlay(Daybook.edge) }
+                                HStack(alignment: .center, spacing: 8) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                        Text(entry.dateText())
+                                            .font(.subheadline)
+                                            .foregroundStyle(Daybook.muted)
+                                            .monospacedDigit()
+                                        Spacer()
+                                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                                            Text(unit.display(entry.kilograms), format: .number.precision(.fractionLength(1)))
+                                                .font(.body.weight(.semibold))
+                                                .foregroundStyle(Daybook.ink)
+                                                .monospacedDigit()
+                                            Text(unit.rawValue)
+                                                .font(.footnote.weight(.medium))
+                                                .foregroundStyle(Daybook.muted)
+                                        }
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                    Button {
+                                        pendingDelete = entry
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.footnote)
+                                            .foregroundStyle(Daybook.muted)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(SetupPressStyle())
+                                    .accessibilityLabel("Delete weigh-in from \(entry.dateText())")
+                                }
+                                .padding(.vertical, 4)
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        pendingDelete = entry
+                                    } label: {
+                                        Label("Delete weigh-in", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 4)
+                        .daybookCard(radius: 22)
+                    }
+                }
+                .padding(20)
+            }
+            .scrollIndicators(.hidden)
+            .appBackground()
+            .navigationTitle("All weigh-ins")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sensoryFeedback(.warning, trigger: pendingDelete != nil) { _, isPresented in isPresented }
+            .confirmationDialog(
+                "Delete this weigh-in?",
+                isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let entry = pendingDelete {
+                        store.removeWeight(entry.id)
+                    }
+                    pendingDelete = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: {
+                if let entry = pendingDelete {
+                    Text("\(entry.dateText()) · \(unit.display(entry.kilograms).formatted(.number.precision(.fractionLength(1)))) \(unit.rawValue) will be removed from your log.")
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
     }
 }
 
@@ -363,6 +556,7 @@ struct ProgressNotesView: View {
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
             }
+            SetupPrimaryButton(title: "New note", symbol: "square.and.pencil", identifier: "progress.notes.new") { editor = .new(peptideID: filter) }
             let list = items
             if list.isEmpty {
                 AppCard(padding: 20) {
@@ -372,7 +566,7 @@ struct ProgressNotesView: View {
                             Text(filter == nil ? "No notes yet" : "No notes for this peptide")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Daybook.ink)
-                            Text(filter == nil ? "Notes you write here, and notes you add to a dose, appear in one place." : "Add a note below or attach one to any dose entry.")
+                            Text(filter == nil ? "Notes you write here, and notes you add to a dose, appear in one place." : "Add a note above or attach one to any dose entry.")
                                 .font(.footnote)
                                 .foregroundStyle(Daybook.muted)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -385,7 +579,6 @@ struct ProgressNotesView: View {
                     ForEach(list) { item in row(item) }
                 }
             }
-            SetupPrimaryButton(title: "New note", symbol: "square.and.pencil", identifier: "progress.notes.new") { editor = .new(peptideID: filter) }
         }
         .sheet(item: $editor) { NoteEditorSheet(mode: $0) }
         .sheet(item: $doseEditor) { DoseSheet(mode: $0) }
@@ -467,6 +660,7 @@ struct NoteEditorSheet: View {
     @State private var date = Date.now
     @State private var confirmDelete = false
     @State private var loaded = false
+    @State private var saveFeedback = 0
     @FocusState private var focused: Bool
 
     private var existing: JournalNote? { if case .edit(let note) = mode { note } else { nil } }
@@ -490,7 +684,7 @@ struct NoteEditorSheet: View {
                             .accessibilityIdentifier("note.text")
                     }
                     .padding(12)
-                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .daybookCard(radius: 18)
                     Text("\(text.count)/\(JournalNote.textLimit)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(text.count > JournalNote.textLimit ? Color.red.opacity(0.85) : Daybook.muted)
@@ -525,13 +719,19 @@ struct NoteEditorSheet: View {
                     note.text = trimmed
                     note.peptideID = peptideID
                     note.dateKey = DayIdentity.key(for: date) ?? ""
-                    if store.saveNote(note) { dismiss() }
+                    if store.saveNote(note) {
+                        saveFeedback += 1
+                        dismiss()
+                    }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 10)
-                .background(SetupTheme.surface)
+                .background(Daybook.paper)
             }
-            .background(SetupTheme.surface)
+            .scrollIndicators(.hidden)
+            .appBackground()
             .alongKeyboardDismiss()
+            .sensoryFeedback(.success, trigger: saveFeedback)
+            .sensoryFeedback(.warning, trigger: confirmDelete) { _, isPresented in isPresented }
             .navigationTitle(existing == nil ? "New note" : "Edit note").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier("note.cancel") } }
             .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -543,6 +743,8 @@ struct NoteEditorSheet: View {
             } message: { Text("It will be removed from your notes and your backups.") }
         }
         .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -562,7 +764,7 @@ struct NoteEditorSheet: View {
             control()
         }
         .padding(.horizontal, 18).frame(minHeight: 56)
-        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .daybookCard(radius: 18)
     }
 }
 

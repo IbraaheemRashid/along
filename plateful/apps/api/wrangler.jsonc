@@ -11,22 +11,61 @@
     "DEMO_MODE": "true",
     "LOCAL_JOURNAL_STORAGE": "false",
     "WAITLIST_ENABLED": "false",
-    "WEB_ORIGIN": "http://localhost:5173"
+    "WEB_ORIGIN": "http://localhost:5173",
+    "APPLE_TEAM_ID": "",
+    "APPLE_BUNDLE_ID": "dev.along.prototype"
   },
   "env": {
     "staging": {
       "name": "along-api-staging",
       "workers_dev": false,
-      "vars": { "APP_ENV": "staging", "DEMO_MODE": "false", "WAITLIST_ENABLED": "false" }
-      // After account setup, add a staging-only D1 DB binding with migrations_dir:
-      // "d1_databases": [{"binding":"DB","database_name":"along-staging","database_id":"<real-id>","migrations_dir":"migrations"}]
+      "vars": {
+        "APP_ENV": "staging",
+        "DEMO_MODE": "false",
+        "LOCAL_JOURNAL_STORAGE": "false",
+        "WAITLIST_ENABLED": "false",
+        "WAITLIST_COLLECTION_APPROVED": "false",
+        "TINYBIRD_ENABLED": "false",
+        "TINYBIRD_API_URL": "",
+        "TINYBIRD_DATASOURCE": "along_events_staging",
+        "ASK_ENABLED": "false",
+        "AI_GATEWAY_BODY_LOGGING_DISABLED": "false",
+        "APPLE_TEAM_ID": "",
+        "APPLE_BUNDLE_ID": "dev.along.prototype"
+      }
+      // After Cloudflare account setup, populate secrets with `wrangler secret put --env staging`:
+      //   TINYBIRD_APPEND_TOKEN, OPENROUTER_API_KEY, AI_GATEWAY_TOKEN,
+      //   FIREBASE_WEB_API_KEY, TURNSTILE_SECRET, SUPERWALL_WEBHOOK_SECRET, STRIPE_WEBHOOK_SECRET
+      // Add a staging-only D1 binding with migrations_dir (never commit placeholder IDs):
+      // "d1_databases": [{"binding":"DB","database_name":"along-staging","database_id":"<staging-d1-id>","migrations_dir":"migrations"}]
+      // Bind a per-member rate limiter for Ask Along when enabling ASK_ENABLED=true:
+      // "ratelimits": [{"name":"ASK_LIMIT","namespace_id":"<staging-ratelimit-ns>","simple":{"limit":12,"period":60}}]
       // Enable a daily cron only together with approved waitlist collection:
       // "triggers": {"crons":["0 3 * * *"]}
     },
     "production": {
       "name": "along-api-production-disabled",
       "workers_dev": false,
-      "vars": { "APP_ENV": "production", "DEMO_MODE": "false", "WAITLIST_ENABLED": "false" }
+      "vars": {
+        "APP_ENV": "production",
+        "DEMO_MODE": "false",
+        "LOCAL_JOURNAL_STORAGE": "false",
+        "WAITLIST_ENABLED": "false",
+        "WAITLIST_COLLECTION_APPROVED": "false",
+        "TINYBIRD_ENABLED": "false",
+        "TINYBIRD_API_URL": "",
+        "TINYBIRD_DATASOURCE": "along_events",
+        "ASK_ENABLED": "false",
+        "AI_GATEWAY_BODY_LOGGING_DISABLED": "false",
+        "APPLE_TEAM_ID": "",
+        "APPLE_BUNDLE_ID": "dev.along.prototype"
+      }
+      // Production remains disabled until staging checks, legal pages, and security review complete.
+      // Configure production-only D1, ASK_LIMIT rate limiter, WEB_ORIGIN, APPLE_TEAM_ID,
+      // APPLE_BUNDLE_ID, and Worker secrets separately from staging:
+      // "d1_databases": [{"binding":"DB","database_name":"along-production","database_id":"<production-d1-id>","migrations_dir":"migrations"}]
+      // "ratelimits": [{"name":"ASK_LIMIT","namespace_id":"<production-ratelimit-ns>","simple":{"limit":12,"period":60}}]
+      // "triggers": {"crons":["0 3 * * *"]}
     }
   }
 }
