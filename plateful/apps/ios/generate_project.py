@@ -149,9 +149,9 @@ for scope in ["project", "target"]:
                     ' ALONG_BILLING_MONTHLY_PRODUCT_ID = "dev.along.membership.monthly";'
                     ' ALONG_SUPERWALL_PUBLIC_KEY = "pk_local_storekit";'
                     ' ALONG_BILLING_ENTITLEMENT_ID = "along.membership";'
-                    ' ALONG_TERMS_URL = "https://propernoun.studio/legal/terms";'
-                    ' ALONG_PRIVACY_URL = "https://propernoun.studio/legal/privacy";'
-                    ' ALONG_EULA_URL = "https://propernoun.studio/legal/eula";'
+                    ' ALONG_TERMS_URL = "https://ibraaheemrashid.github.io/along/terms";'
+                    ' ALONG_PRIVACY_URL = "https://ibraaheemrashid.github.io/along/privacy";'
+                    ' ALONG_EULA_URL = "https://ibraaheemrashid.github.io/along/eula";'
                 )
         else:
             settings += ' SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";'
