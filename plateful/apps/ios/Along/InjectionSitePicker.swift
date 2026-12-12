@@ -41,7 +41,9 @@ struct InjectionSitePicker: View {
             footer
                 .animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.out(0.22), value: model.focusedArea?.id)
         }
-        .background(SetupTheme.surface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Read-only history sits inside a card, so it takes the card's surface.
+        .background((isReview ? Daybook.surface : Daybook.paper).ignoresSafeArea(edges: isReview ? [] : .all))
         .onAppear {
             model.reduceMotion = reduceMotion
             if let initial {
@@ -80,11 +82,11 @@ struct InjectionSitePicker: View {
                         }
                         .accessibilityIdentifier("site.cancel")
                         Spacer()
-                        Button("Skip") { onFinish(nil) }
+                        Button(initial == nil ? "Skip" : "Clear site") { onFinish(nil) }
                             .font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.muted)
                             .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityHint("Log this dose without a site")
-                            .accessibilityIdentifier("site.skip")
+                            .accessibilityHint(initial == nil ? "Log this dose without a site" : "Removes the site from this dose")
+                            .accessibilityIdentifier(initial == nil ? "site.skip" : "site.clear")
                     }
                 }
                 HStack(spacing: 8) {
@@ -255,7 +257,7 @@ struct InjectionSitePicker: View {
                     Text(isReview ? "Drag to rotate" : "Drag to rotate · tap an area").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
                 Text(isReview
-                     ? "Heat shows where you’ve logged, from your own history. Tap an area to see its spots. Along never picks a site for you."
+                     ? "Your log history only. Along never picks a site for you."
                      : isDemo
                      ? "This is the same map you’ll use when logging a dose. Heat builds from your own history — Along never chooses a site for you."
                      : "Optional. Heat shows where you’ve logged recently so you can rotate sites yourself — Along never picks one for you.")

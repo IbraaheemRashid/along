@@ -37,9 +37,39 @@ struct PeptideEditor: View {
     @State private var pickedColor: PeptideColor?
     @State private var confirmRemove = false
     @State private var saveFeedback = 0
+    @State private var browsesAll = false
+    @State private var showsMoreDetails = false
+    @State private var initialForm: FormValues?
     @FocusState private var focused: Field?
 
     private enum Field { case name, search, amount, note }
+
+    /// What saving would write, compared with the opening values to protect edits.
+    private struct FormValues: Equatable {
+        var name, amountText, note: String
+        var unit: DoseUnit
+        var kind: DoseSchedule.Kind
+        var weekdays: Set<Int>
+        var intervalDays: Int
+        var times: [DoseTime]
+        var startKey: String
+        var batchExpiryKey: String?
+        var isPaused, allowsReminders: Bool
+        var color: PeptideColor?
+    }
+    private var formValues: FormValues {
+        FormValues(name: name, amountText: amountText, note: note, unit: unit, kind: kind, weekdays: weekdays,
+                   intervalDays: intervalDays, times: times, startKey: startKey,
+                   batchExpiryKey: tracksBatchExpiry ? DayIdentity.key(for: batchExpiryDate) : nil,
+                   isPaused: isPaused, allowsReminders: allowsReminders, color: pickedColor)
+    }
+    private var hasUnsavedChanges: Bool { initialForm.map { $0 != formValues } ?? false }
+
+    /// A short neutral shortlist. Search always covers the whole library.
+    private static let starterNames = ["Semaglutide", "Tirzepatide", "Retatrutide", "BPC-157", "TB-500", "GHK-Cu", "Ipamorelin", "CJC-1295"]
+    private var starters: [Peptide] {
+        Self.starterNames.compactMap { name in Peptide.library.first { $0.name == name } }
+    }
 
     private var editing: TrackedPeptide? { if case .edit(let peptide) = mode { return peptide }; return nil }
     private var amount: Double? {
@@ -69,10 +99,11 @@ struct PeptideEditor: View {
         SetupDraft.validCompound(name.trimmingCharacters(in: .whitespacesAndNewlines))
             && amountIsValid && schedule.isValid && note.count <= TrackedPeptide.noteLimit
     }
-    /// The whole library when the search is empty, otherwise the matches.
+    /// The shortlist (or whole library) when the search is empty, otherwise the matches.
     private var rawMatches: [Peptide] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty ? Peptide.library : Peptide.matches(query)
+        if query.isEmpty { return browsesAll ? Peptide.library : starters }
+        return Peptide.matches(query)
     }
     /// Canonical matches that are already tracked in the person's protocol.
     private var alreadyTrackedMatches: [Peptide] {
@@ -87,54 +118,67 @@ struct PeptideEditor: View {
     private var displayColor: PeptideColor { pickedColor ?? .default(for: Peptide.category(for: name)) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if editing == nil { namePicker } else { nameField }
-                    if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        colorPicker
-                    }
-                    amountField
-                    scheduleKind
-                    if kind == .weekdays { weekdayPicker }
-                    if kind == .interval { intervalPicker }
-                    if kind != .unscheduled {
-                        timesPicker
-                        startPicker
-                        Toggle(isOn: $allowsReminders) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Remind me about this peptide")
-                                Text("Uses your dose reminder settings.").font(.caption).foregroundStyle(SetupTheme.muted)
-                            }
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        if editing == nil {
+                            namePicker
+                        } else {
+                            nameField
+                            pauseToggle
                         }
-                        .tint(Daybook.cobalt)
-                        .accessibilityIdentifier("peptide.reminders")
+                        amountField
+                        scheduleKind
+                        if kind == .weekdays { weekdayPicker }
+                        if kind == .interval { intervalPicker }
+                        if kind != .unscheduled {
+                            timesPicker
+                            startPicker
+                            Toggle(isOn: $allowsReminders) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Remind me about this peptide")
+                                    Text("Uses your dose reminder settings.").font(.caption).foregroundStyle(SetupTheme.muted)
+                                }
+                            }
+                            .tint(Daybook.cobalt)
+                            .accessibilityIdentifier("peptide.reminders")
+                        }
+                        if let editing, editing.schedule != schedule || editing.isPaused != isPaused || editing.startKey != startKey {
+                            DatePicker("Change applies from", selection: $effectiveDate, in: effectiveRange, displayedComponents: .date)
+                                .accessibilityIdentifier("peptide.effective-date")
+                        }
+                        moreDetails
+                        if editing != nil {
+                            Button(role: .destructive) { confirmRemove = true } label: {
+                                Text("Remove from protocol").font(.system(.body, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
+                            }.accessibilityIdentifier("peptide.remove")
+                        }
                     }
-                    if let editing, editing.schedule != schedule || editing.isPaused != isPaused || editing.startKey != startKey {
-                        DatePicker("Change applies from", selection: $effectiveDate, in: effectiveRange, displayedComponents: .date)
-                            .accessibilityIdentifier("peptide.effective-date")
-                    }
-                    batchExpiryField
-                    noteField
-                    if editing != nil {
-                        pauseToggle
-                        Button(role: .destructive) { confirmRemove = true } label: {
-                            Text("Remove from protocol").font(.system(.body, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
-                        }.accessibilityIdentifier("peptide.remove")
-                    }
+                    .padding(.horizontal, 22).padding(.vertical, 20)
                 }
-                .padding(.horizontal, 22).padding(.vertical, 20)
+                .scrollDismissesKeyboard(.interactively)
+                SetupPrimaryButton(title: editing == nil ? "Add to protocol" : "Save changes", enabled: canSave, identifier: "peptide.save", action: save)
+                    .padding(.horizontal, 22).padding(.vertical, 12)
             }
-            .scrollDismissesKeyboard(.interactively)
-            SetupPrimaryButton(title: editing == nil ? "Add to protocol" : "Save changes", enabled: canSave, identifier: "peptide.save", action: save)
-                .padding(.horizontal, 22).padding(.vertical, 12)
+            .appBackground()
+            .navigationTitle(editing == nil ? "Add a peptide" : "Edit peptide")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.accessibilityIdentifier("peptide.close")
+                }
+            }
+            .alongKeyboardDismiss()
         }
-        .background(SetupTheme.surface)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
+        .alongSheet(detents: [.large])
+        .interactiveDismissDisabled(hasUnsavedChanges)
         .sensoryFeedback(.success, trigger: saveFeedback)
-        .onAppear(perform: prefill)
+        .onAppear {
+            guard initialForm == nil else { return }
+            prefill()
+            initialForm = formValues
+        }
         .confirmationDialog("Remove \(name.isEmpty ? "this peptide" : name) from your protocol?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 if let editing, store.removePeptide(editing.id) {
@@ -145,15 +189,22 @@ struct PeptideEditor: View {
         } message: { Text("Its dose history is removed too. Export a backup first if you want to keep it.") }
     }
 
-    private var header: some View {
-        ZStack {
-            Text(editing == nil ? "Add a peptide" : "Edit peptide").font(.headline).foregroundStyle(SetupTheme.ink)
-            HStack {
-                Spacer()
-                SheetCloseButton(identifier: "peptide.close") { dismiss() }
+    private var moreDetails: some View {
+        DisclosureGroup(isExpanded: $showsMoreDetails) {
+            VStack(alignment: .leading, spacing: 22) {
+                if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    colorPicker
+                }
+                batchExpiryField
+                noteField
             }
+            .padding(.top, 16)
+        } label: {
+            label("More details")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityIdentifier("peptide.more-details")
         }
-        .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 8)
+        .tint(Daybook.ink)
     }
 
     private func label(_ text: String) -> some View {
@@ -214,9 +265,15 @@ struct PeptideEditor: View {
                         !peptide.name.localizedCaseInsensitiveContains(query)
                             && !peptide.category.localizedCaseInsensitiveContains(query)
                     }
+                    if query.isEmpty {
+                        Text(browsesAll ? "All peptides" : "Commonly tracked")
+                            .font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+                    }
                     SetupFlowLayout {
                         ForEach(matches) { peptide in
-                            SetupChip(title: peptide.name, detail: peptide.category, selected: false,
+                            SetupChip(title: peptide.name,
+                                      detail: Peptide.matchedAlias(for: peptide.name, query: query).map { "Matches \($0)" } ?? peptide.category,
+                                      selected: false,
                                       identifier: "peptide.pick.\(peptide.name)") {
                                 name = peptide.name; search = ""; focused = nil
                             }
@@ -228,6 +285,14 @@ struct PeptideEditor: View {
                             && SetupDraft.validCompound(query) {
                             SetupChip(title: "Add “\(query)”", selected: false, identifier: "peptide.pick.custom") { addCustomName() }
                         }
+                    }
+                    if query.isEmpty {
+                        Button(browsesAll ? "Show fewer" : "Browse all \(Peptide.library.count)") { browsesAll.toggle() }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.cobalt)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .accessibilityIdentifier("peptide.browse-all")
                     }
                 }
             } else {
@@ -320,7 +385,6 @@ struct PeptideEditor: View {
             Text("Optional. Enter the amount you use. Along never suggests a dose.")
                 .font(.caption).foregroundStyle(SetupTheme.muted)
         }
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = nil } } }
     }
 
     private var scheduleKind: some View {
@@ -328,13 +392,22 @@ struct PeptideEditor: View {
             label("Schedule")
             AlongChoice(
                 options: DoseSchedule.Kind.allCases.map { value in
-                    (value: value, title: value == .unscheduled ? "Set later" : value.title, identifier: "peptide.schedule.\(value.rawValue)")
+                    (value: value, title: shortTitle(value), identifier: "peptide.schedule.\(value.rawValue)")
                 },
                 selection: $kind,
                 fill: Daybook.cobalt,
                 activeInk: Daybook.onCobalt,
                 font: .system(.caption, weight: .semibold)
             )
+        }
+    }
+
+    private func shortTitle(_ kind: DoseSchedule.Kind) -> String {
+        switch kind {
+        case .daily: "Daily"
+        case .weekdays: "Days"
+        case .interval: "Interval"
+        case .unscheduled: "Later"
         }
     }
 
@@ -366,8 +439,7 @@ struct PeptideEditor: View {
                 Spacer()
                 if times.count < DoseSchedule.maximumTimes {
                     Button {
-                        let next = nextSuggestedTime()
-                        times.append(next)
+                        times.append(newTime())
                     } label: {
                         Label("Add time", systemImage: "plus")
                             .font(.subheadline.weight(.semibold))
@@ -429,6 +501,8 @@ struct PeptideEditor: View {
                     DatePicker("Expires", selection: $batchExpiryDate, displayedComponents: .date)
                         .labelsHidden().accessibilityIdentifier("peptide.batch.expiry")
                 }
+                Text("Choose the printed expiry date on your vial")
+                    .font(.caption).foregroundStyle(SetupTheme.muted)
             }
         }
     }
@@ -447,7 +521,7 @@ struct PeptideEditor: View {
     private var pauseToggle: some View {
         Toggle(isOn: $isPaused) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Pause reminders and schedule").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                Text("Pause peptide").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
                 Text("Keeps the history. Nothing is due while paused.").font(.caption).foregroundStyle(SetupTheme.muted)
             }
         }
@@ -472,17 +546,11 @@ struct PeptideEditor: View {
         )
     }
 
-    private func nextSuggestedTime() -> DoseTime {
+    /// A plain placeholder for the picker, not a suggested dosing interval.
+    private func newTime() -> DoseTime {
         let existing = Set(times)
-        let last = times.sorted().last ?? DoseTime(hour: 8, minute: 0)
-        let minutes = min(23 * 60 + 30, last.minutes + 12 * 60)
-        let suggested = DoseTime(hour: minutes / 60, minute: minutes % 60)
-        if !existing.contains(suggested) { return suggested }
-        for hour in [8, 12, 16, 20, 9, 14, 18, 21, 7, 10, 15, 22] {
-            let candidate = DoseTime(hour: hour, minute: 0)
-            if !existing.contains(candidate) { return candidate }
-        }
-        return suggested
+        return [12, 8, 16, 20, 9, 14, 18, 21, 7, 10, 15, 22].lazy.map { DoseTime(hour: $0, minute: 0) }
+            .first { !existing.contains($0) } ?? DoseTime(hour: 12, minute: 0)
     }
 
     private func addCustomName() {
@@ -508,11 +576,9 @@ struct PeptideEditor: View {
         if let key = peptide.batchExpiryKey, let date = DayIdentity.date(for: key) {
             tracksBatchExpiry = true
             batchExpiryDate = date
-        } else {
-            tracksBatchExpiry = false
-            batchExpiryDate = Calendar.current.date(byAdding: .month, value: 3, to: .now) ?? .now
         }
         note = peptide.note
+        showsMoreDetails = peptide.batchExpiryKey != nil || !peptide.note.isEmpty
         isPaused = peptide.isPaused
         allowsReminders = peptide.doseRemindersEnabled != false
         pickedColor = peptide.color

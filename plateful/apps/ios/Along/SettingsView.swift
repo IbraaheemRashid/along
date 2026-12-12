@@ -4,58 +4,47 @@ struct SettingsView: View {
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(BillingStore.self) private var billing
-    @Environment(AnalyticsClient.self) private var analytics
     @Environment(AuthStore.self) private var auth
     @Environment(CloudSync.self) private var cloudSync
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var showPrivacy = false
     @State private var showTerms = false
     @State private var showBackup = false
     @State private var showPaywall = false
-    @State private var showPeptides = false
     @State private var showSignIn = false
+    @State private var showHelp = false
     @State private var restoreAfterSignIn = false
-    @State private var showReminders = false
     @State private var confirmDelete = false
+    @State private var deleteFailed = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                DaybookTitle(title: "Settings", motif: .stamp, titleID: "settings.title")
-
-                protocolSection
-                    .tutorialTarget(.settings)
-                preferences
-                remindersSection
-                data
-                account
-                membership
-                about
-                disclaimer
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    account
+                    preferences
+                    data
+                    help
+                    disclaimer
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 40)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 40)
+            .scrollIndicators(.hidden)
+            .appBackground()
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
+                }
+            }
         }
-        .scrollIndicators(.hidden)
-        .appBackground()
-        .sheet(isPresented: $showPrivacy) { PrivacyView() }
         .sheet(isPresented: $showTerms) { MembershipTermsView() }
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showPaywall) { MembershipView(canClose: true) }
-        .sheet(isPresented: $showPeptides) { ProtocolPeptidesView() }
-        .sheet(isPresented: $showReminders) {
-            NavigationStack {
-                ScrollView { ReminderSettingsView().padding(20) }
-                    .scrollIndicators(.hidden)
-                    .appBackground()
-                    .navigationTitle("Reminders")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { showReminders = false }.accessibilityIdentifier("settings.reminders.close")
-                    } }
-            }
-            .presentationDragIndicator(.visible)
-        }
+        .sheet(isPresented: $showHelp) { AskAlongView().alongSheet() }
         .sheet(isPresented: $showSignIn, onDismiss: {
             if restoreAfterSignIn { restoreAfterSignIn = false; showBackup = true }
         }) {
@@ -65,58 +54,41 @@ struct SettingsView: View {
         .confirmationDialog("Delete this journal from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
         } message: {
-            Text("This clears your protocol, dose history, weight records and setup on this device. Export a backup first if you want to keep them. Your App Store subscription is unchanged.")
+            Text("This deletes your protocol, dose history, notes, Vault vials and BAC water, weight records and setup from this iPhone. Export a backup first if you want to keep them. \(auth.user == nil ? "" : "Your account backup isn’t deleted. ")Your App Store subscription is unchanged.")
+        }
+        .alert("Your journal was not deleted", isPresented: $deleteFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Reminders could not be removed. Your protocol has been kept. Please try deleting again.")
         }
     }
 
     private var account: some View {
-        SettingsGroup(title: "Account") {
+        SettingsGroup(title: "Account & Membership") {
             if let user = auth.user {
-                SettingsInfoRow(
-                    title: user.email ?? user.displayName ?? "Signed in",
-                    detail: cloudSyncDetail,
-                    symbol: "person.crop.circle.fill"
-                )
-                SettingsDivider()
-                if cloudSync.conflict != nil {
-                    AccountBackupChoice()
-                    SettingsDivider()
-                } else if cloudSync.message != nil {
-                    SettingsRow(title: "Retry backup", symbol: "arrow.clockwise") { Task { await cloudSync.prepare() } }
-                    SettingsDivider()
+                NavigationLink {
+                    AccountDetailView()
+                } label: {
+                    SettingsRowLabel(title: user.email ?? user.displayName ?? "Signed in",
+                                     detail: cloudSync.conflict != nil ? "Choose which journal to keep" : cloudSyncDetail(cloudSync, auth),
+                                     symbol: "person.crop.circle.fill")
                 }
-                AccountDeletionControl()
+                .buttonStyle(SetupPressStyle())
+                .accessibilityIdentifier("settings.account")
                 SettingsDivider()
-                SettingsRow(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right", destructive: true, showsChevron: false) {
-                    auth.signOut()
+            } else if auth.isConfigured {
+                SettingsRow(title: "Sign in", detail: "Back up your protocol across devices", symbol: "person.crop.circle") {
+                    showSignIn = true
                 }
-            } else {
-                SettingsRow(
-                    title: "Sign in",
-                    detail: auth.isConfigured ? "Sync your protocol across devices" : "Accounts aren’t configured in this build",
-                    symbol: "person.crop.circle"
-                ) { showSignIn = true }
                 .accessibilityIdentifier("settings.sign-in")
+                SettingsDivider()
             }
-        }
-    }
-
-    private var cloudSyncDetail: String {
-        if cloudSync.isSyncing { return "Syncing…" }
-        if let message = cloudSync.message ?? auth.message { return message }
-        if let synced = cloudSync.lastSyncedAt {
-            return "Last synced \(synced.formatted(date: .abbreviated, time: .shortened))"
-        }
-        return auth.isConfigured ? "Cloud backup on" : "Saved on this iPhone"
-    }
-
-    private var membership: some View {
-        SettingsGroup(title: "Membership") {
             SettingsRow(
-                title: billing.isEntitled ? "Along Membership" : "Manage membership",
+                title: "Along membership",
                 detail: billing.isEntitled ? "Active on this Apple ID" : "Yearly or monthly · no free trial",
                 symbol: "creditcard"
             ) { showPaywall = true }
+                .accessibilityIdentifier("settings.membership")
             SettingsDivider()
             SettingsRow(
                 title: billing.isBusy ? "Restoring…" : "Restore purchases",
@@ -131,20 +103,33 @@ struct SettingsView: View {
         }
     }
 
-    private var protocolSection: some View {
-        SettingsGroup(title: "Protocol") {
-            SettingsRow(
-                title: "View protocol",
-                detail: store.journal.protocolPeptides.isEmpty
-                    ? "Add the schedules you follow"
-                    : "\(store.journal.protocolPeptides.count) tracked",
-                symbol: "list.bullet.rectangle.portrait"
-            ) { showPeptides = true }
-        }
-    }
-
     private var preferences: some View {
         SettingsGroup(title: "Preferences") {
+            NavigationLink {
+                ReminderSettingsView(isPage: true)
+            } label: {
+                SettingsRowLabel(title: "Reminders", detail: reminders.statusText, symbol: "bell")
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityIdentifier("settings.reminders")
+
+            SettingsDivider()
+
+            Toggle(isOn: Binding(
+                get: { store.journal.showWeight },
+                set: { value in store.updateJournal { $0.showWeight = value } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show weight in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                    Text("Hiding weight keeps existing records.").font(.caption).foregroundStyle(SetupTheme.muted)
+                }
+            }
+            .tint(Daybook.cobalt)
+            .frame(minHeight: 52)
+            .accessibilityIdentifier("settings.showWeight")
+
+            SettingsDivider()
+
             let unitLayout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
@@ -170,43 +155,27 @@ struct SettingsView: View {
             .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
             .frame(minHeight: 52)
             .accessibilityIdentifier("settings.weightUnit")
-
-            SettingsDivider()
-
-            Toggle(isOn: Binding(
-                get: { store.journal.showWeight },
-                set: { value in store.updateJournal { $0.showWeight = value } }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show weight in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    Text("Hiding weight keeps existing records.").font(.caption).foregroundStyle(SetupTheme.muted)
-                }
-            }
-            .tint(Daybook.cobalt)
-            .frame(minHeight: 52)
-            .accessibilityIdentifier("settings.showWeight")
-        }
-    }
-
-    private var remindersSection: some View {
-        SettingsGroup(title: "Notifications") {
-            SettingsRow(title: "Reminders", detail: reminders.statusText, symbol: "bell") { showReminders = true }
-                .accessibilityIdentifier("settings.reminders")
         }
     }
 
     private var data: some View {
         SettingsGroup(title: "Your data") {
-            SettingsRow(title: "Privacy & your data", symbol: "lock") { showPrivacy = true }
-            SettingsDivider()
-            if analytics.isEnabled {
-                UsageAnalyticsToggle()
-                SettingsDivider()
+            NavigationLink {
+                PrivacyView(isPushed: true)
+            } label: {
+                SettingsRowLabel(title: "Privacy & your data", symbol: "lock")
             }
-            SettingsRow(title: "Backup & restore", symbol: "externaldrive") { showBackup = true }
+            .buttonStyle(SetupPressStyle())
+            SettingsDivider()
+            NavigationLink {
+                JournalBackupView(journal: { store.journal }, replace: store.restoreJournal, isPushed: true)
+            } label: {
+                SettingsRowLabel(title: "Backup & restore", detail: "JSON archive for moving phones", symbol: "externaldrive")
+            }
+            .buttonStyle(SetupPressStyle())
             SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
-                SettingsRowLabel(title: "Export a readable copy", symbol: "square.and.arrow.up")
+                SettingsRowLabel(title: "Export readable summary", detail: "Plain text for your records", symbol: "square.and.arrow.up")
             }
             .buttonStyle(SetupPressStyle())
             SettingsDivider()
@@ -216,17 +185,16 @@ struct SettingsView: View {
         }
     }
 
-    private var about: some View {
-        SettingsGroup(title: "About") {
-            SettingsInfoRow(
-                title: "Version",
-                detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—",
-                symbol: "info.circle"
-            )
+    private var help: some View {
+        SettingsGroup(title: "Help & Legal") {
+            SettingsRow(title: "Ask & help", detail: "Look up your records or how Along works", symbol: "questionmark.bubble") {
+                showHelp = true
+            }
+            .accessibilityIdentifier("settings.help")
+            SettingsDivider()
             if let legal = AppLegalLinks.load() ?? billing.configuration.value.map({
                 AppLegalLinks(termsURL: $0.termsURL, privacyURL: $0.privacyURL, eulaURL: $0.eulaURL)
             }) {
-                SettingsDivider()
                 Link(destination: legal.termsURL) {
                     SettingsRowLabel(title: "Terms of Service", symbol: "doc.text")
                 }
@@ -242,11 +210,21 @@ struct SettingsView: View {
                 }
                 .buttonStyle(SetupPressStyle())
             } else {
-                SettingsDivider()
                 SettingsRow(title: "Terms of use", symbol: "doc.text") { showTerms = true }
                 SettingsDivider()
-                SettingsRow(title: "Privacy policy", symbol: "hand.raised") { showPrivacy = true }
+                NavigationLink {
+                    PrivacyView(isPushed: true)
+                } label: {
+                    SettingsRowLabel(title: "Privacy policy", symbol: "hand.raised")
+                }
+                .buttonStyle(SetupPressStyle())
             }
+            SettingsDivider()
+            SettingsInfoRow(
+                title: "Version",
+                detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—",
+                symbol: "info.circle"
+            )
         }
     }
 
@@ -254,18 +232,71 @@ struct SettingsView: View {
         Text("Along is a peptide protocol tracker for adults. It never recommends peptides, doses or schedules, and it is not medical advice. Records stay on this iPhone, with optional cloud backup when you’re signed in.")
             .font(.caption)
             .foregroundStyle(SetupTheme.muted)
-            .padding(.top, 4)
     }
 
     private func deleteLocalData() {
         Task {
             if reminders.deliveryEnabled, !(await reminders.reset()) {
-                store.error = "Reminders could not be removed. Your protocol has been kept. Please try deleting again."
+                deleteFailed = true
                 return
             }
             store.clearJournal()
             AlongWidgetStore.clear()
         }
+    }
+}
+
+@MainActor private func cloudSyncDetail(_ cloudSync: CloudSync, _ auth: AuthStore) -> String {
+    if cloudSync.isSyncing { return "Syncing…" }
+    if let message = cloudSync.message ?? auth.message { return message }
+    if let synced = cloudSync.lastSyncedAt {
+        return "Last synced \(synced.formatted(date: .abbreviated, time: .shortened))"
+    }
+    return auth.isConfigured ? "Cloud backup on" : "Saved on this iPhone"
+}
+
+/// Sync, sign out and deletion for the signed-in account.
+private struct AccountDetailView: View {
+    @Environment(AuthStore.self) private var auth
+    @Environment(CloudSync.self) private var cloudSync
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                SettingsGroup(title: "Backup") {
+                    SettingsInfoRow(
+                        title: auth.user?.email ?? auth.user?.displayName ?? "Signed in",
+                        detail: cloudSyncDetail(cloudSync, auth),
+                        symbol: "person.crop.circle.fill"
+                    )
+                    if cloudSync.conflict != nil {
+                        SettingsDivider()
+                        AccountBackupChoice()
+                    } else if cloudSync.message != nil {
+                        SettingsDivider()
+                        SettingsRow(title: "Retry backup", symbol: "arrow.clockwise") { Task { await cloudSync.prepare() } }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsGroup(title: "Account") {
+                        SettingsRow(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right", showsChevron: false) {
+                            auth.signOut()
+                        }
+                        SettingsDivider()
+                        AccountDeletionControl()
+                    }
+                    Text("Signing out doesn’t delete anything. Records saved on this iPhone stay here, and this account’s journal reopens when you sign in again.")
+                        .font(.caption)
+                        .foregroundStyle(SetupTheme.muted)
+                        .padding(.horizontal, 4)
+                }
+            }
+            .padding(20)
+        }
+        .scrollIndicators(.hidden)
+        .appBackground()
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -403,56 +434,67 @@ struct PrivacyView: View {
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(BillingStore.self) private var billing
     @Environment(\.dismiss) private var dismiss
+    /// True when pushed inside another navigation stack; otherwise it is a sheet.
+    var isPushed = false
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    privacyBlock(
-                        title: "On this iPhone",
-                        body: "Peptides, dose logs, pin sites, notes, Vault records, optional weight and setup answers stay in the app’s private storage."
-                    )
-                    privacyBlock(
-                        title: "Cloud backup",
-                        body: "When you’re signed in, Along can sync a backup under your account for restore on another device."
-                    )
-                    privacyBlock(
-                        title: "Subscriptions",
-                        body: "Memberships are billed through Apple’s App Store and verified with Superwall to keep your access status up to date. Along never sees or stores payment details."
-                    )
-                    privacyBlock(
-                        title: "Ask Along",
-                        body: "Ask Along answers questions using your on-device log. When optional online topic classification is enabled, only the wording of your question is sent to route the topic — never your journal records or notes."
-                    )
-                    privacyBlock(
-                        title: "Crash reports",
-                        body: "When enabled in release builds, optional Firebase Crashlytics diagnostics help us diagnose crashes. It is never used for analytics or advertising, and your journal contents are excluded."
-                    )
-                    privacyBlock(
-                        title: "Exports",
-                        body: "Backups you share are unencrypted. Delete local data clears this iPhone only — not App Store billing."
-                    )
-                    if analytics.isEnabled {
-                        UsageAnalyticsToggle()
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                            .daybookCard(radius: 18)
-                    }
-                    if let privacyURL = AppLegalLinks.load()?.privacyURL ?? billing.configuration.value?.privacyURL {
-                        Link("Full privacy policy", destination: privacyURL)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Daybook.cobalt)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                }
-                .padding(22)
+        if isPushed {
+            content
+        } else {
+            NavigationStack {
+                content
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             }
-            .scrollIndicators(.hidden)
-            .appBackground()
-            .navigationTitle("Privacy")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .presentationDragIndicator(.visible)
         }
-        .presentationDragIndicator(.visible)
+    }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                privacyBlock(
+                    title: "On this iPhone",
+                    body: "Peptides, dose logs, pin sites, notes, Vault records, optional weight and setup answers stay in the app’s private storage."
+                )
+                privacyBlock(
+                    title: "Cloud backup",
+                    body: "When you’re signed in, Along can sync a backup under your account for restore on another device."
+                )
+                privacyBlock(
+                    title: "Subscriptions",
+                    body: "Memberships are billed through Apple’s App Store and verified with Superwall to keep your access status up to date. Along never sees or stores payment details."
+                )
+                privacyBlock(
+                    title: "Ask Along",
+                    body: "Ask Along answers questions using your on-device log. When optional online topic classification is enabled, only the wording of your question is sent to route the topic — never your journal records or notes."
+                )
+                privacyBlock(
+                    title: "Crash reports",
+                    body: "When enabled in release builds, optional Firebase Crashlytics diagnostics help us diagnose crashes. It is never used for analytics or advertising, and your journal contents are excluded."
+                )
+                privacyBlock(
+                    title: "Exports",
+                    body: "Backups you share are unencrypted. Delete local data clears this iPhone only — not App Store billing."
+                )
+                if analytics.isEnabled {
+                    UsageAnalyticsToggle()
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .daybookCard(radius: 18)
+                }
+                if let privacyURL = AppLegalLinks.load()?.privacyURL ?? billing.configuration.value?.privacyURL {
+                    Link("Full privacy policy", destination: privacyURL)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+            }
+            .padding(22)
+        }
+        .scrollIndicators(.hidden)
+        .appBackground()
+        .navigationTitle("Privacy")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func privacyBlock(title: String, body: String) -> some View {
@@ -483,6 +525,7 @@ struct AccountDeletionView: View {
     @Environment(ReminderStore.self) private var reminders
     @Environment(\.dismiss) private var dismiss
     @State private var password = ""
+    @State private var confirmFinalDelete = false
     private var pending: Bool { auth.journals?.deletionPending == true }
 
     var body: some View {
@@ -501,12 +544,20 @@ struct AccountDeletionView: View {
                     if auth.isBusy { ProgressView("Deleting account…") }
                     else {
                         Button(pending ? "Finish deleting account" : "Permanently delete account", role: .destructive) {
-                            let entered = password
-                            password = ""
-                            Task { await auth.deleteAccount(password: entered, reminders: reminders) }
+                            confirmFinalDelete = true
                         }
                         .disabled(auth.user?.provider == "password" && password.isEmpty)
                         .accessibilityIdentifier("account.delete.confirm")
+                        .confirmationDialog("Permanently delete this account?", isPresented: $confirmFinalDelete, titleVisibility: .visible) {
+                            Button("Delete account", role: .destructive) {
+                                let entered = password
+                                password = ""
+                                Task { await auth.deleteAccount(password: entered, reminders: reminders) }
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("This removes your account, its cloud backup and this account’s journal on this iPhone. It can’t be undone.")
+                        }
                     }
                     if let message = auth.message { Text(message).font(.footnote) }
                 }

@@ -22,11 +22,27 @@ final class AlongUITests: XCTestCase {
         app = nil
     }
 
+    /// The four shipping tabs. Settings is no longer a tab: it opens from the gear on Today.
     private func navigationTab(_ title: String) -> XCUIElement {
-        if UIDevice.current.userInterfaceIdiom != .pad { return app.tabBars.buttons[title] }
+        let name = title == "Home" ? "Today" : title
+        if UIDevice.current.userInterfaceIdiom != .pad { return app.tabBars.buttons[name] }
         // iPadOS presents the system tabs as top-bar buttons, not a TabBar.
-        let icons = ["Home": "house.fill", "Progress": "chart.bar.xaxis", "Vault": "archivebox", "Settings": "gearshape"]
-        return app.buttons.matching(identifier: icons[title] ?? title).matching(NSPredicate(format: "label == %@", title)).firstMatch
+        let icons = ["Today": "house.fill", "Protocol": "list.bullet.rectangle.portrait", "Progress": "chart.bar.xaxis", "Vault": "archivebox"]
+        return app.buttons.matching(identifier: icons[name] ?? name).matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
+    /// Opens Settings from the gear button on Today.
+    private func openSettings(file: StaticString = #filePath, line: UInt = #line) {
+        let today = navigationTab("Today")
+        if today.exists { today.tap() }
+        tap("today.settings", file: file, line: line)
+        XCTAssertTrue(element("settings.done").waitForExistence(timeout: 5), "Settings must open from Today", file: file, line: line)
+    }
+
+    /// Dismisses the Settings sheet so a tab can be reached again.
+    private func closeSettings(file: StaticString = #filePath, line: UInt = #line) {
+        tap("settings.done", file: file, line: line)
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 5), file: file, line: line)
     }
 
     /// Every launch, including persistence checks, stays in the UI-test data directory.
@@ -89,7 +105,7 @@ final class AlongUITests: XCTestCase {
     private func assertSetupStep(_ step: String, file: StaticString = #filePath, line: UInt = #line) {
         let screen = app.descendants(matching: .any).matching(identifier: "setup.screen.\(step)").firstMatch
         XCTAssertTrue(screen.waitForExistence(timeout: 10), "Expected setup screen \(step)", file: file, line: line)
-        XCTAssertFalse(navigationTab("Home").exists, "Setup must not unlock the app", file: file, line: line)
+        XCTAssertFalse(navigationTab("Today").exists, "Setup must not unlock the app", file: file, line: line)
     }
 
     private func selectIfPresent(_ identifier: String) {
@@ -120,9 +136,10 @@ final class AlongUITests: XCTestCase {
     }
 
     private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "birthday", "weight", "target",
-                              "commitment", "compounds", "frequency", "obstacles", "trust", "reminders"]
+                              "commitment", "compounds", "frequency", "doseTime", "obstacles", "trust", "reminders"]
 
     /// Walks the guided route from welcome through the loader and plan reveal to the paywall.
+    /// The account gate sits between the plan and the paywall.
     private func advanceThroughSetup(until last: String = "paywall") {
         for step in setupOrder {
             if step == last { assertSetupStep(step); return }
@@ -133,6 +150,8 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("plan")
         if last == "plan" { return }
         tap("setup.continue")
+        assertSetupStep("account")
+        fillAccountAndContinue()
         assertSetupStep("paywall")
     }
 
@@ -157,8 +176,8 @@ final class AlongUITests: XCTestCase {
 
     private func launchSampleJourney() {
         launchSandbox(arguments: ["--sample-journey"])
-        XCTAssertTrue(navigationTab("Home").waitForExistence(timeout: 10))
-        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 5))
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("today.title").waitForExistence(timeout: 5))
     }
 
     private func recordedDays() -> Int {
@@ -175,7 +194,7 @@ final class AlongUITests: XCTestCase {
 
         for (name, arguments) in [("light", [String]()), ("dark", ["--dark-review"]), ("large", ["--dark-review", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
             launchSandbox(arguments: ["--sample-journey", "--pip-preview-days", "7"] + arguments)
-            XCTAssertTrue(navigationTab("Home").waitForExistence(timeout: 5))
+            XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 5))
             capture("today-\(name)")
             tap("How’s today feeling?")
             reveal(app.buttons["Save this moment"])
@@ -192,7 +211,7 @@ final class AlongUITests: XCTestCase {
         throw XCTSkip("Retired with the Pip journal UI")
 
         launchSandbox(arguments: ["--sample-journey", "--pip-preview-days", "3"])
-        XCTAssertTrue(navigationTab("Home").waitForExistence(timeout: 10))
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 10))
         tap("today.companion")
         XCTAssertTrue(navigationTab("Pip").isSelected)
         tap("companion.accessory.scarf")
@@ -238,7 +257,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["pet.progress.count"].label, "0 recorded days", "Samples cannot earn progress")
         tap("companion.accessory.scarf")
         XCTAssertFalse(app.buttons["companion.accessory.scarf"].isSelected, "Locked keepsakes only preview")
-        navigationTab("Home").tap()
+        navigationTab("Today").tap()
         tap("today.routine.movement")
         XCTAssertTrue(app.buttons["today.routine.movement"].label.contains("recorded today"))
         XCTAssertTrue(app.buttons["today.checkIn"].label.contains("How’s today feeling?"), "Routine logging cannot invent a check-in")
@@ -277,7 +296,7 @@ final class AlongUITests: XCTestCase {
 
     func testBackupAndReminderScreensAreAvailableInPreview() {
         launchSampleJourney()
-        navigationTab("Settings").tap()
+        openSettings()
         tap("settings.reminders")
         reveal(app.staticTexts["reminders.status"])
         XCTAssertTrue(app.staticTexts["reminders.status"].label.contains("disabled"))
@@ -290,7 +309,7 @@ final class AlongUITests: XCTestCase {
         capture("release-backup-controls")
         XCTAssertTrue(app.buttons["backup.export"].isEnabled)
         tap("Done")
-        XCTAssertTrue(navigationTab("Settings").isSelected)
+        XCTAssertTrue(element("settings.done").exists, "Backup returns to Settings")
     }
 
     func testDevLabCanPreviewEarnedRoomAndStories() throws {
@@ -332,7 +351,7 @@ final class AlongUITests: XCTestCase {
         throw XCTSkip("Retired with the Pip journal UI")
 
         launchSampleJourney()
-        navigationTab("Settings").tap()
+        openSettings()
         let showWeight = app.switches["settings.showWeight"]
         reveal(showWeight, centerInScroll: true)
         if showWeight.value as? String == "0" { showWeight.tap() }
@@ -495,7 +514,7 @@ final class AlongUITests: XCTestCase {
             XCTAssertTrue(cta.exists && cta.isHittable, "The primary action stays pinned on screen at every text size")
             if step == "paywall" { XCTAssertFalse(cta.isEnabled, "Unconfigured purchases must stay disabled at every text size") }
             else { XCTAssertTrue(cta.isEnabled, "The primary action must remain usable with large text") }
-            XCTAssertFalse(navigationTab("Home").exists, "Review fixtures must remain outside the app")
+            XCTAssertFalse(navigationTab("Today").exists, "Review fixtures must remain outside the app")
         }
     }
 
@@ -513,9 +532,13 @@ final class AlongUITests: XCTestCase {
         tap("setup.continue")
         tap("setup.frequency.weekly")
         tap("setup.continue")
+        assertSetupStep("doseTime")
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
         tap("setup.weekday.2")
-        XCTAssertTrue(app.buttons["setup.weekday.2"].isSelected)
+        let mondaySelected = NSPredicate(format: "selected == true")
+        expectation(for: mondaySelected, evaluatedWith: app.buttons["setup.weekday.2"])
+        waitForExpectations(timeout: 3)
+        XCTAssertTrue(app.buttons["setup.continue"].isEnabled)
         capture("setup-quick-days")
         tap("setup.continue")
         assertSetupStep("reminders")
@@ -596,7 +619,8 @@ final class AlongUITests: XCTestCase {
         launchSandbox()
         for step in ["welcome", "experience"] { assertSetupStep(step); answerAndContinue(step) }
         assertSetupStep("goals")
-        selectIfPresent("setup.goal.weightLoss")
+        // Goals start empty. Pick a non-weight goal and leave weight loss unselected.
+        XCTAssertFalse(app.buttons["setup.goal.weightLoss"].isSelected, "No goal is preselected")
         selectIfPresent("setup.goal.skin")
         tap("setup.continue")
         for step in ["source", "showcase", "birthday"] { assertSetupStep(step); answerAndContinue(step) }
@@ -619,14 +643,14 @@ final class AlongUITests: XCTestCase {
         let loaded = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: subscribe)
         wait(for: [loaded], timeout: 25)
         tap("setup.subscribe")
-        XCTAssertTrue(navigationTab("Home").waitForExistence(timeout: 30))
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 30))
         XCTAssertFalse(element("journal.preview").exists)
         XCTAssertEqual(session.allTransactions().first?.productIdentifier, "dev.along.membership.annual")
-        navigationTab("Settings").tap()
+        openSettings()
         capture("local-storekit-membership")
         app.terminate()
         launchSandbox(reset: false, arguments: ["--local-storekit-test"])
-        XCTAssertTrue(navigationTab("Home").waitForExistence(timeout: 20))
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["setup.subscribe"].exists)
     }
 
@@ -668,7 +692,7 @@ final class AlongUITests: XCTestCase {
         }
         guard action.isEnabled && action.isHittable else { return XCTFail("Checkout must be ready to open") }
         action.tap()
-        let today = navigationTab("Home")
+        let today = navigationTab("Today")
         for _ in 0..<40 {
             if prompt.exists { prompt.buttons["Not Now"].tap() }
             if today.exists && today.isHittable { break }
@@ -707,7 +731,7 @@ final class AlongUITests: XCTestCase {
         }
         XCTAssertEqual(savedLogs, 1, "The authenticated backup contains the dose recorded in Today")
 
-        navigationTab("Settings").tap()
+        openSettings()
         let delete = app.buttons["Delete account"]
         reveal(delete)
         delete.tap()
@@ -765,7 +789,7 @@ final class AlongUITests: XCTestCase {
         field.tap()
         field.typeText(password + "\n")
         XCTAssertTrue(app.buttons["Sign out"].waitForExistence(timeout: 15))
-        XCTAssertFalse(navigationTab("Home").exists)
+        XCTAssertFalse(navigationTab("Today").exists)
     }
 
     func testUnconnectedPurchaseAndRestoreNeverUnlockApp() {
@@ -776,17 +800,20 @@ final class AlongUITests: XCTestCase {
             tap(plan)
             XCTAssertTrue(app.buttons[plan].isSelected)
             XCTAssertFalse(app.buttons["setup.subscribe"].isEnabled, "No configured products means no checkout")
-            XCTAssertFalse(navigationTab("Home").exists)
+            XCTAssertFalse(navigationTab("Today").exists)
         }
 
         tap("setup.restore")
         XCTAssertTrue(app.staticTexts["setup.billing-notice"].waitForExistence(timeout: 5))
-        XCTAssertFalse(navigationTab("Home").exists)
+        XCTAssertFalse(navigationTab("Today").exists)
         assertSetupStep("paywall")
 
         app.terminate()
         launchSandbox(reset: false)
         assertSetupStep("paywall")
+        // Back from the paywall passes through the account gate before the plan.
+        tap("setup.back")
+        assertSetupStep("account")
         tap("setup.back")
         assertSetupStep("plan")
         tap("setup.back")
@@ -803,7 +830,7 @@ final class AlongUITests: XCTestCase {
         tap("setup.sign-in")
         XCTAssertTrue(element("setup.sign-in.unavailable").waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["setup.sign-in.apple"].exists)
-        XCTAssertFalse(navigationTab("Home").exists)
+        XCTAssertFalse(navigationTab("Today").exists)
         capture("setup-sign-in")
         tap("setup.restore-backup")
         XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
@@ -855,7 +882,7 @@ final class AlongUITests: XCTestCase {
         launchSampleJourney()
         navigationTab("Journey").tap()
         let previousCount = recordedDays()
-        navigationTab("Home").tap()
+        navigationTab("Today").tap()
         tap("How’s today feeling?")
         tap("Pretty good")
         tap("Comfortable")
@@ -886,7 +913,7 @@ final class AlongUITests: XCTestCase {
         throw XCTSkip("Retired with the Pip journal UI")
 
         launchSampleJourney()
-        navigationTab("Settings").tap()
+        openSettings()
         tap("Start a blank journal")
         tap("Replace journal")
         navigationTab("Journey").tap()
@@ -907,13 +934,14 @@ final class AlongUITests: XCTestCase {
 
     func testWeightAndDataReset() {
         launchSampleJourney()
-        navigationTab("Settings").tap()
+        openSettings()
         let showWeightToggle = app.switches["settings.showWeight"]
         XCTAssertTrue(showWeightToggle.waitForExistence(timeout: 5))
         reveal(showWeightToggle)
         if (showWeightToggle.value as? String) != "1" {
             showWeightToggle.tap()
         }
+        closeSettings()
 
         navigationTab("Progress").tap()
         tap("progress.segment.weight")
@@ -927,7 +955,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("progress.weight.chart").waitForExistence(timeout: 8), "Saving weight should return to the Weight tab")
         capture("journal-weight-records")
 
-        navigationTab("Settings").tap()
+        openSettings()
         let deleteRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Delete")).firstMatch
         reveal(deleteRow)
         deleteRow.tap()
@@ -965,19 +993,19 @@ final class AlongUITests: XCTestCase {
         throw XCTSkip("Retired with the Pip journal UI")
 
         launchSampleJourney()
-        navigationTab("Settings").tap()
+        openSettings()
         tap("Your preferences")
         let wording = app.textFields["preferences.routine.movement"].exists ? app.textFields["preferences.routine.movement"] : app.textViews["preferences.routine.movement"]
         reveal(wording, centerInScroll: true); wording.tap(); wording.typeText("A gentle walk")
         tap("preferences.keyboardDone")
         tap("preferences.encouragement.straightforward")
         tap("preferences.save")
-        navigationTab("Home").tap()
+        navigationTab("Today").tap()
         let routine = app.buttons["today.routine.movement"]
         reveal(routine)
         XCTAssertTrue(routine.label.contains("A gentle walk"))
         app.terminate(); launchSandbox(reset: false)
-        navigationTab("Settings").tap(); tap("Your preferences")
+        openSettings(); tap("Your preferences")
         XCTAssertTrue(app.buttons["preferences.encouragement.straightforward"].isSelected)
         tap("preferences.encouragement.celebratory")
         tap("preferences.cancel")
@@ -1001,8 +1029,8 @@ final class AlongUITests: XCTestCase {
         openPeptideList()
         XCTAssertTrue(element("protocol.peptide.BPC-157").waitForExistence(timeout: 4)
                       || app.buttons["protocol.empty-add"].waitForExistence(timeout: 2))
-        app.buttons["Done"].firstMatch.tap()
-        navigationTab("Home").tap()
+        navigationTab("Today").tap()
+        // Today offers its add-peptide action only while the protocol is empty.
         if app.buttons["today.add-peptide"].waitForExistence(timeout: 3) {
             tap("today.add-peptide")
             XCTAssertTrue(app.navigationBars["Protocol"].waitForExistence(timeout: 4)
@@ -1014,8 +1042,10 @@ final class AlongUITests: XCTestCase {
     }
 
     func testAskAlongRepliesAndClearsWhenClosed() {
+        // Ask & help lives in Settings; Today no longer has an inline Ask button.
         launchSampleJourney()
-        tap("today.ask-along")
+        openSettings()
+        tap("settings.help")
         tap("ask.suggest.lastLogged")
         XCTAssertTrue(app.staticTexts["ask.reply"].firstMatch.waitForExistence(timeout: 20))
         let question = app.textFields["ask.question"].exists ? app.textFields["ask.question"] : app.textViews["ask.question"]
@@ -1024,7 +1054,7 @@ final class AlongUITests: XCTestCase {
         tap("ask.send")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "pharmacist or prescriber")).firstMatch.waitForExistence(timeout: 10))
         tap("ask.close")
-        tap("today.ask-along")
+        tap("settings.help")
         XCTAssertTrue(app.buttons["ask.suggest.lastLogged"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["ask.reply"].exists)
     }
@@ -1151,6 +1181,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
         openPeptideList()
         capture("protocol-list")
+        XCTAssertTrue(element("protocol.add").waitForExistence(timeout: 4))
 
         tap("protocol.add")
         XCTAssertTrue(element("peptide.search").waitForExistence(timeout: 4))
@@ -1172,13 +1203,9 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("protocol.peptide.GHK-Cu").label.contains("Paused"), element("protocol.peptide.GHK-Cu").label)
     }
 
+    /// Protocol is a tab of its own.
     private func openPeptideList() {
-        navigationTab("Settings").tap()
-        // The row's label includes its detail, e.g. "View protocol, 2 tracked".
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "View protocol")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 4))
-        reveal(row)
-        row.tap()
+        navigationTab("Protocol").tap()
         XCTAssertTrue(element("protocol.peptide.BPC-157").waitForExistence(timeout: 4))
     }
 
@@ -1234,9 +1261,8 @@ final class AlongUITests: XCTestCase {
         tap("peptide.save")
         XCTAssertTrue(element("protocol.peptide.GHK-Cu").waitForExistence(timeout: 4))
         capture("colour-protocol-list")
-        app.navigationBars.buttons["Done"].tap()
 
-        navigationTab("Home").tap()
+        navigationTab("Today").tap()
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 4))
         capture("colour-today")
         for name in ["BPC-157", "Tirzepatide", "GHK-Cu"] { tap("today.dose.\(name).toggle") }
@@ -1364,7 +1390,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
         addAndMixVials(count: 1)
         XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"))
-        navigationTab("Home").tap()
+        navigationTab("Today").tap()
         tap("today.dose.BPC-157.toggle")
         XCTAssertEqual(element("today.dose.BPC-157").value as? String, "Taken")
         navigationTab("Vault").tap()
@@ -1426,35 +1452,36 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 4))
     }
 
-    func testHomeAddsAnotherPeptideFromTheFullLibrary() {
+    /// Protocol's add button offers the whole library, minus peptides already tracked.
+    func testProtocolAddsAnotherPeptideFromTheFullLibrary() {
         launchSandbox(arguments: ["--setup-complete"])
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        tap("today.add-another-peptide")
-        XCTAssertTrue(app.textFields["peptide.search"].waitForExistence(timeout: 4), "Home opens the add screen")
+        openPeptideList()
+        tap("protocol.add")
+        XCTAssertTrue(element("peptide.search").waitForExistence(timeout: 4), "Protocol opens the add screen")
         XCTAssertFalse(app.buttons["peptide.pick.BPC-157"].exists, "Peptides already tracked aren't offered again")
         let semaglutide = app.buttons["peptide.pick.Semaglutide"]
         let ipamorelin = app.buttons["peptide.pick.Ipamorelin"]
         XCTAssertTrue(semaglutide.exists, "The library is offered without searching")
         reveal(ipamorelin)
         XCTAssertTrue(ipamorelin.exists, "The whole library is offered, not only the popular ones")
-        capture("home-add-peptide-library")
+        capture("protocol-add-peptide-library")
         reveal(semaglutide); semaglutide.tap()
         tap("peptide.save")
-        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 4))
-        tap("today.add-another-peptide")
-        XCTAssertTrue(app.textFields["peptide.search"].waitForExistence(timeout: 4))
+        XCTAssertTrue(element("protocol.peptide.Semaglutide").waitForExistence(timeout: 4))
+        tap("protocol.add")
+        XCTAssertTrue(element("peptide.search").waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["peptide.pick.Semaglutide"].exists, "The added peptide is now in the protocol")
         let second = app.buttons["peptide.pick.Ipamorelin"]
         reveal(second); second.tap()
-        capture("home-add-peptide-chosen")
+        capture("protocol-add-peptide-chosen")
         tap("peptide.save")
-        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 4))
-        capture("home-after-adding-peptides")
-        tap("today.set-schedule")
+        XCTAssertTrue(element("protocol.peptide.Ipamorelin").waitForExistence(timeout: 4))
+        capture("protocol-after-adding-peptides")
         for name in ["BPC-157", "Tirzepatide", "Semaglutide", "Ipamorelin"] {
-            XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 4), "\(name) is in the protocol")
+            XCTAssertTrue(element("protocol.peptide.\(name)").waitForExistence(timeout: 4), "\(name) is in the protocol")
         }
-        capture("home-peptide-list-four")
+        capture("protocol-peptide-list-four")
     }
 
     // MARK: Vault and Progress review screenshots
@@ -1508,7 +1535,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(app.buttons["progress.notes.new"].waitForExistence(timeout: 4))
         capture("review-\(mode)-10-progress-notes")
 
-        navigationTab("Settings").tap()
+        openSettings()
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
         capture("review-\(mode)-11-settings")
     }
@@ -1522,7 +1549,7 @@ final class AlongUITests: XCTestCase {
     func testSettingsWeightUnitStaysWithinScreenBoundsAndProgressHistoryOpensSheet() {
         launchSampleJourney()
 
-        navigationTab("Settings").tap()
+        openSettings()
         let unitRow = element("settings.weightUnit")
         XCTAssertTrue(unitRow.waitForExistence(timeout: 5))
         reveal(unitRow)
@@ -1537,6 +1564,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(lbButton.isSelected)
         kgButton.tap()
         XCTAssertTrue(kgButton.isSelected)
+        closeSettings()
 
         navigationTab("Progress").tap()
         XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 5))
@@ -1545,7 +1573,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(seeAll.exists, "Compact Recent doses should expose a See all disclosure")
         seeAll.tap()
         XCTAssertTrue(app.navigationBars["Dose history"].waitForExistence(timeout: 5))
-        app.buttons["Done"].firstMatch.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(element("progress.marks").waitForExistence(timeout: 5))
     }
 }

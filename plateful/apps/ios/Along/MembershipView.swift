@@ -179,7 +179,7 @@ struct MembershipView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if !billing.isEntitled {
-                    Text("One place for every peptide, dose, reminder and note. No free trial.")
+                    Text("One place for every peptide, dose, reminder and note.")
                         .font(.subheadline)
                         .foregroundStyle(Daybook.muted)
                         .lineSpacing(2)

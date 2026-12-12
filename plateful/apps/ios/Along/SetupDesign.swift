@@ -270,7 +270,7 @@ struct SetupUnitToggle: View {
                 .minimumScaleFactor(0.85)
                 .foregroundStyle(active ? Daybook.cobalt : SetupTheme.muted)
                 .padding(.horizontal, 6)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background {
                     if active {
                         Capsule().fill(SetupTheme.surface)
@@ -282,6 +282,66 @@ struct SetupUnitToggle: View {
         }
         .buttonStyle(SetupPressStyle())
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Password entry with a reveal toggle. UIKit-backed for the same reason as
+/// `AlongTextField`, and keeps the typed text when it is hidden again.
+struct SetupPasswordField: UIViewRepresentable {
+    @Binding var text: String
+    var revealed: Bool
+    var placeholder: String
+    var onSubmit: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.delegate = context.coordinator
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.smartDashesType = .no
+        field.smartQuotesType = .no
+        field.smartInsertDeleteType = .no
+        field.returnKeyType = .go
+        field.isSecureTextEntry = !revealed
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        field.placeholder = placeholder
+        if field.text != text { field.text = text }
+        guard field.isSecureTextEntry == revealed else { return }
+        field.isSecureTextEntry = !revealed
+        // A field made secure mid-edit would clear itself on the next key.
+        guard !revealed, field.isFirstResponder else { return }
+        // Deferred: `insertText` writes the binding, which can't happen mid-update.
+        DispatchQueue.main.async {
+            guard let current = field.text, !current.isEmpty else { return }
+            field.text = ""
+            field.insertText(current)
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: SetupPasswordField
+        init(_ parent: SetupPasswordField) { self.parent = parent }
+
+        @objc func editingChanged(_ field: UITextField) {
+            parent.text = field.text ?? ""
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            textField.resignFirstResponder()
+            parent.onSubmit()
+            return false
+        }
     }
 }
 
@@ -319,7 +379,8 @@ struct SetupRuler: View {
         .frame(height: 80)
         .onAppear { position = index(for: value) }
         .onChange(of: position) { _, new in
-            guard let new else { return }
+            // Only a scroll writes back, so a typed value between ticks is kept.
+            guard let new, new != index(for: value) else { return }
             value = ((range.lowerBound + Double(new) * step) * 10).rounded() / 10
         }
         .sensoryFeedback(.selection, trigger: position)
@@ -397,7 +458,7 @@ struct MissingPeptideActions: View {
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-                Text(store.hasRequestedPeptide(query) ? "Request saved on this device." : "Requests are saved on this device.")
+                Text(store.hasRequestedPeptide(query) ? "Request saved on this device." : "“Request this peptide” saves a note on this iPhone.")
                     .font(.caption).foregroundStyle(SetupTheme.muted)
                     .accessibilityIdentifier("peptide.request.status")
             } else {
@@ -474,12 +535,7 @@ struct SetupSignInSheet: View {
                 Text("Sign in").font(.headline).foregroundStyle(SetupTheme.ink)
                 HStack {
                     Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                            .frame(width: 32, height: 32).background(SetupTheme.tile, in: Circle())
-                    }
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel("Close").accessibilityIdentifier("setup.sign-in.close")
+                    SheetCloseButton(identifier: "setup.sign-in.close") { dismiss() }
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)

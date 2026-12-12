@@ -236,6 +236,15 @@ struct Peptide: Identifiable, Hashable {
         "Dulaglutide": ["Trulicity"],
     ]
 
+    /// The brand name that brought up a result, when the peptide's own name and
+    /// category don't contain the search. Lets the picker explain the match.
+    static func matchedAlias(for name: String, query: String) -> String? {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !name.localizedCaseInsensitiveContains(q),
+              !category(for: name).localizedCaseInsensitiveContains(q) else { return nil }
+        return searchAliases[name]?.first { $0.localizedCaseInsensitiveContains(q) }
+    }
+
     static func matches(_ query: String) -> [Peptide] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return popular }
@@ -305,7 +314,7 @@ struct SetupDraft: Codable, Equatable {
     var step: SetupStep = .welcome
     var quickSetup = false
     var experience: PeptideExperience?
-    var goals: Set<SetupGoal> = [.weightLoss]
+    var goals: Set<SetupGoal> = []
     var heardFrom: HeardFrom?
     /// New setups store only the adult confirmation. Keep dates from earlier journals readable.
     var birthDate: Date?
@@ -404,13 +413,11 @@ struct SetupDraft: Codable, Equatable {
 
     // MARK: Flow
 
-    var tracksWeightGoal: Bool { goals.contains(.weightLoss) || goals.contains(.muscle) }
+    var tracksWeightGoal: Bool { goals.contains(.weightLoss) }
 
-    /// Screens no longer shown in guided onboarding. Quick setup still visits
-    /// dose time and account, and account remains reachable if auth requires sign-in
-    /// at checkout without bouncing back to the paywall. The cases stay so a saved
-    /// draft that stopped on one of them decodes cleanly and moves to the next screen.
-    static let retiredSteps: Set<SetupStep> = [.pinMap, .doseTime, .referral, .ready, .building, .account]
+    /// Screens no longer shown in onboarding. The cases stay so a saved draft
+    /// that stopped on one of them decodes cleanly and moves to the next screen.
+    static let retiredSteps: Set<SetupStep> = [.pinMap, .referral, .ready, .building]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 
@@ -418,24 +425,18 @@ struct SetupDraft: Codable, Equatable {
         if quickSetup {
             return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
         }
-        return SetupStep.allCases.filter { !Self.retiredSteps.contains($0) }
+        return Self.shownSteps
     }
 
     var steps: [SetupStep] {
-        if quickSetup {
-            return route.filter { candidate in
-                switch candidate {
-                case .frequency: !compounds.isEmpty
-                case .doseTime: asksForSchedule
-                case .reminders: hasScheduledPeptides
-                default: true
-                }
-            }
-        }
-        return route.filter { candidate in
+        route.filter { candidate in
             switch candidate {
             case .weight, .target: tracksWeightGoal
-            case .frequency, .reminders: !compounds.isEmpty
+            case .frequency: !compounds.isEmpty
+            case .doseTime: asksForSchedule
+            // True only with a peptide and a schedule to list, so Reminders is
+            // never an empty screen, including "different days" left blank.
+            case .reminders: hasScheduledPeptides
             default: true
             }
         }
@@ -519,10 +520,10 @@ struct SetupDraft: Codable, Equatable {
         return "\(value.formatted(.number.precision(.fractionLength(0...1)))) \(weightUnit.rawValue)"
     }
 
-    /// Guided onboarding no longer asks for days and times. Finishing setup then
-    /// leaves every peptide's schedule unset for the person to fill in, so
-    /// Along never applies a schedule they didn't choose.
-    var asksForSchedule: Bool { quickSetup && !compounds.isEmpty && frequency != .later }
+    /// Days and times are only asked once the person has a peptide and hasn't
+    /// chosen "Later". Otherwise every schedule stays unset for them to fill in,
+    /// so Along never applies a schedule they didn't choose.
+    var asksForSchedule: Bool { !compounds.isEmpty && frequency != nil && frequency != .later }
 
     func schedule(for name: String) -> DoseSchedule {
         guard asksForSchedule else { return .unscheduled }
@@ -550,11 +551,11 @@ struct SetupDraft: Codable, Equatable {
         Calendar.current.date(bySettingHour: doseHour, minute: doseMinute, second: 0, of: .now) ?? .now
     }
 
-    /// Seeds a sensible starting target the first time the ruler appears.
+    /// Starts the goal ruler at the current weight, so Along never assumes how
+    /// much someone wants to lose.
     mutating func prepareTarget() {
         guard !hasChosenTarget else { return }
-        let change = goals.contains(.weightLoss) ? -max(2, (weightKg * 0.08 * 2).rounded() / 2) : 3
-        targetKg = min(Self.weightRange.upperBound, max(Self.weightRange.lowerBound, ((weightKg + change) * 10).rounded() / 10))
+        targetKg = min(Self.weightRange.upperBound, max(Self.weightRange.lowerBound, weightKg))
     }
 
     mutating func toggleCompound(_ name: String) {

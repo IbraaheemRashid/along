@@ -166,6 +166,8 @@ struct SetupWeekCard: View {
     var title = "This week"
     var footnote: String? = "Next dose · Tomorrow, 8:00 AM"
     var planned = false
+    /// Marks sample content so it never reads as a real record.
+    var badge: String? = nil
     @State private var revealed = 0
     private let days = ["M", "T", "W", "T", "F", "S", "S"]
 
@@ -173,6 +175,13 @@ struct SetupWeekCard: View {
         SetupCard {
             HStack {
                 Text(title).font(.headline).foregroundStyle(SetupTheme.ink)
+                if let badge {
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Daybook.sage, in: Capsule())
+                }
                 Spacer()
                 let count = pattern.filter { $0 }.count
                 Text(planned ? "\(count) dose \(count == 1 ? "day" : "days")" : "\(min(revealed, count)) of \(count) logged")
@@ -249,20 +258,6 @@ struct SetupPlanView<Referral: View>: View {
     var editSchedule: () -> Void
     @ViewBuilder var referral: Referral
 
-    private struct SealMilestone: Identifiable {
-        let id: String
-        let symbol: String
-        let title: String
-        let detail: String
-    }
-
-    private let seals: [SealMilestone] = [
-        SealMilestone(id: "first-log", symbol: "checkmark.seal.fill", title: "First log", detail: "Record your opening entry"),
-        SealMilestone(id: "first-week", symbol: "calendar.badge.checkmark", title: "First week on plan", detail: "Log steadily across your first 7 days"),
-        SealMilestone(id: "sites-rotated", symbol: "mappin.and.ellipse", title: "4 pin sites rotated", detail: "Track across four injection spots"),
-        SealMilestone(id: "four-weeks", symbol: "book.closed.fill", title: "4 weeks recorded", detail: "A full month in your Daybook"),
-    ]
-
     var body: some View {
         SetupScrollPage {
             VStack(spacing: 12) {
@@ -289,23 +284,24 @@ struct SetupPlanView<Referral: View>: View {
             .padding(.top, 8)
 
             protocolSummaryCard.padding(.top, 22)
-            awardsPreviewCard.padding(.top, 14)
+            sealsLine.padding(.top, 14)
 
             if draft.hasScheduledPeptides {
                 SetupWeekCard(pattern: weekPattern, animated: false, title: "Your week",
-                              footnote: draft.reminderSummary, planned: true)
+                              footnote: nil, planned: true)
                     .padding(.top, 14)
             }
 
-            if draft.tracksWeightGoal {
+            if draft.tracksWeightGoal && draft.steps.contains(.weight) {
                 SetupCard {
                     HStack {
                         Text("Weight goal").font(.headline).foregroundStyle(SetupTheme.ink)
                         Spacer()
                         Text(draft.targetDirection).font(.footnote.weight(.medium)).foregroundStyle(SetupTheme.muted)
                     }
-                    SetupGoalLine(start: draft.formattedWeight(draft.weightKg), end: draft.formattedWeight(draft.targetKg), descending: draft.targetChange < 0)
-                        .frame(height: 110).padding(.top, 14)
+                    SetupGoalLine(start: draft.formattedWeight(draft.weightKg), end: draft.formattedWeight(draft.targetKg),
+                                  descending: draft.targetChange < 0, level: abs(draft.targetChange) < 0.5)
+                        .frame(height: 90).padding(.top, 12)
                 }.padding(.top, 14)
             }
 
@@ -328,8 +324,10 @@ struct SetupPlanView<Referral: View>: View {
 
             referral
 
-            Text("You can edit your schedule in Settings → View protocol.").font(.footnote).foregroundStyle(SetupTheme.muted)
-                .frame(maxWidth: .infinity).padding(.top, 16)
+            if draft.asksForSchedule {
+                Text("You can edit your schedule in the Protocol tab.").font(.footnote).foregroundStyle(SetupTheme.muted)
+                    .frame(maxWidth: .infinity).padding(.top, 16)
+            }
         }
         .accessibilityIdentifier("setup.plan")
     }
@@ -347,27 +345,28 @@ struct SetupPlanView<Referral: View>: View {
             }
 
             if draft.compounds.isEmpty {
-                Text("Open Today and tap Add a peptide to enter your first one.")
+                Text("Add your first peptide in the Protocol tab.")
                     .font(.subheadline)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                SetupFlowLayout(spacing: 8) {
-                    ForEach(draft.compounds, id: \.self) { name in
-                        HStack(spacing: 7) {
-                            PeptideDot(color: PeptideColor.default(for: Peptide.category(for: name)), size: 9)
-                            Text(name)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Daybook.ink)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Daybook.paper, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Daybook.edge, lineWidth: 0.7))
+                // Named once: chips when there's no detail to list, rows when there is.
+                if !draft.hasScheduledPeptides && draft.lastInjections.isEmpty {
+                    SetupFlowLayout(spacing: 8) {
+                      ForEach(draft.compounds, id: \.self) { name in
+                          HStack(spacing: 7) {
+                              PeptideDot(color: PeptideColor.default(for: Peptide.category(for: name)), size: 9)
+                              Text(name)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundStyle(Daybook.ink)
+                          }
+                          .padding(.horizontal, 12)
+                          .padding(.vertical, 7)
+                          .background(Daybook.paper, in: Capsule())
+                          .overlay(Capsule().strokeBorder(Daybook.edge, lineWidth: 0.7))
+                      }
                     }
-                }
-
-                if draft.hasScheduledPeptides || !draft.lastInjections.isEmpty {
+                } else {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         let peptides = draft.initialPeptides(startKey: DayIdentity.key(for: context.date) ?? "")
                         VStack(alignment: .leading, spacing: 8) {
@@ -375,30 +374,30 @@ struct SetupPlanView<Referral: View>: View {
                                 let name = peptide.name
                                 let schedule = draft.schedule(for: name)
                                 let logs = draft.lastInjections[name].map { [$0.log(for: peptide)] } ?? []
-                                if draft.lastInjections[name] != nil || schedule.kind != .unscheduled {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(name).font(.footnote.weight(.semibold)).foregroundStyle(Daybook.ink)
-                                        if schedule.kind != .unscheduled {
-                                            Text("\(schedule.summary) · \(schedule.timesSummary)")
-                                                .font(.caption).foregroundStyle(Daybook.muted)
-                                        }
-                                        if let last = draft.lastInjections[name] {
-                                            Text("Last logged: \(DayIdentity.formatted(key: last.dayKey, rawDate: last.takenAt)) · \(last.takenAt.formatted(date: .omitted, time: .shortened))")
-                                                .font(.caption).foregroundStyle(Daybook.muted)
-                                                .accessibilityIdentifier("setup.last-logged.\(name)")
-                                        }
-                                        if schedule.kind != .unscheduled,
-                                           let next = ProtocolSchedule.nextDose(after: context.date, peptides: [peptide], logs: logs) {
-                                            Text("Next scheduled: \(next.at.formatted(.dateTime.weekday().month().day().hour().minute()))")
-                                                .font(.caption.weight(.semibold)).foregroundStyle(Daybook.cobalt)
-                                                .accessibilityIdentifier("setup.next.\(name)")
-                                        }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(name).font(.footnote.weight(.semibold)).foregroundStyle(Daybook.ink)
+                                    if schedule.kind != .unscheduled {
+                                        Text("\(schedule.summary) · \(schedule.timesSummary)")
+                                            .font(.caption).foregroundStyle(Daybook.muted)
+                                    } else {
+                                        Text("No schedule yet").font(.caption).foregroundStyle(Daybook.muted)
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 9)
-                                    .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    if let last = draft.lastInjections[name] {
+                                        Text("Last logged: \(DayIdentity.formatted(key: last.dayKey, rawDate: last.takenAt)) · \(last.takenAt.formatted(date: .omitted, time: .shortened))")
+                                            .font(.caption).foregroundStyle(Daybook.muted)
+                                            .accessibilityIdentifier("setup.last-logged.\(name)")
+                                    }
+                                    if schedule.kind != .unscheduled,
+                                       let next = ProtocolSchedule.nextDose(after: context.date, peptides: [peptide], logs: logs) {
+                                        Text("Next scheduled: \(next.at.formatted(.dateTime.weekday().month().day().hour().minute()))")
+                                            .font(.caption.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                                            .accessibilityIdentifier("setup.next.\(name)")
+                                    }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
                         }
                     }
@@ -426,51 +425,18 @@ struct SetupPlanView<Referral: View>: View {
         .daybookCard()
     }
 
-    private var awardsPreviewCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Seals you’ll earn as you stay on plan")
-                .font(.headline)
-                .foregroundStyle(Daybook.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(seals.enumerated()), id: \.element.id) { index, seal in
-                    if index > 0 { Divider().overlay(Daybook.edge) }
-                    HStack(alignment: .center, spacing: 12) {
-                        Image(systemName: seal.symbol)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Daybook.cobalt)
-                            .frame(width: 38, height: 38)
-                            .background(Daybook.sage, in: Circle())
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(seal.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Daybook.ink)
-                            Text(seal.detail)
-                                .font(.caption)
-                                .foregroundStyle(Daybook.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-
-            Text("Cumulative milestones that celebrate consistency — missed days never reset your progress.")
-                .font(.caption)
+    private var sealsLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "checkmark.seal.fill").foregroundStyle(Daybook.cobalt).accessibilityHidden(true)
+            Text("Seals celebrate consistency. Missed days never reset them.")
                 .foregroundStyle(Daybook.muted)
-                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .padding(20)
+        .font(.footnote)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard()
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("setup.plan.seals")
     }
 
@@ -504,10 +470,8 @@ struct SetupPlanView<Referral: View>: View {
     }
 
     private var cadenceSummary: String {
-        if let frequency = draft.frequency {
-            return frequency.title
-        }
-        return "Set your schedule anytime in View protocol"
+        guard draft.asksForSchedule, let frequency = draft.frequency else { return "Set in the Protocol tab" }
+        return frequency.title
     }
 
     private var weekPattern: [Bool] {
@@ -540,13 +504,17 @@ struct SetupGoalLine: View {
     var start: String
     var end: String
     var descending: Bool
+    /// Same start and goal: a flat line, so it doesn't suggest a change.
+    var level = false
     @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var drawn = false
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height - 22
             let top: CGFloat = 12, bottom = h - 10
-            let a = CGPoint(x: 8, y: descending ? top : bottom), b = CGPoint(x: w - 8, y: descending ? bottom : top)
+            let middle = (top + bottom) / 2
+            let a = CGPoint(x: 8, y: level ? middle : descending ? top : bottom)
+            let b = CGPoint(x: w - 8, y: level ? middle : descending ? bottom : top)
             let path = Path { p in
                 p.move(to: a)
                 p.addCurve(to: b, control1: CGPoint(x: w * 0.45, y: a.y), control2: CGPoint(x: w * 0.55, y: b.y))

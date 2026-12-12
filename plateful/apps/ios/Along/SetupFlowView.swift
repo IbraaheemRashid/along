@@ -21,6 +21,10 @@ struct SetupFlowView: View {
     @State private var search = ""
     @State private var accountEmail = ""
     @State private var accountPassword = ""
+    @State private var showPassword = false
+    @State private var typingWeight: WeightTarget?
+    /// Rebuilds the ruler after a stepper or typed change so it shows the new value.
+    @State private var rulerRevision = 0
     @FocusState private var fieldFocused: Bool
 
     private var draft: SetupDraft { store.setup }
@@ -50,6 +54,12 @@ struct SetupFlowView: View {
         .tint(Daybook.cobalt)
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showLocalData) { LocalDataView() }
+        .sheet(item: $typingWeight) { target in
+            SetupWeightEntrySheet(title: target.title, unit: draft.weightUnit,
+                                  current: draft.weightUnit.display(draft[keyPath: target.path])) { value in
+                setWeight(value, at: target.path)
+            }
+        }
         .sheet(isPresented: $showSignIn) {
             SetupSignInSheet(
                 restoreBackup: {
@@ -128,6 +138,14 @@ struct SetupFlowView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if step == .doseTime && !draft.canContinue(at: .doseTime) {
+                    Text(draft.frequency == .weekly ? "Choose 1 day for a weekly schedule" : "Choose at least 2 days")
+                        .font(.caption)
+                        .foregroundStyle(Daybook.muted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("setup.dose-time.hint")
+                }
                 SetupPrimaryButton(title: primary.title, symbol: primary.symbol, enabled: primary.enabled,
                                    identifier: step == .paywall ? "setup.subscribe" : "setup.continue", action: primary.action)
                 if step != .welcome || !typeSize.isAccessibilitySize { footerAccessory }
@@ -196,7 +214,10 @@ struct SetupFlowView: View {
     @ViewBuilder private var footerAccessory: some View {
         switch step {
         case .welcome:
-            SetupTextButton(title: "Walk me through Along", identifier: "setup.guided") { startSetup(quick: false) }
+            Text("Takes about 1 minute")
+                .font(.caption)
+                .foregroundStyle(SetupTheme.muted)
+            SetupTextButton(title: "Answer a few more questions", identifier: "setup.guided") { startSetup(quick: false) }
             if auth.isSignedIn {
                 SignedInSetupActions()
             } else {
@@ -331,10 +352,29 @@ struct SetupFlowView: View {
                     fieldFocused = false
                 }
                 if !auth.isSignedIn {
-                    AlongFormField(text: $accountPassword, kind: .password, placeholder: "Password (min 6 characters)", identifier: "setup.account.password") {
-                        let action = accountAction
-                        if action.enabled { action.action() }
+                    HStack(spacing: 4) {
+                        SetupPasswordField(text: $accountPassword, revealed: showPassword, placeholder: "Password") {
+                            let action = accountAction
+                            if action.enabled { action.action() }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .accessibilityIdentifier("setup.account.password")
+                        Button { showPassword.toggle() } label: {
+                            Label(showPassword ? "Hide password" : "Show password", systemImage: showPassword ? "eye.slash" : "eye")
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(SetupTheme.muted)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityIdentifier("setup.account.password.reveal")
                     }
+                    .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 4)
+                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    Text("At least 6 characters")
+                        .font(.caption).foregroundStyle(SetupTheme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
                 }
                 if auth.isSignedIn {
                     Label(auth.user?.email ?? "Signed in", systemImage: "checkmark.circle.fill")
@@ -451,20 +491,22 @@ struct SetupFlowView: View {
 
     private var sourceScreen: some View {
         SetupQuestionPage(title: "Where did you hear about us?", subtitle: "Optional. You can skip this question.") {
-            ForEach(HeardFrom.allCases) { source in
-                SetupOptionRow(
-                    title: source.title,
-                    icon: .symbol(source.symbol),
-                    selected: draft.heardFrom == source,
-                    identifier: "setup.source.\(source.rawValue)"
-                ) { store.setup.heardFrom = source }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                ForEach(HeardFrom.allCases) { source in
+                    SetupGridOption(
+                        title: source.title,
+                        symbol: source.symbol,
+                        selected: draft.heardFrom == source,
+                        identifier: "setup.source.\(source.rawValue)"
+                    ) { store.setup.heardFrom = source }
+                }
             }
         }
     }
 
     private var showcaseScreen: some View {
         SetupQuestionPage(title: "Know exactly what you took, and when", subtitle: "Log each dose in one tap: the peptide, the amount and the time. Your whole week, at a glance.") {
-            SetupWeekCard(pattern: [true, true, false, true, true, false, true], animated: !reduceMotion, footnote: "Next · BPC-157, tomorrow at 8:00")
+            SetupWeekCard(pattern: [true, true, false, true, true, false, true], animated: !reduceMotion, footnote: "Next · BPC-157, tomorrow at 8:00", badge: "Example")
         }
     }
 
@@ -511,24 +553,66 @@ struct SetupFlowView: View {
             )
             .frame(maxWidth: 240)
             .frame(maxWidth: .infinity)
-            weightReadout(label: "Current weight", kilograms: draft.weightKg)
+            weightReadout(label: "Current weight", path: \.weightKg, title: "Current weight")
             weightRuler(\.weightKg, anchor: nil, label: "Current weight")
         }
     }
 
     private var targetScreen: some View {
         SetupQuestionPage(title: "What’s your goal weight?", subtitle: "You can change this at any time.") {
-            weightReadout(label: draft.targetDirection, kilograms: draft.targetKg)
+            weightReadout(label: draft.targetDirection, path: \.targetKg, title: "Goal weight")
             weightRuler(\.targetKg, anchor: draft.weightKg, label: "Goal weight")
         }
     }
 
-    private func weightReadout(label: String, kilograms: Double) -> some View {
-        VStack(spacing: 6) {
-            Text(label).font(.subheadline).foregroundStyle(SetupTheme.muted)
-            Text(draft.formattedWeight(kilograms)).font(.system(size: 44, weight: .bold)).monospacedDigit()
-                .foregroundStyle(SetupTheme.ink).contentTransition(.numericText())
-        }.frame(maxWidth: .infinity).padding(.top, 18)
+    /// The number with half-unit steppers either side; tapping the number types it.
+    private func weightReadout(label: String, path: WritableKeyPath<SetupDraft, Double>, title: String) -> some View {
+        let shown = draft.weightUnit.display(draft[keyPath: path])
+        let unit = draft.weightUnit.rawValue
+        return HStack(spacing: 8) {
+            weightStepper("Decrease by 0.5 \(unit)", symbol: "minus", identifier: "setup.weight.minus") {
+                setWeight(shown - 0.5, at: path)
+            }
+            Button { typingWeight = WeightTarget(path: path, title: title) } label: {
+                VStack(spacing: 4) {
+                    Text(label).font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    Text(draft.formattedWeight(draft[keyPath: path])).font(.system(size: 44, weight: .bold)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .foregroundStyle(SetupTheme.ink).contentTransition(.numericText())
+                    Label("Tap to type", systemImage: "keyboard").font(.caption).foregroundStyle(Daybook.cobalt)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityIdentifier("setup.weight.type")
+            weightStepper("Increase by 0.5 \(unit)", symbol: "plus", identifier: "setup.weight.plus") {
+                setWeight(shown + 0.5, at: path)
+            }
+        }
+        .padding(.top, 18)
+    }
+
+    private func weightStepper(_ title: String, symbol: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .labelStyle(.iconOnly)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(SetupTheme.ink)
+                .frame(width: 44, height: 44)
+                .background(SetupTheme.tile, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// `value` is in the person's display unit.
+    private func setWeight(_ value: Double, at path: WritableKeyPath<SetupDraft, Double>) {
+        let shown = (value * 10).rounded() / 10
+        let kilograms = min(SetupDraft.weightRange.upperBound, max(SetupDraft.weightRange.lowerBound, draft.weightUnit.kilograms(shown)))
+        store.setup[keyPath: path] = (kilograms * 100).rounded() / 100
+        rulerRevision += 1
     }
 
     private func weightRuler(_ path: WritableKeyPath<SetupDraft, Double>, anchor: Double?, label: String) -> some View {
@@ -538,7 +622,7 @@ struct SetupFlowView: View {
             let kilograms = min(SetupDraft.weightRange.upperBound, max(SetupDraft.weightRange.lowerBound, unit.kilograms(value)))
             store.setup[keyPath: path] = (kilograms * 100).rounded() / 100
         }), range: range, step: unit == .kg ? 0.1 : 0.5, anchor: anchor.map(unit.display), accessibilityLabel: label, unit: unit.rawValue)
-        .id(unit)
+        .id("\(unit.rawValue).\(rulerRevision)")
         .padding(.horizontal, -24)
         .accessibilityIdentifier("setup.ruler")
     }
@@ -594,8 +678,9 @@ struct SetupFlowView: View {
             .padding(.top, 20)
 
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            let limitHint = draft.compounds.count >= SetupDraft.compoundLimit ? "\(SetupDraft.compoundLimit) maximum selected" : nil
             if query.isEmpty {
-                chipSection("Popular peptides") {
+                chipSection("Commonly tracked", hint: limitHint) {
                     ForEach(Peptide.popular) { peptide in compoundChip(peptide.name) }
                 }
                 let custom = draft.compounds.filter { name in !Peptide.popular.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame } }
@@ -607,26 +692,29 @@ struct SetupFlowView: View {
             } else {
                 let matches = Peptide.matches(query)
                 if matches.isEmpty {
+                    if let limitHint { limitHintText(limitHint).padding(.top, 16) }
                     MissingPeptideActions(query: query, customIdentifier: "setup.compounds.add", addCustom: addSearchedCompound)
                 } else {
-                    chipSection("Results") {
-                        ForEach(matches) { compoundChip($0.name, clearingSearch: true) }
+                    chipSection("Results", hint: limitHint) {
+                        ForEach(matches) { compoundChip($0.name, clearingSearch: true, matching: Peptide.matchedAlias(for: $0.name, query: query)) }
                         if !matches.contains(where: { $0.name.caseInsensitiveCompare(query) == .orderedSame }) && SetupDraft.validCompound(query) {
                             SetupChip(title: "Add “\(query)” as custom", selected: false, identifier: "setup.compounds.add") { addSearchedCompound() }
                         }
                     }
                 }
             }
-            if !draft.compounds.isEmpty {
+            if !draft.compounds.isEmpty && limitHint == nil {
                 Text("\(draft.compounds.count) selected").font(.footnote.weight(.medium)).foregroundStyle(SetupTheme.muted).padding(.top, 16)
             }
         }
     }
 
-    private func compoundChip(_ name: String, clearingSearch: Bool = false) -> some View {
-        SetupChip(title: name, selected: draft.contains(name), identifier: "setup.compound.\(name)") {
+    private func compoundChip(_ name: String, clearingSearch: Bool = false, matching alias: String? = nil) -> some View {
+        SetupChip(title: name, detail: alias.map { "Matches \($0)" }, selected: draft.contains(name), identifier: "setup.compound.\(name)") {
+            let before = draft.compounds
             store.setup.toggleCompound(name)
-            if clearingSearch { search = ""; fieldFocused = false }
+            // At the limit nothing changes, so keep the search and its hint on screen.
+            if clearingSearch && draft.compounds != before { search = ""; fieldFocused = false }
         }
     }
 
@@ -636,12 +724,21 @@ struct SetupFlowView: View {
         let canonical = Peptide.library.first { $0.name.caseInsensitiveCompare(query) == .orderedSame }?.name ?? query
         if !draft.contains(canonical) { store.setup.toggleCompound(canonical) }
         fieldFocused = false
-        search = ""
+        if draft.contains(canonical) { search = "" }
     }
 
-    private func chipSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func limitHintText(_ text: String) -> some View {
+        Text(text).font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.highlight)
+            .accessibilityIdentifier("setup.compounds.limit")
+    }
+
+    private func chipSection<Content: View>(_ title: String, hint: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.8).foregroundStyle(SetupTheme.muted)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.8).foregroundStyle(SetupTheme.muted)
+                Spacer(minLength: 0)
+                if let hint { limitHintText(hint) }
+            }
             SetupFlowLayout(spacing: 8) { content() }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
     }
@@ -653,7 +750,7 @@ struct SetupFlowView: View {
                 : (draft.experience == .planning ? "How often will you dose?" : "How often do you dose?"),
             subtitle: draft.quickSetup
                 ? draft.compounds.joined(separator: " · ")
-                : "Choose the frequency in your own protocol. You’ll set each peptide’s days and times in the app."
+                : "Choose the frequency in your own protocol, or set it later."
         ) {
             ForEach(DoseFrequency.allCases) { option in
                 SetupOptionRow(title: option.title, detail: option.detail, icon: .symbol(option.symbol), selected: draft.frequency == option,
@@ -667,12 +764,12 @@ struct SetupFlowView: View {
 
     @ViewBuilder private var doseTimeScreen: some View {
         if draft.compounds.isEmpty {
-            SetupQuestionPage(title: "Set your schedule later", subtitle: "When you add your first peptide in View protocol, you can choose its days and times.") {
+            SetupQuestionPage(title: "Set your schedule later", subtitle: "When you add your first peptide in the Protocol tab, you can choose its days and times.") {
                 Image(systemName: "calendar").font(.largeTitle).foregroundStyle(SetupTheme.muted)
                     .accessibilityHidden(true)
             }
         } else if draft.frequency == .varies {
-            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose the days and time you follow for each peptide. Leave the days blank to set a schedule later in View protocol, including intervals or multiple times a day.") {
+            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose the days and time you follow for each peptide. Leave the days blank to set a schedule later in the Protocol tab, including intervals or multiple times a day.") {
                 ForEach(draft.compounds, id: \.self) { name in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(name).font(.headline)
@@ -692,7 +789,7 @@ struct SetupFlowView: View {
         } else {
             SetupQuestionPage(title: "When are your doses scheduled?", subtitle: draft.compounds.joined(separator: " · ")) {
                 if draft.frequency == .weekly || draft.frequency == .fewPerWeek {
-                    Text(draft.frequency == .weekly ? "Choose one day" : "Choose at least two days")
+                    Text(draft.frequency == .weekly ? "Dose day" : "Dose days")
                         .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     WeekdayPicker(selection: binding(\.sharedWeekdays), single: draft.frequency == .weekly, identifier: "setup.weekday")
                 }
@@ -846,13 +943,7 @@ struct SetupFlowView: View {
                 Text("Your Daybook protocol")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Daybook.ink)
-                Spacer(minLength: 6)
-                Label("Day 1 seal ready", systemImage: "checkmark.seal.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Daybook.cobalt)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Daybook.sage, in: Capsule())
+                Spacer(minLength: 0)
             }
             if !draft.compounds.isEmpty {
                 SetupFlowLayout(spacing: 6) {
@@ -880,7 +971,7 @@ struct SetupFlowView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Daybook.cobalt)
                     .accessibilityHidden(true)
-                Text(draft.frequency?.title ?? "Set your schedule anytime in View protocol")
+                Text((draft.asksForSchedule ? draft.frequency?.title : nil) ?? "Set your schedule anytime in the Protocol tab")
                     .font(.caption)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1026,6 +1117,65 @@ struct SetupFlowView: View {
         }
             .disabled(billing.isBusy || auth.isBusy).frame(minHeight: 44).accessibilityIdentifier("setup.restore")
         Button("Your data") { showLocalData = true }.frame(minHeight: 44).accessibilityIdentifier("setup.local-data")
+    }
+}
+
+// MARK: - Typed weight
+
+private struct WeightTarget: Identifiable {
+    let path: WritableKeyPath<SetupDraft, Double>
+    let title: String
+    var id: String { title }
+}
+
+private struct SetupWeightEntrySheet: View {
+    let title: String
+    let unit: WeightUnit
+    let current: Double
+    let save: (Double) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var range: ClosedRange<Double> { unit == .kg ? SetupDraft.weightRange : 66.0...550.0 }
+    private var value: Double? {
+        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+            .flatMap { range.contains($0) ? $0 : nil }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField(current.formatted(.number.precision(.fractionLength(1))), text: $text)
+                        .keyboardType(.decimalPad)
+                        .focused($focused)
+                        .font(.system(.title, weight: .semibold)).monospacedDigit()
+                        .padding(16)
+                        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .accessibilityLabel("\(title) in \(unit.rawValue)")
+                        .accessibilityIdentifier("setup.weight.field")
+                    Text("Enter \(range.lowerBound.formatted()) to \(range.upperBound.formatted()) \(unit.rawValue).")
+                        .font(.caption).foregroundStyle(SetupTheme.muted)
+                }
+                .padding(24)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                SetupPrimaryButton(title: "Save", enabled: value != nil, identifier: "setup.weight.save") {
+                    guard let value else { return }
+                    save(value)
+                    dismiss()
+                }
+                .padding(.horizontal, 24).padding(.vertical, 10)
+            }
+            .appBackground()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .alongKeyboardDismiss()
+        }
+        .alongSheet(detents: [.medium, .large])
+        .onAppear { focused = true }
     }
 }
 

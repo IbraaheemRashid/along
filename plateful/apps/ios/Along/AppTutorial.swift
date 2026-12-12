@@ -19,7 +19,7 @@ enum AppTutorialStep: Int, CaseIterable, Identifiable {
         case .today: "Today shows what’s due. Switch days on the strip or tap any dose to record amount, time and an optional pin site."
         case .logDose: "Tap Log dose on a row to mark it taken, or use + Extra dose for an unscheduled entry. Sites help you review rotation later."
         case .progress: "Switch between History, Weight, Sites and Notes. Everything builds from what you log — nothing is guessed."
-        case .settings: "Open View protocol to edit peptides and schedules, or manage reminders and account sync from Settings."
+        case .settings: "Open the Protocol tab to edit peptides and schedules, or manage reminders and account sync from Settings."
         }
     }
 

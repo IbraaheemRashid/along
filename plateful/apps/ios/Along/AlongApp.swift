@@ -187,23 +187,6 @@ struct RootView: View {
         false
         #endif
     }
-    @State private var tutorialStep: AppTutorialStep = .today
-
-    private var needsTutorial: Bool {
-        store.journal.hasOnboarded
-            && (billing.isEntitled || previewAccess)
-            && store.journal.hasCompletedAppTutorial != true
-    }
-
-    private func advanceTutorial() {
-        if let next = AppTutorialStep(rawValue: tutorialStep.rawValue + 1) {
-            tutorialStep = next
-            store.selectedTab = next.tab
-        } else {
-            _ = store.completeAppTutorial()
-        }
-    }
-
     var body: some View {
         @Bindable var store = store
         Group {
@@ -231,23 +214,14 @@ struct RootView: View {
                         .background(Daybook.paper)
                     }
                     TabView(selection: $store.selectedTab) {
-                        HomeView().tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
-                        ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(1)
-                        VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(2)
-                        SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
+                        HomeView().tabItem { Label("Today", systemImage: "house.fill") }.tag(0)
+                        ProtocolPeptidesView(isTab: true)
+                            .tabItem { Label("Protocol", systemImage: "list.bullet.rectangle.portrait") }.tag(1)
+                        ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(2)
+                        VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(3)
                     }
                 }
                 .tint(Daybook.cobalt)
-                .overlay {
-                    if needsTutorial {
-                        AppTutorialOverlay(
-                            step: tutorialStep,
-                            onNext: advanceTutorial,
-                            onSkip: { _ = store.completeAppTutorial() }
-                        )
-                        .transition(.opacity)
-                    }
-                }
                 .sheet(item: $reminderSheet) { DoseSheet(mode: $0) }
                 .onChange(of: ReminderInbox.shared.pending, initial: true) { _, destination in
                     guard let destination else { return }
@@ -265,12 +239,6 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(colorScheme)
-        .onChange(of: needsTutorial) { _, active in
-            if active {
-                tutorialStep = .today
-                store.selectedTab = AppTutorialStep.today.tab
-            }
-        }
         .task(id: ObjectIdentifier(billing)) { await billing.start() }
         .task(id: store.journal.hasOnboarded) {
             if store.journal.hasOnboarded {

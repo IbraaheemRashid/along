@@ -30,7 +30,26 @@ struct DoseSheet: View {
     @State private var note = ""
     @State private var confirmDelete = false
     @State private var saveFeedback = 0
+    @State private var showNote = false
+    @State private var focusNoteOnAppear = false
+    @State private var baseline: Draft?
     @FocusState private var focused: Bool
+
+    /// What the sheet opened with, to tell whether a swipe would lose edits.
+    private struct Draft: Equatable {
+        var peptideID: UUID?
+        var status: DoseLog.Status
+        var takenAt: Date
+        var amountText: String
+        var unit: DoseUnit
+        var site: InjectionSite?
+        var spot: InjectionSpot?
+        var note: String
+    }
+    private var draft: Draft {
+        Draft(peptideID: peptideID, status: status, takenAt: takenAt, amountText: amountText, unit: unit, site: site, spot: spot, note: note)
+    }
+    private var hasUnsavedChanges: Bool { baseline.map { $0 != draft } ?? false }
 
     private var existing: DoseLog? {
         if case .slot(let slot) = mode, let log = slot.log { return store.journal.protocolLogs.first { $0.id == log.id } ?? log }
@@ -86,12 +105,12 @@ struct DoseSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if existing != nil { editScopeBanner }
                     if slot == nil { peptideCard }
-                    if slot?.isExtra == false { statusCard }
+                    if slot?.isExtra == false { statusChoice }
                     if status == .taken {
                         amountAndTimeCard
                         siteCard
                     }
-                    noteCard
+                    noteSection
                     if existing != nil {
                         Button(role: .destructive) { confirmDelete = true } label: {
                             HStack(spacing: 8) {
@@ -132,9 +151,9 @@ struct DoseSheet: View {
             }
             .background(Daybook.paper)
         }
-        .background(Daybook.paper)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(32)
+        .alongKeyboardDismiss()
+        .alongSheet(detents: [.large])
+        .interactiveDismissDisabled(hasUnsavedChanges)
         .sensoryFeedback(.success, trigger: saveFeedback)
         .sensoryFeedback(.warning, trigger: confirmDelete) { _, presented in presented }
         .onAppear(perform: prefill)
@@ -158,47 +177,39 @@ struct DoseSheet: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            if let peptide {
-                PeptideBadge(name: peptide.name, color: peptide.displayColor, size: 40)
-            } else {
-                Image(systemName: "plus.circle")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Daybook.cobalt)
-                    .frame(width: 40, height: 40)
-                    .background(Daybook.sage, in: Circle())
-                    .accessibilityHidden(true)
-            }
+        VStack(spacing: 0) {
+            DaybookSheetHeader(title: modeEyebrow, cancelIdentifier: "dose.close") { dismiss() }
+            HStack(alignment: .center, spacing: 12) {
+                if let peptide {
+                    PeptideBadge(name: peptide.name, color: peptide.displayColor, size: 40)
+                } else {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Daybook.cobalt)
+                        .frame(width: 40, height: 40)
+                        .background(Daybook.sage, in: Circle())
+                        .accessibilityHidden(true)
+                }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(modeEyebrow)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(existing != nil ? Daybook.ink : Daybook.cobalt)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(
-                        (existing != nil ? Daybook.sage : Daybook.cobalt.opacity(0.10)),
-                        in: Capsule()
-                    )
-                Text(peptide?.name ?? (isExtraMode ? "Choose a peptide" : "Log a dose"))
-                    .font(.system(.title3, design: .serif))
-                    .foregroundStyle(Daybook.ink)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(subtitle)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(Daybook.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(peptide?.name ?? (isExtraMode ? "Choose a peptide" : "Log a dose"))
+                        .font(.system(.title3, design: .serif))
+                        .foregroundStyle(Daybook.ink)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(subtitle)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(Daybook.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-            Spacer(minLength: 4)
-            SheetCloseButton(identifier: "dose.close") { dismiss() }
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
-        .padding(.bottom, 14)
     }
 
     private var subtitle: String {
@@ -220,7 +231,7 @@ struct DoseSheet: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Daybook.ink)
                 .accessibilityHidden(true)
-            Text("Changes update only this saved entry — your future schedule stays as set.")
+            Text("Changes this entry only, not your schedule.")
                 .font(.caption)
                 .foregroundStyle(Daybook.ink.opacity(0.82))
                 .fixedSize(horizontal: false, vertical: true)
@@ -265,20 +276,14 @@ struct DoseSheet: View {
         .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
-    private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            cardLabel("Status")
-            AlongChoice(
-                options: [
-                    (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
-                    (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
-                ],
-                selection: $status
-            )
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
+    private var statusChoice: some View {
+        AlongChoice(
+            options: [
+                (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
+                (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
+            ],
+            selection: $status
+        )
     }
 
     private var amountAndTimeCard: some View {
@@ -324,12 +329,11 @@ struct DoseSheet: View {
                     }
                     .accessibilityIdentifier("dose.unit")
                 }
-                Text(peptide?.amount == nil ? "Enter the amount you took. Along never suggests a dose." : "Prefilled from your protocol. Change it if this dose was different.")
+                Text(peptide?.amount == nil ? "Along never suggests a dose." : "From your protocol. Change it if this dose differed.")
                     .font(.caption)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } } }
 
             Rectangle()
                 .fill(Daybook.edge)
@@ -398,7 +402,7 @@ struct DoseSheet: View {
                         Text(spot?.title ?? site?.title ?? "Choose on the body")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Daybook.ink)
-                        Text(hasChoice ? "Tap to change" : "Spin, zoom in and tap a spot")
+                        Text(hasChoice ? "Tap to change" : "Optional · Along never picks a site")
                             .font(.caption)
                             .foregroundStyle(Daybook.muted)
                     }
@@ -422,14 +426,30 @@ struct DoseSheet: View {
             .buttonStyle(SetupPressStyle())
             .accessibilityValue(spot?.title ?? site?.title ?? "None")
             .accessibilityIdentifier("dose.site.choose")
-            Text("Optional. Heat shows where you’ve logged recently so you can rotate sites yourself — Along never picks one for you.")
-                .font(.caption)
-                .foregroundStyle(Daybook.muted)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
+    }
+
+    @ViewBuilder private var noteSection: some View {
+        if showNote {
+            noteCard
+        } else {
+            // Shares the field's identifier: this is the note control while folded.
+            Button {
+                focusNoteOnAppear = true
+                showNote = true
+            } label: {
+                Label("Add note", systemImage: "square.and.pencil")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Daybook.cobalt)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityIdentifier("dose.note")
+        }
     }
 
     private var noteCard: some View {
@@ -445,6 +465,11 @@ struct DoseSheet: View {
                         .strokeBorder(note.count > DoseLog.noteLimit ? Color.red.opacity(0.65) : Daybook.edge, lineWidth: 0.8)
                 )
                 .accessibilityIdentifier("dose.note")
+                .onAppear {
+                    guard focusNoteOnAppear else { return }
+                    focusNoteOnAppear = false
+                    focused = true
+                }
             if note.count > DoseLog.noteLimit - 50 {
                 Text("\(note.count)/\(DoseLog.noteLimit)")
                     .font(.caption)
@@ -485,6 +510,11 @@ struct DoseSheet: View {
     }
 
     private func prefill() {
+        guard baseline == nil else { return }
+        defer {
+            showNote = !note.isEmpty
+            baseline = draft
+        }
         switch mode {
         case .slot(let slot):
             peptideID = slot.peptide.id

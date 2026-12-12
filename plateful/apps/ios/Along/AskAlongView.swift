@@ -12,7 +12,7 @@ struct AskAlongView: View {
     @State private var consent = false
     @State private var sending: String?
     @State private var failure: String?
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 40
+    @State private var confirmClear = false
 
     private struct Turn: Identifiable {
         let id = UUID()
@@ -42,12 +42,7 @@ struct AskAlongView: View {
                         if turns.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 DaybookArt(motif: .book, size: 96)
-                                Text("Ask Along")
-                                    .font(.system(size: titleSize, weight: .regular, design: .serif))
-                                    .tracking(-1.2)
-                                    .foregroundStyle(Daybook.ink)
-                                    .accessibilityAddTraits(.isHeader)
-                                Text("Ask about your saved entries, using Along, or peptide terminology.")
+                                Text("Look up your logged doses, pin sites, Vault stock, or how Along works.")
                                     .font(.subheadline)
                                     .foregroundStyle(Daybook.muted)
                             }
@@ -63,10 +58,6 @@ struct AskAlongView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(turn.mode.rawValue).font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
                                 Text(verbatim: turn.text).foregroundStyle(Daybook.ink).textSelection(.enabled).accessibilityIdentifier("ask.reply")
-                                if turn.topic == .peptideDefinition {
-                                    Link("NCI Dictionary of Cancer Terms", destination: URL(string: "https://www.cancer.gov/publications/dictionaries/cancer-terms/def/peptide")!)
-                                        .font(.footnote)
-                                }
                             }
                         }
                         if let sending {
@@ -107,11 +98,13 @@ struct AskAlongView: View {
                     Text("Ask Along")
                         .font(.system(size: 22, weight: .regular, design: .serif))
                         .foregroundStyle(Daybook.ink)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("ask.close") }
                 ToolbarItem(placement: .primaryAction) {
                     Menu("Chat options", systemImage: "ellipsis.circle") {
-                        Button("Clear conversation", systemImage: "trash") { reset() }
+                        Button("Clear conversation", systemImage: "trash", role: .destructive) { confirmClear = true }
+                            .disabled(turns.isEmpty && pending == nil)
                         if AskService.endpoint != nil, store.accountID != nil {
                             Button(online ? "Use on-device help" : "Use online AI") {
                                 if online { cancel(); online = false; failure = nil } else { consent = true }
@@ -120,6 +113,10 @@ struct AskAlongView: View {
                     }
                     .labelStyle(.iconOnly)
                 }
+            }
+            .confirmationDialog("Clear this conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("Clear conversation", role: .destructive) { reset() }
+                Button("Cancel", role: .cancel) {}
             }
             .alert("Use online AI for this chat?", isPresented: $consent) {
                 Button("Use online AI") { online = true; failure = nil }
@@ -186,7 +183,7 @@ struct AskAlongView: View {
         let normalizedQuestion = AskTopic.normalized(question)
         let paddedQuestion = " " + normalizedQuestion + " "
         let selectedID = matchedPeptideID(in: question)
-        let pronounFollowUp = ["it", "that", "its", "there", "one", "about", "for"].contains { paddedQuestion.contains(" " + $0 + " ") }
+        let pronounFollowUp = ["it", "that", "its", "there", "one"].contains { paddedQuestion.contains(" " + $0 + " ") }
         let isSiteFollowUp = normalizedQuestion == AskTopic.normalized(AskTopic.lastSite.example)
             || (previous?.peptideID != nil
                 && ["site", "spot"].contains { paddedQuestion.contains(" " + $0 + " ") }

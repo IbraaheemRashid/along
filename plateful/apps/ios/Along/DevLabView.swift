@@ -96,7 +96,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
 }
 
 private enum DevSheet: String, Identifiable {
-    case membership, data, weight, syringe
+    case membership, data, weight, syringe, settings
     var id: String { rawValue }
 }
 
@@ -150,14 +150,15 @@ struct DevLabView: View {
                     ForEach([DevScenario.empty, .sample, .sparse]) { scenario in scenarioButton(scenario) }
                 }
                 Section("Jump to a feature · sample data") {
-                    feature("Home", symbol: "house.fill", tab: 0)
-                    feature("Progress", symbol: "chart.bar.xaxis", tab: 1)
+                    feature("Today", symbol: "house.fill", tab: 0)
+                    feature("Protocol", symbol: "list.bullet.rectangle.portrait", tab: 1)
+                    feature("Progress", symbol: "chart.bar.xaxis", tab: 2)
                     ForEach([("Weight", "weight", "scalemass"), ("History", "history", "calendar"), ("Sites", "sites", "figure.stand"), ("Notes", "notes", "note.text")], id: \.1) { title, segment, symbol in
-                        Button { launch = DevLaunch(scenario: .sample, tab: 1, progressSegment: segment) } label: { Label("Progress · \(title)", systemImage: symbol) }
+                        Button { launch = DevLaunch(scenario: .sample, tab: 2, progressSegment: segment) } label: { Label("Progress · \(title)", systemImage: symbol) }
                             .accessibilityIdentifier("dev.feature.progress.\(segment)")
                     }
-                    feature("Vault", symbol: "cross.vial.fill", tab: 2)
-                    feature("Settings", symbol: "gearshape", tab: 3)
+                    feature("Vault", symbol: "cross.vial.fill", tab: 3)
+                    feature("Settings", symbol: "gearshape", sheet: .settings)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
                     feature("Syringe prototype", symbol: "syringe", sheet: .syringe)
                     feature("Log weight", symbol: "scalemass", sheet: .weight)
@@ -268,6 +269,7 @@ private struct DevSandboxView: View {
             .sheet(item: $sheet) { item in
                 sandboxSheet(item).environment(store).environment(reminders).environment(billing)
                     .environment(AttributionStore()).environment(AnalyticsClient(info: [:]))
+                    .environment(AuthStore()).environment(CloudSync())
                     .dynamicTypeSize(textSize.size ?? systemTextSize)
                     .environment(\.alongForcedReducedMotion, reduceMotion)
                     .safeAreaInset(edge: .bottom) {
@@ -295,6 +297,7 @@ private struct DevSandboxView: View {
         case .membership: MembershipView(canClose: true)
         case .weight: WeightLogSheet()
         case .syringe: SyringePrototypeView()
+        case .settings: SettingsView().alongSheet()
         case .data: DevJournalInspector(journal: store.journal, draft: store.onboardingDraft, setup: store.setup)
         }
     }

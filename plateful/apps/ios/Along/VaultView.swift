@@ -6,15 +6,15 @@ import SwiftUI
 struct VaultView: View {
     enum Segment: Hashable { case peptides, bac }
     enum Sheet: Identifiable {
-        case add, update(VaultAmountTarget), mix(UUID), open(UUID), usedVials, usedBottles
+        case add, update(VaultAmountTarget), mix(UUID), open(UUID), editVial(UUID), editBottle(UUID)
         var id: String {
             switch self {
             case .add: "add"
             case .update(let target): "update.\(target.id)"
             case .mix(let id): "mix.\(id)"
             case .open(let id): "open.\(id)"
-            case .usedVials: "used.vials"
-            case .usedBottles: "used.bottles"
+            case .editVial(let id): "edit.vial.\(id)"
+            case .editBottle(let id): "edit.bottle.\(id)"
             }
         }
     }
@@ -24,30 +24,37 @@ struct VaultView: View {
     @State private var segment: Segment = .peptides
     @State private var sheet: Sheet?
     @State private var finishFeedback = 0
+    @State private var pendingFinish: VaultAmountTarget?
 
     private var vials: [VaultVial] { store.journal.vault }
     private var bottles: [BacWaterBottle] { store.journal.bottles }
     private var isEmpty: Bool { vials.isEmpty && bottles.isEmpty }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                AppSegmentedPicker(options: [(Segment.peptides, "Vials", "vault.segment.peptides"),
-                                             (Segment.bac, "BAC water", "vault.segment.bac")],
-                                   selection: $segment)
-                if isEmpty {
-                    emptyState
-                } else if segment == .peptides {
-                    peptides
-                } else {
-                    bacWater
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    header
+                    if isEmpty {
+                        emptyState
+                    } else {
+                        AppSegmentedPicker(options: [(Segment.peptides, "Vials", "vault.segment.peptides"),
+                                                     (Segment.bac, "BAC water", "vault.segment.bac")],
+                                           selection: $segment)
+                        if segment == .peptides {
+                            peptides
+                        } else {
+                            bacWater
+                        }
+                    }
                 }
+                .padding(.horizontal, 20).padding(.bottom, 40)
             }
-            .padding(.horizontal, 20).padding(.bottom, 40)
+            .scrollIndicators(.hidden)
+            .appBackground()
+            .navigationTitle("Vault")
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .scrollIndicators(.hidden)
-        .appBackground()
         .sensoryFeedback(.success, trigger: finishFeedback)
         .sheet(item: $sheet) { item in
             switch item {
@@ -58,9 +65,35 @@ struct VaultView: View {
             case .update(let target): VaultAmountSheet(target: target)
             case .mix(let id): VaultMixSheet(vialID: id)
             case .open(let id): VaultOpenBottleSheet(bottleID: id)
-            case .usedVials: VaultUsedUpSheet(kind: .vials)
-            case .usedBottles: VaultUsedUpSheet(kind: .bacWater)
+            case .editVial(let id): VaultMixedEditSheet(vialID: id)
+            case .editBottle(let id): VaultBottleEditSheet(bottleID: id)
             }
+        }
+        .confirmationDialog(finishTitle, isPresented: Binding(get: { pendingFinish != nil }, set: { if !$0 { pendingFinish = nil } }),
+                            titleVisibility: .visible) {
+            Button("Mark as finished") { finishPending() }
+                .accessibilityIdentifier("vault.finish.confirm")
+            Button("Cancel", role: .cancel) { pendingFinish = nil }
+        } message: {
+            Text("It moves to Used up. You can restore it from there.")
+        }
+    }
+
+    private var finishTitle: String {
+        if case .bottle = pendingFinish { return "Is this bottle finished?" }
+        return "Is this vial finished?"
+    }
+
+    private func finishPending() {
+        guard let target = pendingFinish else { return }
+        pendingFinish = nil
+        let finished = switch target {
+        case .vial(let id): store.finishVial(id)
+        case .bottle(let id): store.finishBottle(id)
+        }
+        if finished {
+            finishFeedback += 1
+            store.showToast("Moved to Used up")
         }
     }
 
@@ -103,7 +136,6 @@ struct VaultView: View {
     @ViewBuilder private var peptides: some View {
         let unmixedCount = vials.filter { $0.state == .unmixed }.count
         let usedUp = vials.filter { $0.state == .finished }.count
-        tiles([("Mixed", mixedVials.count), ("Not mixed", unmixedCount), ("Used up", usedUp)])
         if mixedVials.isEmpty && unmixedCount == 0 {
             sectionNote("No vials in use. Add vials to keep track of what you have.")
         }
@@ -125,7 +157,7 @@ struct VaultView: View {
             }
         }
         if usedUp > 0 {
-            usedUpRow(count: usedUp, noun: usedUp == 1 ? "vial" : "vials", identifier: "vault.used.vials") { sheet = .usedVials }
+            usedUpRow(.vials, count: usedUp, noun: usedUp == 1 ? "vial" : "vials", identifier: "vault.used.vials")
         }
     }
 
@@ -136,28 +168,33 @@ struct VaultView: View {
             .compactMap { $0 }.joined(separator: " · ")
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
-                layout(spacing: 16) {
-                    VialDrawing(fraction: total > 0 ? left / total : 0, tint: vial.displayColor.color)
-                        .frame(width: 40, height: 70)
-                    VStack(alignment: .leading, spacing: 4) {
-                        nameLine(vial.peptideName, color: vial.displayColor, sample: vial.isSample)
-                        amountLine(left: left, total: total)
-                        if !details.isEmpty { Text(details).font(.footnote).foregroundStyle(SetupTheme.muted) }
-                        batchLine(for: vial.peptideID)
+                HStack(alignment: .top, spacing: 4) {
+                    layout(spacing: 16) {
+                        VialDrawing(fraction: total > 0 ? left / total : 0, tint: vial.displayColor.color)
+                            .frame(width: 40, height: 70)
+                        VStack(alignment: .leading, spacing: 4) {
+                            nameLine(vial.peptideName, color: vial.displayColor, sample: vial.isSample)
+                            amountLine(left: left, total: total)
+                            if !details.isEmpty { Text(details).font(.footnote).foregroundStyle(SetupTheme.muted) }
+                            batchLine(for: vial.peptideID)
+                            if !vial.note.isEmpty { Text(vial.note).font(.footnote).foregroundStyle(SetupTheme.muted).lineLimit(2) }
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(mixedLabel(vial, left: left, total: total))
+                    .accessibilityIdentifier("vault.vial.\(vial.id.uuidString)")
+                    Spacer(minLength: 0)
+                    // Not prefixed "vault.vial." so it never reads as the card itself.
+                    editButton(label: "Edit \(vial.peptideName) vial", identifier: "vault.edit.vial.\(vial.id.uuidString)") {
+                        sheet = .editVial(vial.id)
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(mixedLabel(vial, left: left, total: total))
-                .accessibilityIdentifier("vault.vial.\(vial.id.uuidString)")
                 layout(spacing: 10) {
                     AppCapsuleButton(title: "Update amount", primary: true, identifier: "vault.vial.\(vial.id.uuidString).update") {
                         sheet = .update(.vial(vial.id))
                     }
                     AppCapsuleButton(title: "Finished", identifier: "vault.vial.\(vial.id.uuidString).finish") {
-                        if store.finishVial(vial.id) {
-                            finishFeedback += 1
-                            store.showToast("Moved to Used up")
-                        }
+                        pendingFinish = .vial(vial.id)
                     }
                 }
             }
@@ -169,6 +206,7 @@ struct VaultView: View {
         if let mixed = vial.mixedKey { parts.append("mixed \(Self.long(mixed))") }
         if let discard = vial.discardByKey { parts.append("discard by \(Self.long(discard))") }
         if let batch = batchText(for: vial.peptideID) { parts.append(batch) }
+        if !vial.note.isEmpty { parts.append("note: \(vial.note)") }
         if vial.isSample { parts.append("sample") }
         return parts.joined(separator: ", ")
     }
@@ -190,18 +228,15 @@ struct VaultView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(first.peptideName), \(count) unmixed \(count == 1 ? "vial" : "vials"), \(amount) each\(batchText(for: first.peptideID).map { ", \($0)" } ?? "")")
-            HStack(spacing: 12) {
-                Text("×\(count)").font(.system(.title3, weight: .bold)).monospacedDigit().foregroundStyle(SetupTheme.ink)
-                    .accessibilityHidden(true)
-                Button { sheet = .mix(first.id) } label: {
-                    Text("Mix one").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                        .padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(SetupTheme.tile, in: Capsule())
-                }
-                .buttonStyle(SetupPressStyle())
-                .accessibilityLabel("Mix one \(first.peptideName) vial")
-                .accessibilityIdentifier(isFirstRow ? "vault.mix" : "vault.mix.\(first.id.uuidString)")
+            Button { sheet = .mix(first.id) } label: {
+                Text("Mix one").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                    .lineLimit(1)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(SetupTheme.tile, in: Capsule())
             }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityLabel("Mix one \(first.peptideName) vial")
+            .accessibilityIdentifier(isFirstRow ? "vault.mix" : "vault.mix.\(first.id.uuidString)")
         }
         .padding(.vertical, 12)
     }
@@ -212,7 +247,6 @@ struct VaultView: View {
         let open = bottles.filter { $0.state == .open }.sorted { ($0.openedKey ?? "") > ($1.openedKey ?? "") }
         let unopened = bottles.filter { $0.state == .unopened }
         let usedUp = bottles.filter { $0.state == .finished }.count
-        tiles([("Open", open.count), ("Unopened", unopened.count), ("Used up", usedUp)])
         if open.isEmpty && unopened.isEmpty {
             sectionNote("No BAC water in use. Add bottles to keep track of what you have.")
         }
@@ -237,7 +271,7 @@ struct VaultView: View {
             }
         }
         if usedUp > 0 {
-            usedUpRow(count: usedUp, noun: usedUp == 1 ? "bottle" : "bottles", identifier: "vault.used.bottles") { sheet = .usedBottles }
+            usedUpRow(.bacWater, count: usedUp, noun: usedUp == 1 ? "bottle" : "bottles", identifier: "vault.used.bottles")
         }
     }
 
@@ -247,32 +281,35 @@ struct VaultView: View {
             .compactMap { $0 }.joined(separator: " · ")
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
-                layout(spacing: 16) {
-                    BacBottleDrawing(fraction: bottle.sizeML > 0 ? left / bottle.sizeML : 0)
-                        .frame(width: 44, height: 68)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "drop.fill").font(.caption).foregroundStyle(VaultArt.bacCap)
-                            Text("BAC water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                            if bottle.isSample { sampleTag }
+                HStack(alignment: .top, spacing: 4) {
+                    layout(spacing: 16) {
+                        BacBottleDrawing(fraction: bottle.sizeML > 0 ? left / bottle.sizeML : 0)
+                            .frame(width: 44, height: 68)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "drop.fill").font(.caption).foregroundStyle(VaultArt.bacCap)
+                                Text("BAC water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                                if bottle.isSample { sampleTag }
+                            }
+                            amountLine(left: left, total: bottle.sizeML)
+                            if !details.isEmpty { Text(details).font(.footnote).foregroundStyle(SetupTheme.muted) }
+                            if !bottle.note.isEmpty { Text(bottle.note).font(.footnote).foregroundStyle(SetupTheme.muted).lineLimit(2) }
                         }
-                        amountLine(left: left, total: bottle.sizeML)
-                        if !details.isEmpty { Text(details).font(.footnote).foregroundStyle(SetupTheme.muted) }
-                        if !bottle.note.isEmpty { Text(bottle.note).font(.footnote).foregroundStyle(SetupTheme.muted).lineLimit(2) }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("BAC water, \(Vault.ml(left)) millilitres left of \(Vault.ml(bottle.sizeML))" + (bottle.openedKey.map { ", opened \(Self.long($0))" } ?? "") + (bottle.discardByKey.map { ", discard by \(Self.long($0))" } ?? "") + (bottle.isSample ? ", sample" : ""))
+                    .accessibilityIdentifier("vault.bottle.\(bottle.id.uuidString)")
+                    Spacer(minLength: 0)
+                    editButton(label: "Edit BAC water bottle", identifier: "vault.edit.bottle.\(bottle.id.uuidString)") {
+                        sheet = .editBottle(bottle.id)
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("BAC water, \(Vault.ml(left)) millilitres left of \(Vault.ml(bottle.sizeML))" + (bottle.openedKey.map { ", opened \(Self.long($0))" } ?? "") + (bottle.discardByKey.map { ", discard by \(Self.long($0))" } ?? "") + (bottle.isSample ? ", sample" : ""))
-                .accessibilityIdentifier("vault.bottle.\(bottle.id.uuidString)")
                 layout(spacing: 10) {
                     AppCapsuleButton(title: "Update amount", primary: true, identifier: "vault.bottle.\(bottle.id.uuidString).update") {
                         sheet = .update(.bottle(bottle.id))
                     }
                     AppCapsuleButton(title: "Finished", identifier: "vault.bottle.\(bottle.id.uuidString).finish") {
-                        if store.finishBottle(bottle.id) {
-                            finishFeedback += 1
-                            store.showToast("Moved to Used up")
-                        }
+                        pendingFinish = .bottle(bottle.id)
                     }
                 }
             }
@@ -310,10 +347,17 @@ struct VaultView: View {
 
     // MARK: Pieces
 
-    private func tiles(_ values: [(String, Int)]) -> some View {
-        layout(spacing: 10) {
-            ForEach(values, id: \.0) { AppCountTile(title: $0.0, count: $0.1) }
+    private func editButton(label: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "pencil")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Daybook.cobalt)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 
     /// Side by side normally; stacked at accessibility text sizes.
@@ -366,8 +410,10 @@ struct VaultView: View {
         Text(text).font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func usedUpRow(count: Int, noun: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func usedUpRow(_ kind: VaultAddSheet.Kind, count: Int, noun: String, identifier: String) -> some View {
+        NavigationLink {
+            VaultUsedUpView(kind: kind)
+        } label: {
             HStack {
                 Text("Used up").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
                 Spacer()
@@ -400,7 +446,7 @@ struct VaultVialGroup: Identifiable {
         var order: [String] = []
         var buckets: [String: [VaultVial]] = [:]
         for vial in unmixed {
-            let key = "\(vial.peptideID)|\(vial.labelAmount)|\(vial.labelUnit.rawValue)"
+            let key = "\(vial.peptideName.lowercased())|\(vial.labelAmount)|\(vial.labelUnit.rawValue)"
             if buckets[key] == nil { order.append(key) }
             buckets[key, default: []].append(vial)
         }

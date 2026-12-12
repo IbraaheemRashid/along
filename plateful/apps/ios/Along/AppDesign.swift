@@ -338,4 +338,13 @@ extension View {
     func appBackground() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity).background(Daybook.paper.ignoresSafeArea())
     }
+
+    /// Standard Daybook sheet chrome: warm paper backdrop, visible grabber, 28pt corner radius, and explicit detents.
+    func alongSheet(detents: Set<PresentationDetent> = [.large]) -> some View {
+        self
+            .appBackground()
+            .presentationDetents(detents)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(28)
+    }
 }

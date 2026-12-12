@@ -1,11 +1,16 @@
 import SwiftUI
 
 struct ReminderSettingsView: View {
+    /// A pushed page with its own scrolling and a pinned Save button. Left off
+    /// where the controls sit inside another scrolling screen.
+    var isPage = false
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDiscard = false
     @State private var draft = ReminderPreferences()
     @State private var loaded = false
 
@@ -15,7 +20,97 @@ struct ReminderSettingsView: View {
         ReminderPlanner.schedules(for: draft, sources: sources, batchExpiries: batches)
     }
 
+    private var hasUnsavedChanges: Bool { loaded && draft != reminders.suggestedPreferences() }
+
     var body: some View {
+        Group {
+            if isPage { page }
+            else {
+                VStack(alignment: .leading, spacing: 16) {
+                    controls
+                    saveButton
+                    saveMessage
+                }
+            }
+        }
+        .disabled(reminders.isBusy)
+        .task {
+            if !loaded {
+                draft = reminders.suggestedPreferences()
+                loaded = true
+            }
+            await reminders.refresh()
+            if reminders.preferences.isEnabled {
+                _ = await reminders.sync(sources: sources, batchExpiries: batches)
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task {
+                    await reminders.refresh()
+                    if reminders.preferences.isEnabled {
+                        _ = await reminders.sync(sources: sources, batchExpiries: batches)
+                    }
+                }
+            }
+        }
+        .onChange(of: store.journal.protocolPeptides) { _, _ in
+            Task {
+                if reminders.preferences.isEnabled {
+                    _ = await reminders.sync(sources: sources, batchExpiries: batches)
+                }
+            }
+        }
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                controls
+                saveMessage
+            }
+            .padding(20)
+        }
+        .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            saveButton
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .background(Daybook.paper)
+        }
+        .appBackground()
+        .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(hasUnsavedChanges)
+        .toolbar {
+            if hasUnsavedChanges {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Back") { confirmDiscard = true }.accessibilityIdentifier("reminders.back")
+                }
+            }
+        }
+        .interactiveDismissDisabled(hasUnsavedChanges)
+        .confirmationDialog("Discard unsaved reminder changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard changes", role: .destructive) { dismiss() }
+            Button("Keep editing", role: .cancel) {}
+        }
+    }
+
+    private var saveButton: some View {
+        SetupPrimaryButton(title: reminders.isBusy ? "Saving…" : "Save reminders", symbol: "bell",
+                           enabled: !reminders.isBusy && reminders.deliveryEnabled, identifier: "reminders.save") {
+            Task { await reminders.save(draft, sources: sources, batchExpiries: batches) }
+        }
+        .opacity(reminders.deliveryEnabled ? 1 : 0.5)
+    }
+
+    @ViewBuilder private var saveMessage: some View {
+        if let message = reminders.message {
+            Text(message).font(.caption).foregroundStyle(SetupTheme.muted)
+                .accessibilityIdentifier("reminders.message")
+        }
+    }
+
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
             Toggle(isOn: $draft.enabled) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -55,7 +150,7 @@ struct ReminderSettingsView: View {
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(Daybook.ink)
                                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                                Text("Batch · \(batch.expiryKey)")
+                                Text("Batch · \(DayIdentity.formatted(key: batch.expiryKey, rawDate: .now, style: .dateTime.month(.abbreviated).day().year()))")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(Daybook.muted)
                             }
@@ -85,45 +180,6 @@ struct ReminderSettingsView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .frame(minHeight: 44)
-            }
-
-            SetupPrimaryButton(title: reminders.isBusy ? "Saving…" : "Save reminders", symbol: "bell",
-                               enabled: !reminders.isBusy && reminders.deliveryEnabled, identifier: "reminders.save") {
-                Task { await reminders.save(draft, sources: sources, batchExpiries: batches) }
-            }
-            .opacity(reminders.deliveryEnabled ? 1 : 0.5)
-
-            if let message = reminders.message {
-                Text(message).font(.caption).foregroundStyle(SetupTheme.muted)
-                    .accessibilityIdentifier("reminders.message")
-            }
-        }
-        .disabled(reminders.isBusy)
-        .task {
-            if !loaded {
-                draft = reminders.suggestedPreferences()
-                loaded = true
-            }
-            await reminders.refresh()
-            if reminders.preferences.isEnabled {
-                _ = await reminders.sync(sources: sources, batchExpiries: batches)
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task {
-                    await reminders.refresh()
-                    if reminders.preferences.isEnabled {
-                        _ = await reminders.sync(sources: sources, batchExpiries: batches)
-                    }
-                }
-            }
-        }
-        .onChange(of: store.journal.protocolPeptides) { _, _ in
-            Task {
-                if reminders.preferences.isEnabled {
-                    _ = await reminders.sync(sources: sources, batchExpiries: batches)
-                }
             }
         }
     }

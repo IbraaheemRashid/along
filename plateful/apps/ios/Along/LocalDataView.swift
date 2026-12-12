@@ -88,7 +88,7 @@ struct LocalDataView: View {
                         }
                     }
                 }
-            } message: { Text("This removes this device’s protocol, setup and reminders. Save a backup first if you want to keep them. It does not cancel a subscription or delete exported copies.") }
+            } message: { Text("This removes your protocol, dose history, notes, Vault vials and BAC water, weight records, and setup from this device, along with its reminders. Save a backup first if you want to keep them. It does not cancel a subscription or delete exported copies.") }
         }
     }
 

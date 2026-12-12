@@ -22,6 +22,9 @@ struct JournalBackupDocument: FileDocument {
 struct JournalBackupView: View {
     let journal: () -> Journal
     let replace: (Journal) -> Bool
+    /// Set when pushed onto an existing NavigationStack. As a sheet the view
+    /// brings its own stack and a Done button.
+    var isPushed = false
     @Environment(\.dismiss) private var dismiss
     @State private var document: JournalBackupDocument?
     @State private var showExporter = false
@@ -32,97 +35,110 @@ struct JournalBackupView: View {
     @State private var message: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Label("Keep a copy of your protocol", systemImage: "externaldrive")
-                        .font(.system(.title3, design: .serif))
-                        .foregroundStyle(Daybook.ink)
-                    Text("Save a backup you can restore in Along. This is separate from the readable export.")
-                        .foregroundStyle(Daybook.muted)
-                }
-                Section("Your private information") {
-                    Text("The backup is an unencrypted JSON file. It contains your peptide protocol, dose logs, pin sites, notes, Vault inventory, optional weight records and preferences. Anyone who can open the file can read it.")
-                    Text("Choose a trusted place in Files. If you choose a cloud provider, that provider will store your copy. Along does not enable automatic cloud or device backup here.")
-                    Text("Membership, sign-in credentials and payment information are not included. Deleting data in Along will not remove copies you saved elsewhere.")
-                }
-                .font(.subheadline)
-                .foregroundStyle(Daybook.ink)
-                Section("Save a backup") {
-                    recordCounts(journal())
-                    Button { exportBackup() } label: {
-                        Label("Save backup to Files", systemImage: "square.and.arrow.up")
-                    }.accessibilityIdentifier("backup.export").disabled(isReading)
-                }
-                Section("Restore a backup") {
-                    Text("Restoring replaces this device’s protocol, dose history, Vault and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")
-                        .font(.subheadline)
-                        .foregroundStyle(Daybook.muted)
-                    Button { pending = nil; showImporter = true } label: {
-                        Label("Choose backup file", systemImage: "square.and.arrow.down")
-                    }.accessibilityIdentifier("backup.import").disabled(isReading)
-                    if isReading { ProgressView("Checking backup…") }
-                }
-                if let pending {
-                    Section("Backup ready to restore") {
-                        LabeledContent("Saved", value: pending.exportedAt.formatted(date: .abbreviated, time: .shortened))
-                        LabeledContent("Peptides", value: "\(pending.content.peptides?.count ?? 0)")
-                        LabeledContent("Dose logs", value: "\(pending.content.doseLogs?.count ?? 0)")
-                        LabeledContent("Vault items", value: "\((pending.content.vaultVials?.count ?? 0) + (pending.content.bacWaterBottles?.count ?? 0))")
-                        LabeledContent("Notes", value: "\(pending.content.notes?.count ?? 0)")
-                        LabeledContent("Weight records", value: "\(pending.content.weights.count)")
-                        if pending.content.hasSampleData {
-                            Label("Contains fictional sample records", systemImage: "exclamationmark.circle").font(.subheadline)
-                        }
-                        Text("Your current journal will be replaced. Membership and purchase status stay unchanged.").font(.subheadline)
-                        Button("Replace current journal", role: .destructive) { confirmRestore = true }
-                            .accessibilityIdentifier("backup.restore.confirm")
-                        Button("Keep current journal", role: .cancel) { self.pending = nil }
-                            .accessibilityIdentifier("backup.restore.cancel")
-                    }.accessibilityIdentifier("backup.preview")
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Daybook.paper.ignoresSafeArea())
-            .tint(Daybook.cobalt)
-            .navigationTitle("Backup & restore").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(isReading) } }
-            .fileExporter(isPresented: $showExporter, document: document, contentType: .json,
-                          defaultFilename: filename) { result in
-                switch result {
-                case .success: message = "Your backup was saved to the location you chose. Keep it somewhere private."
-                case .failure(let error):
-                    if !isCancellation(error) { message = "The backup could not be saved. Your journal is unchanged. Please try again." }
-                }
-                document = nil
-            }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
-                switch result {
-                case .success(let urls):
-                    guard let url = urls.first else { return }
-                    isReading = true
-                    Task { @MainActor in
-                        defer { isReading = false }
-                        do {
-                            let backup = try await Task.detached(priority: .userInitiated) { try JournalBackup.read(from: url) }.value
-                            pending = backup
-                        } catch { message = importError }
-                    }
-                case .failure(let error):
-                    if !isCancellation(error) { message = importError }
-                }
-            }
-            .confirmationDialog("Replace your current journal?", isPresented: $confirmRestore, titleVisibility: .visible) {
-                Button("Replace journal", role: .destructive) { restoreBackup() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This replaces the records and preferences on this device. It cannot be undone without another backup. Your membership is unchanged.")
-            }
-            .alert("Backup & restore", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("OK", role: .cancel) { message = nil }
-            } message: { Text(message ?? "") }
+        if isPushed {
+            content
+        } else {
+            NavigationStack { content }
+                .presentationDragIndicator(.visible)
         }
-        .presentationDragIndicator(.visible)
+    }
+
+    private var content: some View {
+        Form {
+            Section {
+                Label("Keep a copy of your protocol", systemImage: "externaldrive")
+                    .font(.system(.title3, design: .serif))
+                    .foregroundStyle(Daybook.ink)
+                Text("Save a backup you can restore in Along. This is separate from the readable export.")
+                    .foregroundStyle(Daybook.muted)
+            }
+            Section("Your private information") {
+                Text("The backup is an unencrypted JSON file. It contains your peptide protocol, dose logs, pin sites, notes, Vault inventory, optional weight records and preferences. Anyone who can open the file can read it.")
+                Text("Choose a trusted place in Files. If you choose a cloud provider, that provider will store your copy. Along does not enable automatic cloud or device backup here.")
+                Text("Membership, sign-in credentials and payment information are not included. Deleting data in Along will not remove copies you saved elsewhere.")
+            }
+            .font(.subheadline)
+            .foregroundStyle(Daybook.ink)
+            Section("Save a backup") {
+                recordCounts(journal())
+                Button { exportBackup() } label: {
+                    Label("Save backup to Files", systemImage: "square.and.arrow.up")
+                }.accessibilityIdentifier("backup.export").disabled(isReading)
+            }
+            Section("Restore a backup") {
+                Text("Restoring replaces this device’s protocol, dose history, Vault and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")
+                    .font(.subheadline)
+                    .foregroundStyle(Daybook.muted)
+                Button { pending = nil; showImporter = true } label: {
+                    Label("Choose backup file", systemImage: "square.and.arrow.down")
+                }.accessibilityIdentifier("backup.import").disabled(isReading)
+                if isReading { ProgressView("Checking backup…") }
+            }
+            if let pending {
+                Section("Backup ready to restore") {
+                    LabeledContent("Saved", value: pending.exportedAt.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent("Peptides", value: "\(pending.content.peptides?.count ?? 0)")
+                    LabeledContent("Dose logs", value: "\(pending.content.doseLogs?.count ?? 0)")
+                    LabeledContent("Vault items", value: "\((pending.content.vaultVials?.count ?? 0) + (pending.content.bacWaterBottles?.count ?? 0))")
+                    LabeledContent("Notes", value: "\(pending.content.notes?.count ?? 0)")
+                    LabeledContent("Weight records", value: "\(pending.content.weights.count)")
+                    if pending.content.hasSampleData {
+                        Label("Contains fictional sample records", systemImage: "exclamationmark.circle").font(.subheadline)
+                    }
+                    Text("Your current journal will be replaced. Membership and purchase status stay unchanged.").font(.subheadline)
+                    Button("Replace current journal", role: .destructive) { confirmRestore = true }
+                        .accessibilityIdentifier("backup.restore.confirm")
+                    Button("Keep current journal", role: .cancel) { self.pending = nil }
+                        .accessibilityIdentifier("backup.restore.cancel")
+                }.accessibilityIdentifier("backup.preview")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Daybook.paper.ignoresSafeArea())
+        .tint(Daybook.cobalt)
+        .navigationTitle("Backup & restore").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isPushed {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(isReading) }
+            }
+        }
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(isReading)
+        .interactiveDismissDisabled(isReading)
+        .fileExporter(isPresented: $showExporter, document: document, contentType: .json,
+                      defaultFilename: filename) { result in
+            switch result {
+            case .success: message = "Your backup was saved to the location you chose. Keep it somewhere private."
+            case .failure(let error):
+                if !isCancellation(error) { message = "The backup could not be saved. Your journal is unchanged. Please try again." }
+            }
+            document = nil
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                isReading = true
+                Task { @MainActor in
+                    defer { isReading = false }
+                    do {
+                        let backup = try await Task.detached(priority: .userInitiated) { try JournalBackup.read(from: url) }.value
+                        pending = backup
+                    } catch { message = importError }
+                }
+            case .failure(let error):
+                if !isCancellation(error) { message = importError }
+            }
+        }
+        .confirmationDialog("Replace your current journal?", isPresented: $confirmRestore, titleVisibility: .visible) {
+            Button("Replace journal", role: .destructive) { restoreBackup() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This replaces the records and preferences on this device. It cannot be undone without another backup. Your membership is unchanged.")
+        }
+        .alert("Backup & restore", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK", role: .cancel) { message = nil }
+        } message: { Text(message ?? "") }
     }
 
     @ViewBuilder private func recordCounts(_ value: Journal) -> some View {

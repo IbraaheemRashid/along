@@ -323,9 +323,9 @@ import Foundation
         var setup = SetupDraft()
         expect(setup.step == .welcome && setup.progress == 0, "Peptide setup starts on the welcome screen")
         expect(SetupStep.allCases.first == .welcome && SetupStep.allCases.last == .paywall, "Peptide setup ends on the paywall")
-        expect(setup.goals == [.weightLoss], "Weight loss starts selected on the goals screen")
-        expect(!setup.canContinue(at: .experience) && setup.canContinue(at: .goals) && !setup.canContinue(at: .birthday)
-               && !setup.canContinue(at: .frequency), "Required setup choices need an explicit answer, except the weight default")
+        expect(setup.goals.isEmpty, "No goal is preselected before the user chooses")
+        expect(!setup.canContinue(at: .experience) && !setup.canContinue(at: .goals) && !setup.canContinue(at: .birthday)
+               && !setup.canContinue(at: .frequency), "Required setup choices need an explicit answer")
         expect(setup.canContinue(at: .source) && setup.canContinue(at: .obstacles), "Guided personalisation and attribution questions are optional")
         setup.goals = [.recovery]
         expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .birthday) == .commitment, "Weight is only asked for weight goals")
@@ -333,18 +333,20 @@ import Foundation
         setup.goals.insert(.weightLoss)
         expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
         expect(!setup.steps.contains(.frequency) && !setup.steps.contains(.reminders), "Guided onboarding skips frequency and reminders when no peptides are selected")
-        expect(setup.step(before: .paywall) == .plan && setup.step(before: .plan) == .trust, "With no peptides, going back from plan returns to trust")
+        expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .trust, "With no peptides, going back from paywall visits account, plan, then trust")
         setup.toggleCompound("BPC-157")
-        expect(setup.steps.contains(.frequency) && setup.steps.contains(.reminders), "Selecting a peptide adds frequency and reminders in guided onboarding")
-        expect(setup.step(before: .paywall) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on plan, and going back from plan lands on reminders")
         setup.frequency = .daily
-        expect(setup.schedule(for: "BPC-157") == .unscheduled, "Guided onboarding never fabricates an 8:00 AM schedule")
+        expect(setup.steps.contains(.frequency) && setup.steps.contains(.doseTime) && setup.steps.contains(.reminders), "Selecting a peptide and schedule adds frequency, dose time, and reminders in guided onboarding")
+        expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on account, plan, then reminders")
+        expect(setup.schedule(for: "BPC-157") == .daily(at: DoseTime(hour: setup.doseHour, minute: setup.doseMinute)), "Guided daily setup uses the chosen dose time")
+        setup.frequency = .later
+        expect(setup.schedule(for: "BPC-157") == .unscheduled && !setup.steps.contains(.reminders), "Deferring schedule leaves peptides unscheduled and skips empty reminders")
         setup.frequency = nil
         setup.toggleCompound("BPC-157")
         expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .reminders) == .plan
-               && setup.step(after: .building) == .plan && setup.step(after: .plan) == .paywall
-               && setup.step(after: .frequency) == .obstacles, "Dose time, referral, ready, building and account are no longer guided onboarding screens")
-        expect(setup.step(after: .referral) == .plan && setup.step(after: .doseTime) == .obstacles, "A draft saved on a retired screen moves forward")
+               && setup.step(after: .building) == .plan && setup.step(after: .plan) == .account
+               && setup.step(after: .account) == .paywall, "Retired steps are skipped and plan advances cleanly to account then paywall")
+        expect(setup.step(after: .referral) == .plan, "A draft saved on a retired screen moves forward")
         do {
             var quick = SetupDraft()
             quick.quickSetup = true
@@ -394,7 +396,7 @@ import Foundation
         expect(setup.step(before: .target) == .birthday, "Back from a hidden step lands on the nearest visible screen")
         setup.goals = [.weightLoss]; setup.weightKg = 90
         setup.prepareTarget()
-        expect(setup.targetKg < setup.weightKg && setup.targetDirection == "Lose weight", "Weight-loss goals seed a lower target")
+        expect(setup.targetKg == setup.weightKg && setup.targetDirection == "Maintain weight", "Target weight starts neutrally at current weight without assuming weight loss")
         setup.hasChosenTarget = true; setup.targetKg = 95; setup.prepareTarget()
         expect(setup.targetKg == 95, "A chosen target is never overwritten")
         setup.birthDate = calendar.date(byAdding: .year, value: -17, to: now)!
@@ -455,7 +457,7 @@ import Foundation
         let handover = resumedSetup.journal.protocolPeptides
         expect(handover.map(\.name) == setup.compounds, "Setup peptides become the starting protocol")
         expect(handover.allSatisfy { $0.amount == nil && $0.startKey == "2026-11-01" }, "Setup never fills in a dose amount")
-        expect(handover.allSatisfy { $0.schedule == .unscheduled }, "Onboarding leaves each schedule for the person to set")
+        expect(handover.allSatisfy { $0.schedule == .daily(at: DoseTime(hour: setup.doseHour, minute: setup.doseMinute)) }, "Onboarding carries forward the chosen daily schedule")
         expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.protocolPeptides.count == handover.count, "Finishing twice never duplicates peptides")
         var weeklySetup = setup; weeklySetup.quickSetup = true; weeklySetup.frequency = .weekly
         let morning = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
