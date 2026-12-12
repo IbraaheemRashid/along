@@ -6,9 +6,11 @@ import SwiftUI
 struct VaultView: View {
     enum Segment: Hashable { case peptides, bac }
     enum Sheet: Identifiable {
+        case stock(VaultStock)
         case add, update(VaultAmountTarget), mix(UUID), open(UUID), editVial(UUID), editBottle(UUID)
         var id: String {
             switch self {
+            case .stock: "stock"
             case .add: "add"
             case .update(let target): "update.\(target.id)"
             case .mix(let id): "mix.\(id)"
@@ -26,9 +28,12 @@ struct VaultView: View {
     @State private var finishFeedback = 0
     @State private var pendingFinish: VaultAmountTarget?
 
-    private var vials: [VaultVial] { store.journal.vault }
-    private var bottles: [BacWaterBottle] { store.journal.bottles }
-    private var isEmpty: Bool { vials.isEmpty && bottles.isEmpty }
+    @State private var searchVisible = false
+    @State private var query = ""
+    @FocusState private var searching: Bool
+    private var vials: [VaultVial] { store.journal.vault.filter { $0.matches(query) } }
+    private var bottles: [BacWaterBottle] { store.journal.bottles.filter { $0.matches(query) } }
+    private var isEmpty: Bool { store.journal.vault.isEmpty && store.journal.bottles.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -41,6 +46,11 @@ struct VaultView: View {
                         AppSegmentedPicker(options: [(Segment.peptides, "Vials", "vault.segment.peptides"),
                                                      (Segment.bac, "BAC water", "vault.segment.bac")],
                                            selection: $segment)
+                        if searchVisible {
+                            DaybookSearchField(placeholder: "Search lot, source, storage or note", text: $query,
+                                               identifier: "vault.search.field", focus: $searching)
+                                .onAppear { searching = true }
+                        }
                         if segment == .peptides {
                             peptides
                         } else {
@@ -50,6 +60,7 @@ struct VaultView: View {
                 }
                 .padding(.horizontal, 20).padding(.bottom, 40)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .appBackground()
             .navigationTitle("Vault")
@@ -58,8 +69,11 @@ struct VaultView: View {
         .sensoryFeedback(.success, trigger: finishFeedback)
         .sheet(item: $sheet) { item in
             switch item {
+            case .stock(let group): VaultStockSheet(group: group)
             case .add:
                 VaultAddSheet(initialKind: segment == .bac ? .bacWater : .vials) { savedKind in
+                    query = ""
+                    searchVisible = false
                     segment = savedKind == .bacWater ? .bac : .peptides
                 }
             case .update(let target): VaultAmountSheet(target: target)
@@ -100,6 +114,17 @@ struct VaultView: View {
     private var header: some View {
         HStack(alignment: .center) {
             DaybookTitle(title: "Vault", motif: .file, titleID: "vault.title", showMotif: false)
+            if !isEmpty {
+                Button {
+                    searchVisible.toggle()
+                    if !searchVisible { query = "" }
+                } label: {
+                    Label(searchVisible ? "Close search" : "Search Vault", systemImage: searchVisible ? "xmark" : "magnifyingglass")
+                        .labelStyle(.iconOnly).foregroundStyle(Daybook.ink)
+                        .frame(width: 44, height: 44).background(Daybook.surface, in: Circle())
+                }
+                .accessibilityIdentifier("vault.search")
+            }
             Button { sheet = .add } label: {
                 Label("Add", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(Daybook.onCobalt)
@@ -126,18 +151,14 @@ struct VaultView: View {
 
     // MARK: Peptides
 
-    private var mixedVials: [VaultVial] {
-        vials.filter { $0.state == .mixed }.sorted { ($0.mixedKey ?? "", $0.peptideName) > ($1.mixedKey ?? "", $1.peptideName) }
-    }
-
-    /// Unmixed vials grouped by peptide and by the amount on the label.
-    private var unmixedGroups: [VaultVialGroup] { VaultVialGroup.groups(vials) }
-
     @ViewBuilder private var peptides: some View {
+        let vials = self.vials
+        let mixedVials = vials.filter { $0.state == .mixed }.sorted { ($0.discardByKey ?? "~", $0.peptideName) < ($1.discardByKey ?? "~", $1.peptideName) }
+        let unmixedGroups = Vault.vialGroups(vials)
         let unmixedCount = vials.filter { $0.state == .unmixed }.count
         let usedUp = vials.filter { $0.state == .finished }.count
         if mixedVials.isEmpty && unmixedCount == 0 {
-            sectionNote("No vials in use. Add vials to keep track of what you have.")
+            sectionNote(!query.isEmpty ? "No active vials match this search." : "No vials in use. Add vials to keep track of what you have.")
         }
         if !mixedVials.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
@@ -149,7 +170,7 @@ struct VaultView: View {
             VStack(alignment: .leading, spacing: 12) {
                 AppSectionTitle(title: "Not mixed yet", trailing: unmixedCount == 1 ? "1 vial" : "\(unmixedCount) vials")
                 listCard {
-                    ForEach(Array(unmixedGroups.enumerated()), id: \.element.id) { index, group in
+                    ForEach(Array(unmixedGroups.enumerated()), id: \.element[0].id) { index, group in
                         if index > 0 { Divider().overlay(SetupTheme.border) }
                         unmixedRow(group, first: index == 0)
                     }
@@ -164,7 +185,7 @@ struct VaultView: View {
     private func mixedCard(_ vial: VaultVial) -> some View {
         let total = vial.bacWaterAddedML ?? 0
         let left = vial.remainingML ?? 0
-        let details = [vial.mixedKey.map { "Mixed \(Self.short($0))" }, vial.discardByKey.map { "discard by \(Self.short($0))" }]
+        let details = [vial.mixedKey.map { "Mixed \(Self.short($0))" }, discardText(vial.discardByKey)]
             .compactMap { $0 }.joined(separator: " · ")
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
@@ -176,7 +197,9 @@ struct VaultView: View {
                             nameLine(vial.peptideName, color: vial.displayColor, sample: vial.isSample)
                             amountLine(left: left, total: total)
                             if !details.isEmpty { Text(details).font(.footnote).foregroundStyle(SetupTheme.muted) }
-                            batchLine(for: vial.peptideID)
+                            Text([vial.labelText + " label", vial.details?.caption]
+                                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") + "  #\(vial.shortID)")
+                                .font(.footnote.weight(.medium)).foregroundStyle(Daybook.cobalt)
                             if !vial.note.isEmpty { Text(vial.note).font(.footnote).foregroundStyle(SetupTheme.muted).lineLimit(2) }
                         }
                     }
@@ -205,32 +228,39 @@ struct VaultView: View {
         var parts = ["\(vial.peptideName), \(Vault.ml(left)) millilitres left of \(Vault.ml(total))"]
         if let mixed = vial.mixedKey { parts.append("mixed \(Self.long(mixed))") }
         if let discard = vial.discardByKey { parts.append("discard by \(Self.long(discard))") }
-        if let batch = batchText(for: vial.peptideID) { parts.append(batch) }
+        parts.append("\(vial.labelText) label, vial \(vial.shortID)")
+        if let details = vial.details { parts.append(details.description) }
         if !vial.note.isEmpty { parts.append("note: \(vial.note)") }
         if vial.isSample { parts.append("sample") }
         return parts.joined(separator: ", ")
     }
 
-    private func unmixedRow(_ group: VaultVialGroup, first isFirstRow: Bool) -> some View {
-        let first = group.vials[0]
-        let count = group.vials.count
-        let amount = "\(Vault.ml(first.labelAmount)) \(first.labelUnit.title)"
-        return layout(spacing: 14) {
-            HStack(spacing: 14) {
-                PeptideBadge(name: first.peptideName, color: first.displayColor, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    nameLine(first.peptideName, color: first.displayColor, sample: group.vials.contains(where: \.isSample), dot: false)
-                    Text("\(count) \(count == 1 ? "vial" : "vials") · \(amount) each")
-                        .font(.footnote).foregroundStyle(SetupTheme.muted)
-                    batchLine(for: first.peptideID)
+    private func unmixedRow(_ group: [VaultVial], first isFirstRow: Bool) -> some View {
+        let first = group[0]
+        let count = group.count
+        let amount = first.labelText
+        return layout(spacing: 8) {
+            Button { sheet = .stock(.vials(group)) } label: {
+                HStack(spacing: 8) {
+                    PeptideBadge(name: first.peptideName, color: first.displayColor, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        nameLine(first.peptideName, color: first.displayColor, sample: group.contains(where: \.isSample), dot: false)
+                        Text("\(count) \(count == 1 ? "vial" : "vials") · \(amount) each")
+                            .font(.footnote).foregroundStyle(SetupTheme.muted)
+                        stockCaption(first.details, note: first.note)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "pencil").font(.footnote).foregroundStyle(Daybook.cobalt)
                 }
-                Spacer(minLength: 0)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(first.peptideName), \(count) unmixed \(count == 1 ? "vial" : "vials"), \(amount) each\(batchText(for: first.peptideID).map { ", \($0)" } ?? "")")
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(first.peptideName), \(count) unmixed \(count == 1 ? "vial" : "vials"), \(amount) each" + stockLabel(first.details, note: first.note, sample: first.isSample))
+            .accessibilityHint("Edit details for this group")
             Button { sheet = .mix(first.id) } label: {
                 Text("Mix one").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 16).frame(minHeight: 44)
                     .background(SetupTheme.tile, in: Capsule())
             }
@@ -244,11 +274,12 @@ struct VaultView: View {
     // MARK: BAC water
 
     @ViewBuilder private var bacWater: some View {
-        let open = bottles.filter { $0.state == .open }.sorted { ($0.openedKey ?? "") > ($1.openedKey ?? "") }
+        let bottles = self.bottles
+        let open = bottles.filter { $0.state == .open }.sorted { ($0.discardByKey ?? "~", $0.addedKey) < ($1.discardByKey ?? "~", $1.addedKey) }
         let unopened = bottles.filter { $0.state == .unopened }
         let usedUp = bottles.filter { $0.state == .finished }.count
         if open.isEmpty && unopened.isEmpty {
-            sectionNote("No BAC water in use. Add bottles to keep track of what you have.")
+            sectionNote(!query.isEmpty ? "No active bottles match this search." : "No BAC water in use. Add bottles to keep track of what you have.")
         }
         if !open.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
@@ -257,9 +288,7 @@ struct VaultView: View {
             }
         }
         if !unopened.isEmpty {
-            let groups = Dictionary(grouping: unopened) { "\($0.sizeML)|\($0.addedKey)" }.values
-                .map { $0.sorted { $0.id.uuidString < $1.id.uuidString } }
-                .sorted { ($0[0].addedKey, $0[0].sizeML) < ($1[0].addedKey, $1[0].sizeML) }
+            let groups = Vault.bottleGroups(unopened)
             VStack(alignment: .leading, spacing: 12) {
                 AppSectionTitle(title: "Unopened", trailing: unopened.count == 1 ? "1 bottle" : "\(unopened.count) bottles")
                 listCard {
@@ -275,9 +304,19 @@ struct VaultView: View {
         }
     }
 
+    private func bottleLabel(_ bottle: BacWaterBottle, left: Double) -> String {
+        var parts = ["BAC water, \(Vault.ml(left)) millilitres left of \(Vault.ml(bottle.sizeML))"]
+        if let opened = bottle.openedKey { parts.append("opened \(Self.long(opened))") }
+        if let discard = bottle.discardByKey { parts.append("discard by \(Self.long(discard))") }
+        if let details = bottle.details { parts.append(details.description) }
+        if !bottle.note.isEmpty { parts.append(bottle.note) }
+        if bottle.isSample { parts.append("sample") }
+        return parts.joined(separator: ", ")
+    }
+
     private func openCard(_ bottle: BacWaterBottle) -> some View {
         let left = bottle.remainingML ?? 0
-        let details = [bottle.openedKey.map { "Opened \(Self.short($0))" }, bottle.discardByKey.map { "discard by \(Self.short($0))" }]
+        let details = [bottle.openedKey.map { "Opened \(Self.short($0))" }, discardText(bottle.discardByKey)]
             .compactMap { $0 }.joined(separator: " · ")
         return AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
@@ -293,11 +332,12 @@ struct VaultView: View {
                             }
                             amountLine(left: left, total: bottle.sizeML)
                             if !details.isEmpty { Text(details).font(.footnote).foregroundStyle(SetupTheme.muted) }
+                            stockCaption(bottle.details, note: "")
                             if !bottle.note.isEmpty { Text(bottle.note).font(.footnote).foregroundStyle(SetupTheme.muted).lineLimit(2) }
                         }
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("BAC water, \(Vault.ml(left)) millilitres left of \(Vault.ml(bottle.sizeML))" + (bottle.openedKey.map { ", opened \(Self.long($0))" } ?? "") + (bottle.discardByKey.map { ", discard by \(Self.long($0))" } ?? "") + (bottle.isSample ? ", sample" : ""))
+                    .accessibilityLabel(bottleLabel(bottle, left: left))
                     .accessibilityIdentifier("vault.bottle.\(bottle.id.uuidString)")
                     Spacer(minLength: 0)
                     editButton(label: "Edit BAC water bottle", identifier: "vault.edit.bottle.\(bottle.id.uuidString)") {
@@ -318,21 +358,28 @@ struct VaultView: View {
 
     private func unopenedRow(_ group: [BacWaterBottle]) -> some View {
         let first = group[0]
-        return layout(spacing: 14) {
-            HStack(spacing: 14) {
-                Image(systemName: "drop").foregroundStyle(Daybook.cobalt)
-                    .frame(width: 36, height: 36).background(Daybook.paper, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text("\(Vault.ml(first.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
-                        if group.contains(where: \.isSample) { sampleTag }
+        return layout(spacing: 8) {
+            Button { sheet = .stock(.bottles(group)) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "drop").foregroundStyle(Daybook.cobalt)
+                        .frame(width: 36, height: 36).background(Daybook.paper, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("\(Vault.ml(first.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
+                            if group.contains(where: \.isSample) { sampleTag }
+                        }
+                        Text("×\(group.count) · added \(Self.short(first.addedKey))").font(.footnote).foregroundStyle(SetupTheme.muted)
+                        stockCaption(first.details, note: first.note)
                     }
-                    Text("×\(group.count) · added \(Self.short(first.addedKey))").font(.footnote).foregroundStyle(SetupTheme.muted)
+                    Spacer(minLength: 0)
+                    Image(systemName: "pencil").font(.footnote).foregroundStyle(Daybook.cobalt)
                 }
-                Spacer(minLength: 0)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(group.count) unopened \(Vault.ml(first.sizeML)) millilitre \(group.count == 1 ? "bottle" : "bottles"), added \(Self.long(first.addedKey))")
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(group.count) unopened \(Vault.ml(first.sizeML)) millilitre \(group.count == 1 ? "bottle" : "bottles"), added \(Self.long(first.addedKey))" + stockLabel(first.details, note: first.note, sample: first.isSample))
+            .accessibilityHint("Edit details for this group")
             Button { sheet = .open(first.id) } label: {
                 Text("Open").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
                     .padding(.horizontal, 18).frame(minHeight: 44)
@@ -376,10 +423,20 @@ struct VaultView: View {
     }
 
     private func nameLine(_ name: String, color: PeptideColor, sample: Bool, dot: Bool = true) -> some View {
-        HStack(spacing: 6) {
+        let title = HStack(spacing: 6) {
             if dot { PeptideDot(color: color, size: 9) }
             Text(name).font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
-            if sample { sampleTag }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                title
+                if sample { sampleTag }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 3) {
+                title
+                if sample { sampleTag }
+            }
         }
     }
 
@@ -396,13 +453,22 @@ struct VaultView: View {
         return Text("\(amount) \(total)").fixedSize(horizontal: false, vertical: true)
     }
 
-    private func batchText(for peptideID: UUID) -> String? {
-        store.peptide(peptideID)?.batchExpiryKey.map { "Batch expires \(Self.short($0))" }
+    private func discardText(_ key: String?) -> String? {
+        guard let key else { return nil }
+        if key == store.todayKey { return "Discard date today" }
+        if key < store.todayKey { return "Discard date passed · \(Self.short(key))" }
+        return "Discard by \(Self.short(key))"
     }
 
-    @ViewBuilder private func batchLine(for peptideID: UUID) -> some View {
-        if let text = batchText(for: peptideID) {
-            Text(text).font(.footnote).foregroundStyle(SetupTheme.muted)
+    private func stockLabel(_ details: VaultDetails?, note: String, sample: Bool) -> String {
+        [details?.description, note, sample ? "sample" : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.map { ", " + $0 }.joined()
+    }
+
+    @ViewBuilder private func stockCaption(_ details: VaultDetails?, note: String) -> some View {
+        let text = [details?.description, note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        if !text.isEmpty {
+            Text(text).font(.footnote.weight(.medium)).foregroundStyle(Daybook.cobalt)
         }
     }
 
@@ -412,7 +478,7 @@ struct VaultView: View {
 
     private func usedUpRow(_ kind: VaultAddSheet.Kind, count: Int, noun: String, identifier: String) -> some View {
         NavigationLink {
-            VaultUsedUpView(kind: kind)
+            VaultUsedUpView(kind: kind, query: query)
         } label: {
             HStack {
                 Text("Used up").font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
@@ -433,25 +499,5 @@ struct VaultView: View {
 
     static func long(_ key: String) -> String {
         DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.month(.wide).day())
-    }
-}
-
-/// Unmixed vials of one peptide with the same label amount.
-struct VaultVialGroup: Identifiable {
-    var vials: [VaultVial]
-    var id: UUID { vials[0].id }
-
-    static func groups(_ all: [VaultVial]) -> [VaultVialGroup] {
-        let unmixed = all.filter { $0.state == .unmixed }
-        var order: [String] = []
-        var buckets: [String: [VaultVial]] = [:]
-        for vial in unmixed {
-            let key = "\(vial.peptideName.lowercased())|\(vial.labelAmount)|\(vial.labelUnit.rawValue)"
-            if buckets[key] == nil { order.append(key) }
-            buckets[key, default: []].append(vial)
-        }
-        return order.compactMap { buckets[$0] }.map { vials in
-            VaultVialGroup(vials: vials.sorted { ($0.addedKey, $0.id.uuidString) < ($1.addedKey, $1.id.uuidString) })
-        }
     }
 }

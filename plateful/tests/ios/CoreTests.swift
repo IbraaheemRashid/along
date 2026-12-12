@@ -47,6 +47,16 @@ import Foundation
         expect(thisWeek.milestones.count == 2 && previousWeek.milestones.count == 1, "Each reflection keeps its own milestone dates")
         expect(sample.checkIns.allSatisfy { !calendar.isDate($0.day, inSameDayAs: now) }, "Demo begins with today available for user's first action")
         expect(sample.checkIns.allSatisfy(\.isSample) && sample.milestones.allSatisfy(\.isSample) && sample.weights.allSatisfy(\.isSample), "Sample provenance survives mixed user/demo history")
+        var datedStock = sample
+        expect(!datedStock.batchExpiryReminderSources.contains(where: \.isVaultDate), "Samples never create discard alerts")
+        datedStock.vaultVials?[0].isSample = false
+        datedStock.bacWaterBottles?[0].isSample = false
+        datedStock.bacWaterBottles?[0].discardByKey = sample.vault[0].discardByKey
+        let dates = datedStock.batchExpiryReminderSources.filter(\.isVaultDate)
+        expect(dates.count == 1 && dates.first?.expiryKey == sample.vault[0].discardByKey && dates.first?.name == "Vault", "One private alert per saved date")
+        datedStock.vaultVials?[0].state = .finished
+        datedStock.bacWaterBottles?[0].state = .finished
+        expect(!datedStock.batchExpiryReminderSources.contains(where: \.isVaultDate), "Finishing removes the last alert source")
         var editedSample = sample
         editedSample.save(CheckIn(day: sample.checkIns[0].day, mood: .bright, appetite: .hungry, routines: [], note: "Updated"), calendar: calendar)
         expect(editedSample.checkIns[0].isSample, "Editing a fictional example doesn't silently turn it into genuine history")

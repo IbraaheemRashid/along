@@ -372,7 +372,8 @@ private struct DoseRow: View {
     private var detail: String {
         var parts: [String] = []
         if let time = slot.time { parts.append(time.text) }
-        if let amount = slot.log == nil ? slot.peptide.amountText : slot.log?.amountText { parts.append(amount) }
+        let amount = slot.log == nil && (isToday || isFuture) ? slot.peptide.amountText : slot.log?.amountText
+        if !slot.isSkipped, let amount { parts.append(amount) }
         if slot.isExtra { parts.append("Extra dose") }
         if let record = slot.log {
             if record.status == .skipped {

@@ -381,6 +381,23 @@ import Foundation
         let sampleSummary = WeeklyProtocolSummary(peptides: [weeklyGLP1], logs: [sampleLog], todayKey: "2026-11-04")
         expect(sampleSummary.containsSampleData && sampleSummary.exportText(includeNotes: false).lowercased().contains("sample"), "Sample data exports conspicuously disclose preview data")
 
+        var unknown = notedWeeklyDose
+        unknown.amount = nil
+        unknown.vialID = UUID()
+        var legacySkip = unknown
+        legacySkip.id = UUID(); legacySkip.status = .skipped; legacySkip.amount = 91; legacySkip.site = .gluteRight
+        let scoped = WeeklyProtocolSummary(peptides: [weeklyGLP1, dailyBPC], logs: [unknown, legacySkip, dailyLogs[0]],
+                                           journalNotes: [recentJournalNote], todayKey: "2026-11-04", period: .month, peptideID: weeklyGLP1.id)
+        let detailed = scoped.exportText(includeNotes: false, includeTimeline: true)
+        expect(scoped.startKey == "2026-10-06" && scoped.takenCount == 1 && scoped.skippedCount == 1 && scoped.noteCount == 2, "Inclusive 30-day scope isolates the chosen peptide and notes")
+        expect(scoped.byPeptide.first?.latestAmount == "" && !detailed.contains("mg") && !detailed.contains("Glute"), "No plan amount or legacy skipped details in history")
+        expect(detailed.contains("Dose history") && detailed.contains("Skipped") && !detailed.contains("BPC-157") && !detailed.contains("fatigue") && !detailed.contains(unknown.vialID!.uuidString), "Timeline keeps notes and vial IDs private")
+        expect(!scoped.exportText(includeNotes: true).contains("Dose history"), "History is opt-in separately from notes")
+        let quarter = WeeklyProtocolSummary(peptides: [], logs: [], todayKey: "2026-11-04", period: .quarter)
+        expect(quarter.startKey == "2026-08-07", "Inclusive 90-day history")
+        let inventory = AskTopic.inventory.reply(in: Journal.sample(now: now), at: now)
+        expect(inventory.contains("2 mixed, 5 unmixed") && inventory.contains("1 open, 2 unopened"), "Ask reports on-hand stock only")
+
         print("PASS: \(checks) protocol checks")
     }
 }

@@ -4,6 +4,7 @@ import Foundation
 /// older preference files open, then map onto the single dose-reminder toggle.
 struct ReminderPreferences: Codable, Equatable {
     var enabled = false
+    var vaultDates = false
     /// Legacy journal fields. Kept for decode compatibility only.
     var dailyEnabled = false
     var dailyHour = 9
@@ -24,6 +25,7 @@ struct ReminderPreferences: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        vaultDates = try c.decodeIfPresent(Bool.self, forKey: .vaultDates) ?? false
         dailyEnabled = try c.decodeIfPresent(Bool.self, forKey: .dailyEnabled) ?? false
         dailyHour = try c.decodeIfPresent(Int.self, forKey: .dailyHour) ?? 9
         dailyMinute = try c.decodeIfPresent(Int.self, forKey: .dailyMinute) ?? 0
@@ -40,7 +42,7 @@ struct ReminderPreferences: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case enabled, dailyEnabled, dailyHour, dailyMinute, weeklyEnabled, weeklyDay, weeklyHour, weeklyMinute
+        case enabled, vaultDates, dailyEnabled, dailyHour, dailyMinute, weeklyEnabled, weeklyDay, weeklyHour, weeklyMinute
     }
 
     static func suggestion(onboardingChoice: String? = nil, reflectionDay: Int? = nil) -> ReminderPreferences {
@@ -82,6 +84,7 @@ struct BatchExpiryReminderSource: Equatable {
     var id: String
     var name: String
     var expiryKey: String
+    var isVaultDate = false
 }
 
 struct ReminderSchedule: Equatable, Identifiable {
@@ -159,6 +162,9 @@ enum ReminderPlanner {
     }
 
     static func copy(for batch: BatchExpiryReminderSource, daysBefore: Int) -> (title: String, body: String) {
+        if batch.isVaultDate {
+            return ("Along", "A discard date you saved in Vault is today.")
+        }
         let title = "\(batch.name) · batch"
         let body: String
         switch daysBefore {
@@ -215,7 +221,8 @@ enum ReminderPlanner {
                 result += datedSchedules(for: source, startKey: key, todayKey: todayKey, now: now, calendar: calendar)
             }
         }
-        result += batchSchedules(batchExpiries, now: now, calendar: calendar, room: .max)
+        let dates = batchExpiries.filter { !$0.isVaultDate || preferences.vaultDates }
+        result += batchSchedules(dates, now: now, calendar: calendar, room: .max)
         if result.count > maximumSchedules {
             var ordered: [(schedule: ReminderSchedule, date: Date)] = result.map { schedule in
                 let next = schedule.repeats
@@ -239,7 +246,7 @@ enum ReminderPlanner {
         var result: [ReminderSchedule] = []
         for batch in batches {
             guard utcNoon(for: batch.expiryKey) != nil else { continue }
-            for lead in batchLeadDays {
+            for lead in (batch.isVaultDate ? [0] : batchLeadDays) {
                 guard let fireKey = addingDays(-lead, to: batch.expiryKey),
                       let moment = localMoment(on: fireKey, hour: batchHour, minute: batchMinute, calendar: calendar),
                       moment > now else { continue }

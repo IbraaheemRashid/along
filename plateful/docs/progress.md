@@ -333,3 +333,19 @@ The main-based build passed 907 Swift checks and 34 API and web tests. The Debug
 ## Daybook journal integration, 5 December 2026
 
 Home, Progress, Vault and Settings now share the Daybook palette, stationery artwork and serif headings. Progress includes a weight trend on its landing screen when weight tracking is enabled. The integrated iOS sources passed Swift type checking against the iPhone Simulator SDK. Repository checks and the web production build passed. The local CoreSimulator service was unavailable, so the integrated UI still needs a simulator or device walkthrough.
+
+## Vault traceability and appointment summaries · 12 December 2026
+
+[Research and prioritisation](vault-value-research.md) covers the ten requested apps, store reviews and community discussions. Inventory and searchable history are the strongest reasons to test a paid bundle. The research does not establish a price or renewal rate.
+
+- Vials and BAC water can carry a lot, source, location and plain-text certificate reference. Sealed stock groups can be corrected together. Search includes used items. Active cards sort by the discard date the person chose. Protocol-wide batch expiry stays in Protocol so one date cannot appear to apply to every lot.
+- Dose details optionally link an entry to a vial by ID. History can find a lot. Mixed vial editors list linked records. Removing a vial clears links and preserves dose history. Recording or editing a dose leaves stock unchanged. Ask Along distinguishes active stock from used-up records.
+- Reminders has a separate, default-off Vault switch under the master control. It schedules one generic local alert at 9 AM for each distinct upcoming discard date, subject to the existing notification cap. Dates whose alert time has passed do not fire retroactively. No new account credentials or remote services are needed.
+- Progress can record a missing scheduled slot. Summaries cover 7, 30 or 90 days, optionally for one peptide. Detailed history and personal notes start off. Summaries exclude structured Vault details and never fill a missing historical amount from today's protocol. Recent weigh-ins remain accessible outside the chart window.
+- Optional fields live inside existing schema 3 records. Older archives import without them. Earlier builds with strict key validation cannot import archives containing the new fields. Keep a current build for restore. Private metadata is part of journal backup data. The readable export does not add those fields.
+
+Verification on the iPhone 17 Pro simulator running iOS 26.3
+
+- The full check script passed with 42 API and web tests, the iOS configuration and compliance checks, Swift checks including 143 Vault, 241 protocol and 67 reminder checks, and the Vite production build. Debug builds of Along and AlongWidgetExtension succeeded.
+- Six targeted Xcode UI tests passed. They covered scheduled calendar backfill, one-tap logging with unchanged stock, BAC water, the vial lifecycle including relaunch and restore, lot search and sharing defaults, and finding a linked dose by lot. The entire historical UI suite was not run.
+- Live inspection used a separate sample journal. Checked Today, the dose editor, Progress, 7- and 30-day summaries, both Vault segments, the stock editor and the dated archive. The last archive and label layout refinements were rebuilt and inspected separately from the UI test run. Checked the active Vault layout at standard and accessibility-large text sizes. Full VoiceOver testing and physical-device notification delivery remain unverified. Reminder tests use a fake notification client. No live purchases, account changes, provider setup or deployment occurred.

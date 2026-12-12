@@ -114,8 +114,8 @@ struct ReminderSettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Toggle(isOn: $draft.enabled) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Dose & batch reminders").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    Text("Name and amount only — never notes or sites.").font(.caption).foregroundStyle(SetupTheme.muted)
+                    Text("Reminders").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
+                    Text("Dose and batch alerts can show the name and amount.").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
             }
             .tint(Daybook.cobalt)
@@ -123,8 +123,22 @@ struct ReminderSettingsView: View {
             .accessibilityIdentifier("reminders.enabled")
 
             if draft.enabled {
-                if sources.isEmpty && batches.isEmpty {
-                    Text("Add a peptide schedule to choose reminder times.")
+                Toggle(isOn: $draft.vaultDates) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Vault discard dates").font(.body.weight(.medium)).foregroundStyle(Daybook.ink)
+                        Text("One private alert at 9 AM on each date you enter for a mixed vial or open bottle.")
+                            .font(.caption).foregroundStyle(Daybook.muted)
+                    }
+                }
+                .tint(Daybook.cobalt)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("reminders.vault")
+                let planned = self.planned
+                let upcoming = batches.filter { batch in
+                    planned.contains { $0.id.hasPrefix("\(ReminderPlanner.batchPrefix)\(batch.id).") }
+                }
+                if sources.isEmpty && upcoming.isEmpty {
+                    Text("No upcoming reminders. Add a schedule or track a date in Vault.")
                         .font(.caption).foregroundStyle(SetupTheme.muted)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
@@ -144,13 +158,13 @@ struct ReminderSettingsView: View {
                                     .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                             }
                         }
-                        ForEach(batches, id: \.id) { batch in
+                        ForEach(upcoming, id: \.id) { batch in
                             rowLayout {
                                 Text(batch.name)
                                     .font(.subheadline.weight(.medium))
                                     .foregroundStyle(Daybook.ink)
                                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                                Text("Batch · \(DayIdentity.formatted(key: batch.expiryKey, rawDate: .now, style: .dateTime.month(.abbreviated).day().year()))")
+                                Text("\(batch.isVaultDate ? "Discard" : "Batch") · \(DayIdentity.formatted(key: batch.expiryKey, rawDate: .now, style: .dateTime.month(.abbreviated).day().year()))")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(Daybook.muted)
                             }

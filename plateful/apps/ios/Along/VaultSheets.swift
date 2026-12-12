@@ -145,6 +145,50 @@ private struct VaultDiscardRows: View {
             VaultRow(title: "Your discard date") {
                 DatePicker("Your discard date", selection: $date, in: earliest..., displayedComponents: .date).labelsHidden()
             }
+            Text("For a private alert on this date, turn on Vault discard dates in Profile → Reminders.")
+                .font(.footnote).foregroundStyle(Daybook.muted)
+        }
+    }
+}
+
+private struct VaultDetailsFields: View {
+    @Binding var details: VaultDetails
+    @State var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(spacing: 0) {
+                field("Lot or batch", $details.lot, id: "lot")
+                field("Source", $details.source, id: "source")
+                field("Storage location", $details.location, id: "location")
+                field("COA reference", $details.certificate, id: "certificate")
+                Text("Certificate of analysis references are saved as text. Along doesn’t verify them.")
+                    .font(.footnote).foregroundStyle(Daybook.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+            }
+        } label: {
+            Label("Lot, source & storage", systemImage: "tag")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
+                .frame(minHeight: 44)
+        }
+        .tint(Daybook.cobalt)
+        .padding(.horizontal, 18).padding(.vertical, 6)
+        .daybookCard(radius: 18)
+        .accessibilityIdentifier("vault.details")
+        if !details.isValid {
+            Text("Use up to \(VaultDetails.limit) characters on one line per field.")
+                .font(.footnote).foregroundStyle(Daybook.ink)
+        }
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(Daybook.muted).padding(.top, 8)
+            TextField(title, text: text, prompt: Text("Optional"))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .foregroundStyle(Daybook.ink).frame(minHeight: 44)
+                .accessibilityLabel(title).accessibilityIdentifier("vault.details.\(id)")
         }
     }
 }
@@ -387,8 +431,8 @@ struct VaultMixSheet: View {
     }
 
     private func content(_ vial: VaultVial) -> some View {
-        let group = VaultVialGroup.groups(store.journal.vault).first { $0.vials.contains { $0.id == vial.id } }
-        let count = group?.vials.count ?? 1
+        let group = Vault.vialGroups(store.journal.vault).first { $0.contains { $0.id == vial.id } }
+        let count = group?.count ?? 1
         let label = Vault.parse(labelText)
         let water = Vault.parse(waterText)
         let ready = (label.map { $0 > 0 && $0 <= TrackedPeptide.maximumAmount } ?? false) && (water.map(Vault.validML) ?? false)
@@ -409,6 +453,9 @@ struct VaultMixSheet: View {
                     }
                     .accessibilityElement(children: .combine)
                     .padding(.bottom, 4)
+                    if let details = vial.details {
+                        Text(details.description).font(.footnote.weight(.medium)).foregroundStyle(Daybook.cobalt)
+                    }
                     VaultRow(title: "Amount on the label") {
                         VaultNumberField(placeholder: "0", text: $labelText, suffix: vial.labelUnit.title, identifier: "vault.mix.label")
                     }
@@ -437,7 +484,7 @@ struct VaultMixSheet: View {
         .alongKeyboardDismiss()
         .sensoryFeedback(.success, trigger: saveFeedback)
         .alongSheet(detents: [.large])
-        .interactiveDismissDisabled(loaded && (labelText != Vault.ml(vial.labelAmount) || !waterText.isEmpty || !note.isEmpty
+        .interactiveDismissDisabled(loaded && (labelText != vial.labelNumber || !waterText.isEmpty || !note.isEmpty
                                                || hasDiscard || dayKey(mixedOn) != dayKey(startedOn)))
         .confirmationDialog("Mark this vial as mixed?", isPresented: $confirmSave, titleVisibility: .visible) {
             Button("Mark as mixed") {
@@ -458,7 +505,7 @@ struct VaultMixSheet: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            labelText = Vault.ml(vial.labelAmount)
+            labelText = vial.labelNumber
         }
     }
 }
@@ -487,6 +534,9 @@ struct VaultOpenBottleSheet: View {
                             Text("BAC water · \(Vault.ml(bottle.sizeML)) ml").font(.system(.headline, weight: .bold)).foregroundStyle(SetupTheme.ink)
                         }
                         .accessibilityElement(children: .combine)
+                        if let details = bottle.details {
+                            Text(details.description).font(.footnote.weight(.medium)).foregroundStyle(Daybook.cobalt)
+                        }
                         VaultRow(title: "Date opened") {
                             DatePicker("Date opened", selection: $openedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                         }
@@ -534,15 +584,16 @@ struct VaultMixedEditSheet: View {
     @State private var hasDiscard = false
     @State private var discardBy = Date.now
     @State private var note = ""
+    @State private var details = VaultDetails()
     @State private var baseline: Draft?
     @State private var saveFeedback = 0
 
     private struct Draft: Equatable {
-        var label: String, unit: DoseUnit, water: String, mixed: String, discard: String?, note: String
+        var label: String, unit: DoseUnit, water: String, mixed: String, discard: String?, note: String, details: VaultDetails
     }
     private var draft: Draft {
         Draft(label: labelText, unit: unit, water: waterText, mixed: dayKey(mixedOn),
-              discard: hasDiscard ? dayKey(discardBy) : nil, note: note)
+              discard: hasDiscard ? dayKey(discardBy) : nil, note: note, details: details)
     }
     private var hasUnsavedChanges: Bool { baseline.map { $0 != draft } ?? false }
 
@@ -587,18 +638,33 @@ struct VaultMixedEditSheet: View {
                         }
                         VaultDiscardRows(tracked: $hasDiscard, date: $discardBy, earliest: mixedOn, identifier: "vault.edit.discard")
                         VaultNoteRow(text: $note, identifier: "vault.edit.note")
+                        VaultDetailsFields(details: $details)
+                        let linked = store.journal.protocolLogs.filter { $0.vialID == vialID }.sorted { $0.takenAt > $1.takenAt }
+                        if !linked.isEmpty {
+                            DisclosureGroup("Linked doses (\(linked.count))") {
+                                LazyVStack(alignment: .leading, spacing: 10) {
+                                    ForEach(linked) { log in
+                                        Text([log.dayKey, log.amountText, log.spot?.shortTitle ?? log.site?.shortTitle]
+                                            .compactMap { $0 }.joined(separator: " · "))
+                                            .font(.subheadline).foregroundStyle(Daybook.ink)
+                                    }
+                                }
+                            }
+                            .font(.subheadline.weight(.semibold)).tint(Daybook.cobalt)
+                            .frame(minHeight: 44).padding(.horizontal, 12)
+                        }
                     }
                     .padding(.horizontal, 22).padding(.top, 8)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                SetupPrimaryButton(title: "Save changes", enabled: ready, identifier: "vault.edit.save") {
+                SetupPrimaryButton(title: "Save changes", enabled: ready && details.isValid, identifier: "vault.edit.save") {
                     guard let label, let water, let baseline else { return }
                     guard hasUnsavedChanges else { dismiss(); return }
                     if store.updateMixedVial(id: vialID, labelAmount: label, labelUnit: unit,
                                              mixedDate: baseline.mixed == dayKey(mixedOn) ? nil : mixedOn,
                                              bacWaterML: baseline.water == waterText ? nil : water,
                                              discardDate: hasDiscard ? max(discardBy, mixedOn) : nil,
-                                             note: String(note.prefix(VaultLimits.noteLimit))) {
+                                             note: String(note.prefix(VaultLimits.noteLimit)), details: details) {
                         saveFeedback += 1
                         store.showToast("Vial updated")
                         dismiss()
@@ -616,12 +682,13 @@ struct VaultMixedEditSheet: View {
         .interactiveDismissDisabled(hasUnsavedChanges)
         .onAppear {
             guard baseline == nil, let vial = store.vial(vialID) else { return }
-            labelText = Vault.ml(vial.labelAmount); unit = vial.labelUnit
+            labelText = vial.labelNumber; unit = vial.labelUnit
             waterText = vial.bacWaterAddedML.map { Vault.ml($0) } ?? ""
             mixedOn = vial.mixedKey.flatMap { DayIdentity.date(for: $0) }.map { min($0, .now) } ?? .now
             hasDiscard = vial.discardByKey != nil
             discardBy = vial.discardByKey.flatMap { DayIdentity.date(for: $0) } ?? mixedOn
             note = vial.note
+            details = vial.details ?? VaultDetails()
             baseline = draft
         }
     }
@@ -636,11 +703,12 @@ struct VaultBottleEditSheet: View {
     @State private var hasDiscard = false
     @State private var discardBy = Date.now
     @State private var note = ""
+    @State private var details = VaultDetails()
     @State private var baseline: Draft?
     @State private var saveFeedback = 0
 
-    private struct Draft: Equatable { var opened: String, discard: String?, note: String }
-    private var draft: Draft { Draft(opened: dayKey(openedOn), discard: hasDiscard ? dayKey(discardBy) : nil, note: note) }
+    private struct Draft: Equatable { var opened: String, discard: String?, note: String, details: VaultDetails }
+    private var draft: Draft { Draft(opened: dayKey(openedOn), discard: hasDiscard ? dayKey(discardBy) : nil, note: note, details: details) }
     private var hasUnsavedChanges: Bool { baseline.map { $0 != draft } ?? false }
 
     var body: some View {
@@ -655,16 +723,17 @@ struct VaultBottleEditSheet: View {
                         }
                         VaultDiscardRows(tracked: $hasDiscard, date: $discardBy, earliest: openedOn, identifier: "vault.edit.discard")
                         VaultNoteRow(text: $note, identifier: "vault.edit.note")
+                        VaultDetailsFields(details: $details)
                     }
                     .padding(.horizontal, 22).padding(.top, 8)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                SetupPrimaryButton(title: "Save changes", identifier: "vault.edit.save") {
+                SetupPrimaryButton(title: "Save changes", enabled: details.isValid, identifier: "vault.edit.save") {
                     guard let baseline else { return }
                     guard hasUnsavedChanges else { dismiss(); return }
                     if store.updateOpenBottle(id: bottleID, openedDate: baseline.opened == dayKey(openedOn) ? nil : openedOn,
                                               discardDate: hasDiscard ? max(discardBy, openedOn) : nil,
-                                              note: String(note.prefix(VaultLimits.noteLimit))) {
+                                              note: String(note.prefix(VaultLimits.noteLimit)), details: details) {
                         saveFeedback += 1
                         store.showToast("Bottle updated")
                         dismiss()
@@ -686,8 +755,62 @@ struct VaultBottleEditSheet: View {
             hasDiscard = bottle.discardByKey != nil
             discardBy = bottle.discardByKey.flatMap { DayIdentity.date(for: $0) } ?? openedOn
             note = bottle.note
+            details = bottle.details ?? VaultDetails()
             baseline = draft
         }
+    }
+}
+
+struct VaultStockSheet: View {
+    let group: VaultStock
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var details: VaultDetails
+    @State private var note: String
+    private let initialDetails: VaultDetails
+    private let initialNote: String
+    private let title: String
+
+    init(group: VaultStock) {
+        self.group = group
+        switch group {
+        case .vials(let items):
+            initialDetails = items.first?.details ?? VaultDetails()
+            initialNote = items.first?.note ?? ""
+            title = "\(items.first?.peptideName ?? "Peptide") · \(items.count) unmixed \(items.count == 1 ? "vial" : "vials")"
+        case .bottles(let items):
+            initialDetails = items.first?.details ?? VaultDetails()
+            initialNote = items.first?.note ?? ""
+            title = "BAC water · \(items.count) unopened \(items.count == 1 ? "bottle" : "bottles")"
+        }
+        _details = State(initialValue: initialDetails)
+        _note = State(initialValue: initialNote)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VaultSheetHeader(title: "Edit stock") { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(title).font(.headline).foregroundStyle(Daybook.ink)
+                    Text("Changes apply to every item in this group.").font(.footnote).foregroundStyle(Daybook.muted)
+                    VaultDetailsFields(details: $details, expanded: true)
+                    VaultNoteRow(text: $note, identifier: "vault.stock.note")
+                    if note.count > VaultLimits.noteLimit {
+                        Text("Use up to \(VaultLimits.noteLimit) characters.").font(.footnote)
+                    }
+                }.padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            SetupPrimaryButton(title: "Save changes", enabled: details.isValid && note.count <= VaultLimits.noteLimit,
+                               identifier: "vault.stock.save") {
+                if store.updateStock(group, details: details, note: note) { dismiss() }
+            }
+            .padding(.horizontal, 22).padding(.vertical, 12)
+        }
+        .interactiveDismissDisabled(details != initialDetails || note != initialNote)
+        .alongKeyboardDismiss()
+        .alongSheet(detents: [.large])
     }
 }
 
@@ -709,13 +832,14 @@ struct VaultAddSheet: View {
     @State private var addedOn = Date.now
     @State private var note = ""
     @State private var sizeText = ""
+    @State private var details = VaultDetails()
     @State private var showLibrary = false
     @State private var saveFeedback = 0
 
     private var current: Kind { kind ?? initialKind }
     private var peptides: [TrackedPeptide] { store.journal.protocolPeptides }
     private var hasUnsavedChanges: Bool {
-        count != 1 || !note.isEmpty || !sizeText.isEmpty || amountText != prefillAmount || unit != prefillUnit
+        details != VaultDetails() || count != 1 || !note.isEmpty || !sizeText.isEmpty || amountText != prefillAmount || unit != prefillUnit
     }
 
     var body: some View {
@@ -741,7 +865,7 @@ struct VaultAddSheet: View {
     private func choose(_ name: String) {
         peptideName = name
         let last = store.journal.vault.last { isSame($0.peptideName, name) }
-        prefillAmount = last.map { Vault.ml($0.labelAmount) } ?? ""
+        prefillAmount = last?.labelNumber ?? ""
         prefillUnit = last?.labelUnit ?? .mg
         amountText = prefillAmount; unit = prefillUnit
     }
@@ -797,14 +921,11 @@ struct VaultAddSheet: View {
                             VaultUnitMenu(unit: $unit, identifier: "vault.add.unit")
                         }
                     }
-                    VaultRow(title: "State") {
-                        Text("Not mixed").font(.system(.body, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                    }
-                    .accessibilityElement(children: .combine)
                     VaultRow(title: "Date added") {
                         DatePicker("Date added", selection: $addedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                     }
                     VaultNoteRow(text: $note, identifier: "vault.add.note")
+                    VaultDetailsFields(details: $details)
                     if let peptideName {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("You’ll have \(existing + count) unmixed \(peptideName) \(existing + count == 1 ? "vial" : "vials")")
@@ -820,10 +941,10 @@ struct VaultAddSheet: View {
                 .padding(.horizontal, 22).padding(.top, 4)
             }
             .scrollDismissesKeyboard(.interactively)
-            SetupPrimaryButton(title: count == 1 ? "Add 1 vial" : "Add \(count) vials", enabled: ready, identifier: "vault.add.save") {
+            SetupPrimaryButton(title: count == 1 ? "Add 1 vial" : "Add \(count) vials", enabled: ready && details.isValid, identifier: "vault.add.save") {
                 guard let amount, let peptideName else { return }
                 if store.addVials(peptideName: peptideName, count: count, labelAmount: amount, unit: unit,
-                                  addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+                                  addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit)), details: details) {
                     saveFeedback += 1
                     store.showToast(count == 1 ? "1 vial added" : "\(count) vials added")
                     onSaved(.vials)
@@ -849,13 +970,14 @@ struct VaultAddSheet: View {
                     DatePicker("Date added", selection: $addedOn, in: ...Date.now, displayedComponents: .date).labelsHidden()
                 }
                 VaultNoteRow(text: $note, identifier: "vault.add.note")
+                VaultDetailsFields(details: $details)
             }
             .padding(.horizontal, 22).padding(.top, 4)
         }
         .scrollDismissesKeyboard(.interactively)
-        SetupPrimaryButton(title: count == 1 ? "Add 1 bottle" : "Add \(count) bottles", enabled: ready, identifier: "vault.add.save") {
+        SetupPrimaryButton(title: count == 1 ? "Add 1 bottle" : "Add \(count) bottles", enabled: ready && details.isValid, identifier: "vault.add.save") {
             guard let size else { return }
-            if store.addBottles(count: count, sizeML: size, addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit))) {
+            if store.addBottles(count: count, sizeML: size, addedKey: dayKey(addedOn), note: String(note.prefix(VaultLimits.noteLimit)), details: details) {
                 saveFeedback += 1
                 store.showToast(count == 1 ? "1 bottle added" : "\(count) bottles added")
                 onSaved(.bacWater)
@@ -912,6 +1034,14 @@ private struct VaultPeptideSearch: View {
 struct VaultUsedUpView: View {
     var kind: VaultAddSheet.Kind
     @Environment(JournalStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var query: String
+
+    init(kind: VaultAddSheet.Kind, query: String = "") {
+        self.kind = kind
+        _query = State(initialValue: query)
+    }
+
     @State private var pendingRemoval: UUID?
     @State private var restoreFeedback = 0
 
@@ -921,21 +1051,21 @@ struct VaultUsedUpView: View {
                 Text(kind == .vials ? "Vials you marked as finished. Restore one if you marked it by mistake." : "Bottles you marked as finished. Restore one if you marked it by mistake.")
                     .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
                 if kind == .vials {
-                    let items = store.journal.vault.filter { $0.state == .finished }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
+                    let items = store.journal.vault.filter { $0.state == .finished && $0.matches(query) }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
                     if items.isEmpty { emptyLine }
-                    ForEach(items) { vial in
+                    archive(items, by: \.finishedKey) { vial in
                         row(id: vial.id, title: vial.peptideName, color: vial.displayColor,
-                            detail: detail(finished: vial.finishedKey, last: vial.remainingML, of: vial.bacWaterAddedML,
-                                           fallback: "\(Vault.ml(vial.labelAmount)) \(vial.labelUnit.title) · not mixed")) {
+                            detail: detail(last: vial.remainingML, of: vial.bacWaterAddedML,
+                                           fallback: "Not mixed") + stockInfo(vial.details, note: vial.note, extra: "\(vial.labelText) label · #\(vial.shortID)")) {
                             if store.restoreVial(vial.id) { restoreFeedback += 1 }
                         }
                     }
                 } else {
-                    let items = store.journal.bottles.filter { $0.state == .finished }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
+                    let items = store.journal.bottles.filter { $0.state == .finished && $0.matches(query) }.sorted { ($0.finishedKey ?? "") > ($1.finishedKey ?? "") }
                     if items.isEmpty { emptyLine }
-                    ForEach(items) { bottle in
+                    archive(items, by: \.finishedKey) { bottle in
                         row(id: bottle.id, title: "BAC water · \(Vault.ml(bottle.sizeML)) ml", color: nil,
-                            detail: detail(finished: bottle.finishedKey, last: bottle.remainingML, of: bottle.sizeML, fallback: "unopened")) {
+                            detail: detail(last: bottle.remainingML, of: bottle.sizeML, fallback: "unopened") + stockInfo(bottle.details, note: bottle.note)) {
                             if store.restoreBottle(bottle.id) { restoreFeedback += 1 }
                         }
                     }
@@ -945,6 +1075,7 @@ struct VaultUsedUpView: View {
         }
         .scrollIndicators(.hidden)
         .appBackground()
+        .searchable(text: $query, prompt: "Search used items")
         .navigationTitle("Used up").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .sensoryFeedback(.success, trigger: restoreFeedback)
@@ -957,23 +1088,42 @@ struct VaultUsedUpView: View {
                 pendingRemoval = nil
             }
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
-        } message: { Text("It will be removed from your Vault and your backups. This can’t be undone.") }
+        } message: { Text("This permanently removes the item and its links. Dose records are kept.") }
     }
 
     private var emptyLine: some View {
-        Text("Nothing used up yet.").font(.subheadline).foregroundStyle(SetupTheme.muted)
+        Text(query.isEmpty ? "Nothing used up yet." : "No used items match this search.").font(.subheadline).foregroundStyle(SetupTheme.muted)
     }
 
-    private func detail(finished: String?, last: Double?, of total: Double?, fallback: String) -> String {
+    private func stockInfo(_ details: VaultDetails?, note: String, extra: String = "") -> String {
+        [extra, details?.description, note].compactMap { $0 }.filter { !$0.isEmpty }.map { "\n\($0)" }.joined()
+    }
+
+    @ViewBuilder private func archive<Item: Identifiable, Row: View>(
+        _ items: [Item], by key: KeyPath<Item, String?>, @ViewBuilder row: @escaping (Item) -> Row
+    ) -> some View {
+        let days = Dictionary(grouping: items) { $0[keyPath: key] ?? "" }
+        ForEach(days.keys.sorted(by: >), id: \.self) { day in
+            Section {
+                ForEach(days[day] ?? [], content: row)
+            } header: {
+                AppSectionTitle(title: DayIdentity.formatted(key: day, rawDate: .now))
+            }
+        }
+    }
+
+    private func detail(last: Double?, of total: Double?, fallback: String) -> String {
         var parts: [String] = []
-        if let finished { parts.append("Used up \(VaultView.short(finished))") }
         if let last, let total { parts.append("last entry \(Vault.ml(last)) of \(Vault.ml(total)) ml") } else { parts.append(fallback) }
         return parts.joined(separator: " · ")
     }
 
     private func row(id: UUID, title: String, color: PeptideColor?, detail: String, restore: @escaping () -> Void) -> some View {
-        AppCard(padding: 16) {
-            HStack(spacing: 10) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return AppCard(padding: 16) {
+            layout {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let color { PeptideDot(color: color, size: 9) }
@@ -982,7 +1132,7 @@ struct VaultUsedUpView: View {
                     Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 Button("Restore", action: restore)
                     .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Daybook.cobalt)
                     .padding(.horizontal, 14).frame(minHeight: 44)

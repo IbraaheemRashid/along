@@ -117,8 +117,15 @@ enum AskTopic: String, CaseIterable, Codable {
             let scheduled = ProtocolSchedule.slots(on: day, peptides: peptides, logs: logs).filter { !$0.isExtra }
             return "Today’s record for \(scope): \(today.filter { $0.status == .taken }.count) marked taken, \(today.filter { $0.status == .skipped }.count) marked skipped. \(scheduled.filter { $0.log == nil }.count) scheduled entries have no log."
         case .inventory:
-            let vials = journal.vault.filter { peptideID == nil || $0.peptideID == peptideID }
-            return "Saved in Vault: \(vials.count) vial records for \(scope) and \(journal.bottles.count) BAC water bottle records overall. These totals include finished containers."
+            let vials = journal.vault.filter { vial in
+                peptideID == nil || peptides.contains { journal.matches(vial, peptide: $0) }
+            }
+            let mixed = vials.filter { $0.state == .mixed }.count
+            let sealed = vials.filter { $0.state == .unmixed }.count
+            let open = journal.bottles.filter { $0.state == .open }.count
+            let unopened = journal.bottles.filter { $0.state == .unopened }.count
+            let count = mixed + sealed
+            return "On hand for \(scope) · \(count) vial \(count == 1 ? "record" : "records") (\(mixed) mixed, \(sealed) unmixed). BAC water overall · \(open) open, \(unopened) unopened. Used-up items are excluded."
         case .logHelp: return "Open Today and find the scheduled entry. Tap Log dose to mark it taken, or tap the row to record the time, site and a note, or to skip it. Use Log an extra dose for an entry outside the saved schedule."
         case .historyHelp: return "Open Progress → History, choose the date, then tap the entry you want to review or edit."
         case .sitesHelp: return "Open Progress → Sites to see the spots you’ve recorded. You can add a site when you open a dose entry."

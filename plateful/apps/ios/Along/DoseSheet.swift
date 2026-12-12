@@ -20,6 +20,7 @@ struct DoseSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var peptideID: UUID?
+    @State private var vialID: UUID?
     @State private var status: DoseLog.Status = .taken
     @State private var takenAt = Date.now
     @State private var amountText = ""
@@ -38,6 +39,7 @@ struct DoseSheet: View {
     /// What the sheet opened with, to tell whether a swipe would lose edits.
     private struct Draft: Equatable {
         var peptideID: UUID?
+        var vialID: UUID?
         var status: DoseLog.Status
         var takenAt: Date
         var amountText: String
@@ -47,7 +49,7 @@ struct DoseSheet: View {
         var note: String
     }
     private var draft: Draft {
-        Draft(peptideID: peptideID, status: status, takenAt: takenAt, amountText: amountText, unit: unit, site: site, spot: spot, note: note)
+        Draft(peptideID: peptideID, vialID: vialID, status: status, takenAt: takenAt, amountText: amountText, unit: unit, site: site, spot: spot, note: note)
     }
     private var hasUnsavedChanges: Bool { baseline.map { $0 != draft } ?? false }
 
@@ -58,17 +60,18 @@ struct DoseSheet: View {
     private var slot: DoseSlot? { if case .slot(let slot) = mode { return slot }; return nil }
     private var isExtraMode: Bool { slot == nil || slot?.isExtra == true }
     private var peptide: TrackedPeptide? { peptideID.flatMap(store.peptide) }
-    private var lastSite: InjectionSite? {
-        guard let peptideID else { return nil }
-        return ProtocolSchedule.lastSite(for: peptideID, logs: store.journal.protocolLogs.filter { $0.id != existing?.id })
+    private var priorSites: [DoseLog] {
+        guard let peptideID else { return [] }
+        let excluded = existing?.id
+        return store.journal.protocolLogs.filter {
+            $0.peptideID == peptideID && $0.id != excluded && $0.status == .taken
+                && ($0.site != nil || $0.spot != nil) && $0.takenAt < takenAt
+        }
     }
-    private var lastSpot: InjectionSpot? {
-        guard let peptideID else { return nil }
-        return ProtocolSchedule.lastSpot(for: peptideID, logs: store.journal.protocolLogs.filter { $0.id != existing?.id })
-    }
+    private var lastSiteLog: DoseLog? { priorSites.max { $0.takenAt < $1.takenAt } }
     private var spotHeat: SpotHeat {
         guard let peptideID else { return SpotHeat() }
-        return ProtocolSchedule.spotHeat(logs: store.journal.protocolLogs.filter { $0.id != existing?.id }, peptideID: peptideID)
+        return ProtocolSchedule.spotHeat(logs: priorSites, peptideID: peptideID)
     }
     private var amount: Double? {
         let trimmed = amountText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
@@ -109,6 +112,7 @@ struct DoseSheet: View {
                     if status == .taken {
                         amountAndTimeCard
                         siteCard
+                        vialPicker
                     }
                     noteSection
                     if existing != nil {
@@ -157,11 +161,16 @@ struct DoseSheet: View {
         .sensoryFeedback(.success, trigger: saveFeedback)
         .sensoryFeedback(.warning, trigger: confirmDelete) { _, presented in presented }
         .onAppear(perform: prefill)
+        .onChange(of: entryDay) { _, day in
+            guard let peptide, let vialID, existing?.dayKey != day,
+                  !store.journal.linkableVials(for: peptide, on: day).contains(where: { $0.id == vialID }) else { return }
+            self.vialID = nil
+        }
         .fullScreenCover(isPresented: $showSitePicker) {
             InjectionSitePicker(
                 peptideName: peptide?.name ?? "Dose",
                 heat: spotHeat,
-                lastSpot: lastSpot,
+                lastSpot: lastSiteLog?.spot,
                 initial: spot,
                 onFinish: { choice in
                     spot = choice
@@ -263,6 +272,7 @@ struct DoseSheet: View {
             SetupFlowLayout {
                 ForEach(store.journal.protocolPeptides) { item in
                     SetupChip(title: item.name, selected: peptideID == item.id, dot: item.displayColor.color, identifier: "dose.peptide.\(item.name)") {
+                        if peptideID != item.id { vialID = nil }
                         peptideID = item.id
                         amountText = item.amount.map(Self.format) ?? ""
                         unit = item.unit
@@ -330,7 +340,7 @@ struct DoseSheet: View {
                     }
                     .accessibilityIdentifier("dose.unit")
                 }
-                Text(peptide?.amount == nil ? "Along never suggests a dose." : "From your protocol. Change it if this dose differed.")
+                Text(existing != nil || entryDay != store.todayKey ? "Enter only what you recorded for this dose." : peptide?.amount == nil ? "Along never suggests a dose." : "From your protocol. Change it if this dose differed.")
                     .font(.caption)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -374,6 +384,46 @@ struct DoseSheet: View {
         .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
+    private var entryDay: String {
+        if let slot, !slot.isExtra { return slot.dayKey }
+        return DayIdentity.key(for: takenAt) ?? store.todayKey
+    }
+
+    @ViewBuilder private var vialPicker: some View {
+        if let peptide {
+            let choices = store.journal.linkableVials(for: peptide, on: entryDay)
+            let linked = vialID.flatMap(store.vial)
+            if !choices.isEmpty || linked != nil {
+                Menu {
+                    Picker("Vault vial", selection: $vialID) {
+                        Text("No link").tag(UUID?.none)
+                        if let linked, !choices.contains(where: { $0.id == linked.id }) {
+                            Text(linked.linkTitle).tag(Optional(linked.id))
+                        }
+                        ForEach(choices) { vial in
+                            Text(vial.linkTitle + (vial.state == .finished ? " · Used up" : "")).tag(Optional(vial.id))
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "archivebox").foregroundStyle(Daybook.cobalt)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(linked.map { "Vial · \($0.linkTitle)" } ?? "Link a vial")
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
+                            Text("Optional · Leaves Vault amounts unchanged")
+                                .font(.caption).foregroundStyle(Daybook.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(Daybook.muted)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .frame(minHeight: 44).daybookCard(raised: false, radius: 18)
+                }
+                .accessibilityIdentifier("dose.vial")
+            }
+        }
+    }
+
     private var siteCard: some View {
         let hasChoice = spot != nil || site != nil
         return VStack(alignment: .leading, spacing: 10) {
@@ -382,7 +432,7 @@ struct DoseSheet: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Daybook.ink)
                 Spacer(minLength: 4)
-                if let last = lastSpot?.shortTitle ?? lastSite?.shortTitle {
+                if let last = lastSiteLog?.spot?.shortTitle ?? lastSiteLog?.site?.shortTitle {
                     Text("Last: \(last)")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(Daybook.ink.opacity(0.8))
@@ -520,10 +570,13 @@ struct DoseSheet: View {
         case .slot(let slot):
             peptideID = slot.peptide.id
             if let log = existing {
+                vialID = log.vialID
                 status = log.status; takenAt = log.takenAt; site = log.site; spot = log.spot; note = log.note
                 amountText = log.amount.map(Self.format) ?? ""; unit = log.unit
             } else {
-                amountText = slot.peptide.amount.map(Self.format) ?? ""; unit = slot.peptide.unit
+                // Schedule revisions carry no historical amount.
+                amountText = slot.dayKey == store.todayKey ? slot.peptide.amount.map(Self.format) ?? "" : ""
+                unit = slot.peptide.unit
                 let scheduled = slot.time?.date(on: slot.dayKey) ?? .now
                 takenAt = slot.dayKey == store.todayKey ? .now : min(scheduled, .now)
             }
@@ -531,15 +584,15 @@ struct DoseSheet: View {
             let choices = store.journal.protocolPeptides
             let onlyPeptide = choices.count == 1 ? choices.first : nil
             peptideID = onlyPeptide?.id
-            amountText = onlyPeptide?.amount.map(Self.format) ?? ""; unit = onlyPeptide?.unit ?? .mg
+            amountText = day == store.todayKey ? onlyPeptide?.amount.map(Self.format) ?? "" : ""
+            unit = onlyPeptide?.unit ?? .mg
             takenAt = day == store.todayKey ? .now : min(DayIdentity.date(for: day) ?? .now, .now)
         }
     }
 
     private func save() {
         guard let peptideID else { return }
-        let dayKey: String
-        if let slot, !slot.isExtra { dayKey = slot.dayKey } else { dayKey = DayIdentity.key(for: takenAt) ?? store.todayKey }
+        let dayKey = entryDay
         var log = existing ?? DoseLog(peptideID: peptideID, dayKey: dayKey, scheduledTime: slot?.time, takenAt: takenAt)
         log.peptideID = peptideID
         log.dayKey = dayKey
@@ -560,6 +613,7 @@ struct DoseSheet: View {
         log.unit = unit
         log.spot = status == .taken ? spot : nil
         log.site = status == .taken ? (spot?.legacySite ?? site) : nil
+        log.vialID = status == .taken ? vialID : nil
         log.note = note
         let firstTakenDose = status == .taken && !store.journal.protocolLogs.contains { $0.status == .taken }
         if store.saveDose(log) {

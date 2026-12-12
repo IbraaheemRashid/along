@@ -20,6 +20,9 @@ import Foundation
         // MARK: Validation edges
         let unmixed = VaultVial(peptideID: peptideID, peptideName: "BPC-157", labelAmount: 10, labelUnit: .mg, addedKey: yesterday)
         expect(unmixed.isValid(now: now), "An unmixed vial needs only its label and the day it was added")
+        var precise = unmixed
+        precise.labelAmount = 0.125
+        expect(Vault.parse(precise.labelNumber) == precise.labelAmount, "Fractional label amounts survive editing without ml rounding")
         var bad = unmixed; bad.labelAmount = 0
         expect(!bad.isValid(now: now), "A label amount of zero is rejected")
         bad = unmixed; bad.labelAmount = .infinity
@@ -240,6 +243,67 @@ import Foundation
         rejects("sample vials in a real archive") { _ = try JournalBackup.decode(try edited { _, content in
             var list = content["vaultVials"] as! [[String: Any]]; list[0]["isSample"] = true; content["vaultVials"] = list
         }, now: now) }
+
+        // Batch identity and opt-in traceability, independent of stock amounts.
+        let detail = VaultDetails(lot: " L-1 ", source: "Private source", location: "Shelf B", certificate: "ABC")
+        expect(VaultDetails(lot: " ").normalized == nil && !VaultDetails(lot: "x\ny").isValid, "Empty and multiline metadata are handled explicitly")
+        expect(!store.addBottles(count: 1, sizeML: 1, addedKey: today, details: VaultDetails(location: String(repeating: "a", count: 81))), "Metadata is bounded before writing")
+        store.error = nil
+        expect(store.addVials(peptideName: peptide.name, count: 2, labelAmount: 10, unit: .mg, addedKey: today, details: detail), "Bulk entry carries provenance")
+        let lotVials = Array(store.journal.vault.suffix(2))
+        var other = lotVials[0]
+        other.id = UUID()
+        other.details?.lot = "L-2"
+        expect(Vault.vialGroups(lotVials + [other]).map(\.count).sorted() == [1, 2], "Separate lots never mix")
+        other.details = lotVials[0].details
+        other.note = "Different"
+        expect(Vault.vialGroups(lotVials + [other]).count == 2, "Distinct notes survive grouping")
+        expect(lotVials[0].matches("l-1") && lotVials[0].matches("private") && lotVials[0].matches("ABC") && !lotVials[0].matches("L-2"), "Case-insensitive trace lookup")
+        expect(store.updateStock(.vials(lotVials), details: detail, note: " New label "), "Sealed group supports corrections")
+        expect(store.journal.vault.suffix(2).allSatisfy { $0.note == "New label" } && store.vial(first)?.note != "New label", "Only chosen items were changed")
+        expect(!store.updateStock(.vials(lotVials), details: VaultDetails(), note: ""), "Stale group cannot overwrite corrections")
+        store.error = nil
+        let linkedID = lotVials[0].id
+        extra.vialID = linkedID
+        expect(!store.saveDose(extra), "Cannot link an unmixed vial")
+        store.error = nil
+        expect(store.mixVial(linkedID, bacWaterAddedML: 2, mixedKey: today, discardByKey: tomorrow), "Mix retains lot")
+        expect(store.vial(linkedID)?.details?.lot == "L-1", "Batch fields are normalized")
+        expect(!store.journal.linkableVials(for: peptide, on: yesterday).contains { $0.id == linkedID }, "Dates before mixing excluded")
+        var wrong = peptide
+        wrong.id = UUID(); wrong.name = "Other"
+        expect(store.journal.linkableVials(for: wrong, on: today).isEmpty, "Different peptide excluded")
+        var standaloneVial = mixed
+        standaloneVial.peptideID = UUID()
+        expect(store.journal.matches(standaloneVial, peptide: peptide), "Vials saved before protocol creation are matched by exact name")
+        let supplies = store.journal.vault
+        expect(store.saveDose(extra) && store.journal.vault == supplies, "Explicit links never change amounts")
+        expect(store.finishVial(linkedID) && store.journal.protocolLogs.last?.vialID == linkedID, "Finished vials retain links")
+        expect(!store.journal.linkableVials(for: peptide, on: tomorrow).contains { $0.id == linkedID }, "Cannot link after finishing")
+        expect(store.restoreVial(linkedID) && store.updateMixedVial(id: linkedID, labelAmount: nil, labelUnit: nil, mixedDate: nil, bacWaterML: nil, discardDate: nil, note: "", details: VaultDetails(lot: "Corrected")), "Existing metadata editable")
+        expect(store.vial(linkedID)?.details?.lot == "Corrected", "A corrected lot appears on its linked record")
+        expect(store.addBottles(count: 2, sizeML: 30, addedKey: yesterday, details: detail), "Sealed bottle metadata")
+        expect(Vault.bottleGroups(store.journal.bottles).count == 2, "Bottles split by batch even at same size and date")
+        let taggedStock = Array(store.journal.bottles.suffix(2))
+        expect(store.updateStock(.bottles(taggedStock), details: detail, note: "Bottle lot"), "Bottle group supports corrections")
+        expect(store.journal.bottles.suffix(2).allSatisfy { $0.note == "Bottle lot" }, "All bottles updated together")
+        let taggedBottle = store.journal.bottles.last!
+        expect(taggedBottle.matches("Shelf B") && store.openBottle(taggedBottle.id, openedKey: today, discardByKey: nil), "Search open bottle by location")
+        expect(store.updateOpenBottle(id: taggedBottle.id, openedDate: nil, discardDate: nil, note: "", details: VaultDetails(lot: "B2")), "Edit open bottle lot")
+        let linkedData = try JournalBackup.make(from: store.journal, now: now).encoded(now: now)
+        let copy = try JournalBackup.decode(linkedData, now: now).restoring(into: Journal(), now: now)
+        expect(copy.protocolLogs.last?.vialID == linkedID && copy.vault == store.journal.vault && copy.bottles == store.journal.bottles, "Strict archive retains links and metadata")
+        let reloaded = JournalStore(directory: directory, arguments: [], clearCredentials: {})
+        expect(reloaded.journal.protocolLogs.last?.vialID == linkedID && reloaded.journal.vault == copy.vault, "Links persist across launches")
+        rejectVial("unknown nested metadata") { $0["details"] = ["lot":"", "source":"", "location":"", "certificate":"", "unknown":""] }
+        rejects("dangling vial reference") { _ = try JournalBackup.decode(try edited { _, content in
+            var list = content["doseLogs"] as! [[String: Any]]; list[0]["vialID"] = UUID().uuidString; content["doseLogs"] = list
+        }, now: now) }
+        extra.status = .skipped
+        expect(store.saveDose(extra) && store.journal.protocolLogs.last?.vialID == nil && store.journal.protocolLogs.last?.amount == nil, "Skipping clears provenance and taken amount")
+        extra.status = .taken
+        expect(store.saveDose(extra) && store.removeVial(linkedID) && store.journal.protocolLogs.last?.vialID == nil && store.journal.protocolLogs.last?.id == extra.id, "Deletion clears only the reference")
+        _ = try JournalBackup.make(from: store.journal, now: now)
 
         // MARK: Sample data
         let sample = Journal.sample(now: now)

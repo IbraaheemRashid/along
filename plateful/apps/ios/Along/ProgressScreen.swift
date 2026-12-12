@@ -76,7 +76,9 @@ struct ProgressScreen: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .sheet(isPresented: $showWeight) { WeightLogSheet() }
-        .sheet(isPresented: $showSummary) { WeeklySummarySheet() }
+        .sheet(isPresented: $showSummary) {
+            WeeklySummarySheet(selection: shownSegment == .history ? selectedPeptide : shownSegment == .sites ? sitesPeptide : nil)
+        }
         .sheet(item: $editingDose) { DoseSheet(mode: $0) }
         .sheet(item: $selectedDay) { selection in
             CalendarDaySheet(dayKey: selection.id, today: today, selectedPeptide: selectedPeptide)
@@ -92,7 +94,7 @@ struct ProgressScreen: View {
         HStack(spacing: 8) {
             DaybookTitle(title: "Progress", motif: .chart, titleID: "progress.title", showMotif: false)
             Button { showSummary = true } label: {
-                Label("Share weekly summary", systemImage: "square.and.arrow.up")
+                Label("Share protocol summary", systemImage: "square.and.arrow.up")
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Daybook.ink)
                     .frame(width: 44, height: 44)
@@ -129,7 +131,7 @@ struct ProgressScreen: View {
         if peptides.isEmpty {
             empty
         } else {
-            let matches = trimmedQuery.isEmpty ? [] : historyLogs.filter { store.doseMatches($0, trimmedQuery) }
+            let matches = trimmedQuery.isEmpty ? [] : store.matchingDoses(historyLogs, text: trimmedQuery)
             // Matches move up under the search bar so they're visible above the keyboard.
             let searching = !trimmedQuery.isEmpty && (!matches.isEmpty || answer == nil)
             if searching { recentDoses(matches, searching: true) }
@@ -154,6 +156,7 @@ struct ProgressScreen: View {
                     quickAsk("Last dose", .lastLogged)
                     quickAsk("Last site", .lastSite)
                     quickAsk("Next due", .nextScheduled)
+                    quickAsk("Stock", .inventory)
                 }
             }
         }
@@ -513,11 +516,16 @@ struct ProgressScreen: View {
 }
 
 private extension JournalStore {
-    /// Plain-text match on a dose's peptide, site or note.
-    func doseMatches(_ log: DoseLog, _ text: String) -> Bool {
-        [peptide(log.peptideID)?.name, log.spot?.title, log.spot?.shortTitle, log.site?.title, log.site?.shortTitle, log.note]
-            .compactMap { $0 }
-            .contains { $0.localizedCaseInsensitiveContains(text) }
+    /// Search linked lots without including private sources in shared summaries.
+    func matchingDoses(_ logs: [DoseLog], text: String) -> [DoseLog] {
+        guard !text.isEmpty else { return logs }
+        let vialIDs = Set(journal.vault.filter { $0.matches(text) }.map(\.id))
+        let peptideIDs = Set(journal.protocolPeptides.filter { $0.name.localizedStandardContains(text) }.map(\.id))
+        return logs.filter { log in
+            if peptideIDs.contains(log.peptideID) || log.vialID.map(vialIDs.contains) == true { return true }
+            return [log.spot?.title, log.spot?.shortTitle, log.site?.title, log.site?.shortTitle, log.note]
+                .contains { $0?.localizedStandardContains(text) == true }
+        }
     }
 }
 
@@ -740,20 +748,36 @@ private struct WeeklySummarySheet: View {
     @Environment(\.dismiss) private var dismiss
     /// Off every time the sheet opens, so notes are only shared on purpose.
     @State private var includeNotes = false
+    @State private var period = WeeklyProtocolSummary.Period.week
+    @State private var selection: UUID?
+
+    init(selection: UUID?) { _selection = State(initialValue: selection) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                WeeklySummaryCard(summary: WeeklyProtocolSummary(peptides: store.journal.protocolPeptides,
+                VStack(alignment: .leading, spacing: 14) {
+                    AppSegmentedPicker(options: WeeklyProtocolSummary.Period.allCases.map {
+                        ($0, "\($0.rawValue) days", "summary.days.\($0.rawValue)")
+                    }, selection: $period)
+                    if !store.journal.protocolPeptides.isEmpty {
+                        ProgressPeptideFilter(peptides: store.journal.protocolPeptides, selection: $selection,
+                                              prefix: "summary.filter", alwaysMenu: true)
+                    }
+                    WeeklySummaryCard(summary: WeeklyProtocolSummary(peptides: store.journal.protocolPeptides,
                                                                  logs: store.journal.protocolLogs,
                                                                  journalNotes: store.journal.journalNotes,
-                                                                 todayKey: store.todayKey),
-                                  includeNotes: $includeNotes)
-                    .padding(20)
+                                                                 todayKey: store.todayKey, period: period, peptideID: selection),
+                                      includeNotes: $includeNotes)
+                        .id(period)
+                }
+                .onChange(of: period) { includeNotes = false }
+                .onChange(of: selection) { includeNotes = false }
+                .padding(20)
             }
             .scrollIndicators(.hidden)
             .appBackground()
-            .navigationTitle("Weekly summary")
+            .navigationTitle("Protocol summary")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -761,7 +785,7 @@ private struct WeeklySummarySheet: View {
                 }
             }
         }
-        .alongSheet(detents: [.medium, .large])
+        .alongSheet(detents: [.large])
     }
 }
 
@@ -853,6 +877,7 @@ struct FilterChip: View {
 }
 
 private struct DoseHistoryRow: View {
+    @Environment(JournalStore.self) private var store
     var log: DoseLog
     var peptide: TrackedPeptide?
     var inCalendar = false
@@ -868,7 +893,7 @@ private struct DoseHistoryRow: View {
     private var content: some View {
         let statusLine = [
             "\(log.status == .taken ? "Taken" : "Skipped") · \(log.takenAt.formatted(date: .omitted, time: .shortened))",
-            log.spot?.shortTitle ?? log.site?.shortTitle,
+            log.status == .taken ? log.spot?.shortTitle ?? log.site?.shortTitle : nil,
             log.scheduledTime == nil ? "Extra" : nil
         ]
             .compactMap { $0 }
@@ -885,7 +910,7 @@ private struct DoseHistoryRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 6)
-                    if let amount = log.amountText, !amount.isEmpty {
+                    if log.status == .taken, let amount = log.amountText, !amount.isEmpty {
                         Text(amount)
                             .font(.caption.weight(.semibold).monospacedDigit())
                             .foregroundStyle(Daybook.ink)
@@ -907,6 +932,10 @@ private struct DoseHistoryRow: View {
                     .monospacedDigit()
                     .lineLimit(inCalendar ? 2 : 1)
 
+                if let id = log.vialID, let vial = store.vial(id) {
+                    Text("Vial · \(vial.linkTitle)")
+                        .font(.caption.weight(.medium)).foregroundStyle(Daybook.cobalt)
+                }
                 if !log.note.isEmpty {
                     Text(log.note)
                         .font(.caption)
@@ -945,13 +974,40 @@ private struct CalendarDaySheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if entries.isEmpty {
+                    let unrecorded = store.slots(on: dayKey).filter { slot in
+                        dayKey <= today && !slot.isExtra && slot.log == nil
+                            && (selectedPeptide == nil || selectedPeptide == slot.peptide.id)
+                    }
+                    if !unrecorded.isEmpty {
+                        AppSectionTitle(title: "Scheduled · no record")
+                        VStack(spacing: 0) {
+                            ForEach(unrecorded) { slot in
+                                Button { editingDose = .slot(slot) } label: {
+                                    HStack(spacing: 10) {
+                                        PeptideDot(color: slot.peptide.displayColor)
+                                        Text(slot.peptide.name).font(.subheadline.weight(.semibold))
+                                        Spacer()
+                                        Text(slot.time?.text ?? "").font(.subheadline.monospacedDigit())
+                                        Image(systemName: "plus.circle").foregroundStyle(Daybook.cobalt)
+                                    }
+                                    .foregroundStyle(Daybook.ink).frame(minHeight: 52)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(SetupPressStyle())
+                                .accessibilityHint("Record this scheduled entry")
+                                .accessibilityIdentifier("progress.unlogged.\(slot.id)")
+                            }
+                        }
+                        .padding(.horizontal, 16).daybookCard()
+                    }
+                    if entries.isEmpty && unrecorded.isEmpty {
                         AppCard(padding: 18) {
                             Text("No doses recorded for this day.")
                                 .font(.subheadline)
                                 .foregroundStyle(Daybook.muted)
                         }
-                    } else {
+                    } else if !entries.isEmpty {
+                        if !unrecorded.isEmpty { AppSectionTitle(title: "Recorded") }
                         VStack(spacing: 0) {
                             ForEach(Array(entries.enumerated()), id: \.element.id) { index, log in
                                 if index > 0 { Divider().overlay(Daybook.edge) }
@@ -971,7 +1027,7 @@ private struct CalendarDaySheet: View {
             .scrollIndicators(.hidden)
             .safeAreaInset(edge: .bottom) {
                 if dayKey <= today && !store.journal.protocolPeptides.isEmpty {
-                    SetupPrimaryButton(title: "Log a dose", symbol: "plus", identifier: "progress.day.log") {
+                    SetupPrimaryButton(title: "Log an extra dose", symbol: "plus", identifier: "progress.day.log") {
                         editingDose = .extra(dayKey: dayKey)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 10)
@@ -1009,8 +1065,8 @@ private struct DoseHistoryView: View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let today = store.todayKey
         let yesterday = ProtocolSchedule.key(today, adding: -1)
-        let logs = store.journal.protocolLogs
-            .filter { (filter == nil || $0.peptideID == filter) && (trimmed.isEmpty || store.doseMatches($0, trimmed)) }
+        let logs = store.matchingDoses(store.journal.protocolLogs, text: trimmed)
+            .filter { filter == nil || $0.peptideID == filter }
             .sorted { $0.takenAt > $1.takenAt }
         var groups: [SectionGroup] = []
         var positions: [String: Int] = [:]

@@ -37,9 +37,16 @@ extension Journal {
         ]
         vials += (0..<3).map { _ in vial(1, label: 10, unit: .mg, added: -20) }
         vials += (0..<2).map { _ in vial(0, label: 5, unit: .mg, added: -25) }
-        vaultVials = vials.compactMap { $0 }
+        vaultVials = vials.compactMap { $0 }.map { item in
+            var record = item
+            if record.peptideName == "BPC-157", record.state != .finished {
+                record.details = VaultDetails(lot: "A2219", location: "Box A")
+            }
+            return record
+        }
 
         var open = BacWaterBottle(sizeML: 30, addedKey: day(-27), isSample: true)
+        open.details = VaultDetails(lot: "W031", location: "Box B")
         open.state = .open; open.openedKey = day(-20); open.remainingML = 18
         open.remainingUpdatedAt = calendar.date(byAdding: .day, value: -2, to: now); open.discardByKey = day(8)
         var used = BacWaterBottle(sizeML: 10, addedKey: day(-70), isSample: true)

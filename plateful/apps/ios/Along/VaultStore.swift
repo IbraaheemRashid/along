@@ -7,19 +7,50 @@ extension JournalStore {
     func vial(_ id: UUID) -> VaultVial? { journal.vault.first { $0.id == id } }
     func bottle(_ id: UUID) -> BacWaterBottle? { journal.bottles.first { $0.id == id } }
 
+    /// Edit exactly the sealed group shown when the sheet opened. A concurrent
+    /// mix, open, correction or removal must not silently affect another group.
+    @discardableResult func updateStock(_ group: VaultStock, details: VaultDetails, note: String) -> Bool {
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard details.isValid, JournalValidation.text(text, limit: VaultLimits.noteLimit) else {
+            error = "Check the lot details and note."
+            return false
+        }
+        let stale = "These items changed. Reopen the group to edit it."
+        switch group {
+        case .vials(let items):
+            guard Vault.vialGroups(journal.vault).contains(items) else { error = stale; return false }
+            let ids = Set(items.map(\.id))
+            var list = journal.vault
+            for index in list.indices where ids.contains(list[index].id) {
+                list[index].details = details.normalized
+                list[index].note = text
+            }
+            return updateJournal { $0.vaultVials = list }
+        case .bottles(let items):
+            guard Vault.bottleGroups(journal.bottles).contains(items) else { error = stale; return false }
+            let ids = Set(items.map(\.id))
+            var list = journal.bottles
+            for index in list.indices where ids.contains(list[index].id) {
+                list[index].details = details.normalized
+                list[index].note = text
+            }
+            return updateJournal { $0.bacWaterBottles = list }
+        }
+    }
+
     // MARK: Vials
 
     @discardableResult func addVials(peptideID: UUID, count: Int, labelAmount: Double, unit: DoseUnit,
-                                     addedKey: String, note: String = "") -> Bool {
+                                     addedKey: String, note: String = "", details: VaultDetails? = nil) -> Bool {
         guard let peptide = peptide(peptideID) else { error = "Choose a peptide from your protocol."; return false }
         return insertVials(peptideID: peptide.id, name: peptide.name, color: peptide.color, count: count,
-                           labelAmount: labelAmount, unit: unit, addedKey: addedKey, note: note)
+                           labelAmount: labelAmount, unit: unit, addedKey: addedKey, note: note, details: details)
     }
 
     /// Vials for any peptide, tracked or not. A name already in the protocol
     /// or the Vault keeps its identity, so its vials stay grouped together.
     @discardableResult func addVials(peptideName: String, count: Int, labelAmount: Double, unit: DoseUnit,
-                                     addedKey: String, note: String = "") -> Bool {
+                                     addedKey: String, note: String = "", details: VaultDetails? = nil) -> Bool {
         let name = peptideName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.count <= TrackedPeptide.nameLimit else {
             error = "Choose a peptide, or type a name of up to \(TrackedPeptide.nameLimit) characters."
@@ -27,19 +58,19 @@ extension JournalStore {
         }
         func same(_ other: String) -> Bool { other.caseInsensitiveCompare(name) == .orderedSame }
         if let tracked = journal.protocolPeptides.first(where: { same($0.name) }) {
-            return addVials(peptideID: tracked.id, count: count, labelAmount: labelAmount, unit: unit, addedKey: addedKey, note: note)
+            return addVials(peptideID: tracked.id, count: count, labelAmount: labelAmount, unit: unit, addedKey: addedKey, note: note, details: details)
         }
         let known = journal.vault.last { same($0.peptideName) }
         return insertVials(peptideID: known?.peptideID ?? UUID(), name: known?.peptideName ?? name, color: known?.color,
-                           count: count, labelAmount: labelAmount, unit: unit, addedKey: addedKey, note: note)
+                           count: count, labelAmount: labelAmount, unit: unit, addedKey: addedKey, note: note, details: details)
     }
 
     private func insertVials(peptideID: UUID, name: String, color: PeptideColor?, count: Int, labelAmount: Double,
-                             unit: DoseUnit, addedKey: String, note: String) -> Bool {
+                             unit: DoseUnit, addedKey: String, note: String, details: VaultDetails?) -> Bool {
         guard (1...VaultLimits.maximumBatch).contains(count) else { error = "Add between 1 and \(VaultLimits.maximumBatch) vials at a time."; return false }
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let template = VaultVial(peptideID: peptideID, peptideName: name, color: color,
-                                 labelAmount: labelAmount, labelUnit: unit, addedKey: addedKey, note: trimmed)
+                                 labelAmount: labelAmount, labelUnit: unit, addedKey: addedKey, details: details?.normalized, note: trimmed)
         guard template.isValid() else { error = "Use the amount printed on the vial, a date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
         guard journal.vault.count + count <= VaultVial.limit else { error = "Your Vault can hold up to \(VaultVial.limit) vials. Remove used-up vials to add more."; return false }
         let added = (0..<count).map { _ in var copy = template; copy.id = UUID(); return copy }
@@ -75,7 +106,7 @@ extension JournalStore {
     /// saved one, except `discardDate`, where nil means no discard date.
     /// Nothing is worked out from doses.
     @discardableResult func updateMixedVial(id: UUID, labelAmount: Double?, labelUnit: DoseUnit?, mixedDate: Date?,
-                                            bacWaterML: Double?, discardDate: Date?, note: String, now: Date = .now) -> Bool {
+                                            bacWaterML: Double?, discardDate: Date?, note: String, details: VaultDetails? = nil, now: Date = .now) -> Bool {
         guard var item = vial(id), item.state == .mixed else { error = "This vial isn’t mixed."; return false }
         if let labelAmount { item.labelAmount = labelAmount }
         if let labelUnit { item.labelUnit = labelUnit }
@@ -91,6 +122,7 @@ extension JournalStore {
             }
             item.bacWaterAddedML = bacWaterML
         }
+        if let details { item.details = details.normalized }
         item.discardByKey = discardDate.flatMap { DayIdentity.key(for: $0) }
         item.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard item.isValid(now: now) else { error = "Check the amounts, use a mixing date no later than today and keep the note to \(VaultLimits.noteLimit) characters."; return false }
@@ -116,7 +148,13 @@ extension JournalStore {
     }
 
     @discardableResult func removeVial(_ id: UUID) -> Bool {
-        updateJournal { $0.vaultVials?.removeAll { $0.id == id } }
+        updateJournal { value in
+            value.vaultVials?.removeAll { $0.id == id }
+            if var logs = value.doseLogs {
+                for index in logs.indices where logs[index].vialID == id { logs[index].vialID = nil }
+                value.doseLogs = logs
+            }
+        }
     }
 
     private func replace(_ item: VaultVial) -> Bool {
@@ -131,9 +169,9 @@ extension JournalStore {
 
     // MARK: Bottles
 
-    @discardableResult func addBottles(count: Int, sizeML: Double, addedKey: String, note: String = "") -> Bool {
+    @discardableResult func addBottles(count: Int, sizeML: Double, addedKey: String, note: String = "", details: VaultDetails? = nil) -> Bool {
         guard (1...VaultLimits.maximumBatch).contains(count) else { error = "Add between 1 and \(VaultLimits.maximumBatch) bottles at a time."; return false }
-        let template = BacWaterBottle(sizeML: sizeML, addedKey: addedKey, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+        let template = BacWaterBottle(sizeML: sizeML, addedKey: addedKey, details: details?.normalized, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
         guard template.isValid() else { error = "Use a bottle size up to \(Vault.ml(VaultLimits.maximumML)) ml, a date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
         guard journal.bottles.count + count <= BacWaterBottle.limit else { error = "Your Vault can hold up to \(BacWaterBottle.limit) bottles. Remove used-up bottles to add more."; return false }
         let added = (0..<count).map { _ in var copy = template; copy.id = UUID(); return copy }
@@ -161,9 +199,10 @@ extension JournalStore {
 
     /// Corrects the dates and note of an open bottle. A nil `openedDate` keeps
     /// the saved one; a nil `discardDate` means no discard date.
-    @discardableResult func updateOpenBottle(id: UUID, openedDate: Date?, discardDate: Date?, note: String, now: Date = .now) -> Bool {
+    @discardableResult func updateOpenBottle(id: UUID, openedDate: Date?, discardDate: Date?, note: String, details: VaultDetails? = nil, now: Date = .now) -> Bool {
         guard var item = bottle(id), item.state == .open else { error = "This bottle isn’t open."; return false }
         if let openedDate, let key = DayIdentity.key(for: openedDate) { item.openedKey = key }
+        if let details { item.details = details.normalized }
         item.discardByKey = discardDate.flatMap { DayIdentity.key(for: $0) }
         item.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard item.isValid(now: now) else { error = "Use an opening date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }

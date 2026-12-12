@@ -49,13 +49,15 @@ import UserNotifications
         if !deliveryEnabled { return "Reminders are disabled in this development preview." }
         if !readablePreferences { return "Reminder settings need attention." }
         if !preferences.isEnabled { return "Dose reminders are off." }
-        if sources.isEmpty && batchExpiries.isEmpty { return "Add a peptide to your protocol to schedule dose reminders." }
+        if sources.isEmpty && ReminderPlanner.schedules(for: preferences, batchExpiries: batchExpiries).isEmpty {
+            return "No upcoming reminders."
+        }
         if permission == .denied { return "Notifications are off in iOS Settings." }
         if !hasRefreshed { return "Checking notification settings…" }
         if isScheduled {
             let count = scheduledIDs.count
             let quiet = permission == .quiet ? " iOS is delivering them quietly." : ""
-            return "\(count) dose reminder\(count == 1 ? "" : "s") scheduled.\(quiet)"
+            return "\(count) reminder\(count == 1 ? "" : "s") scheduled.\(quiet)"
         }
         return "Your dose reminders aren’t scheduled. Save your choices to try again."
     }
@@ -149,7 +151,7 @@ import UserNotifications
             persist(requested)
             message = self.sources.isEmpty && self.batchExpiries.isEmpty
                 ? "Reminders are on. Add a peptide to your protocol and they’ll schedule themselves."
-                : "No upcoming dose times or batch dates could be scheduled."
+                : "No upcoming times or dates could be scheduled."
             return true
         }
         do {
@@ -161,7 +163,7 @@ import UserNotifications
                 throw ReminderSchedulingError.incomplete
             }
             persist(requested)
-            message = "Your dose reminders are saved. You can change them or turn them off here at any time."
+            message = "Your reminders are saved. You can change them or turn them off here at any time."
             return true
         } catch {
             // Scheduling several requests is not atomic. Never leave an unknown

@@ -98,7 +98,20 @@ extension JournalStore {
     @discardableResult func saveDose(_ log: DoseLog) -> Bool {
         var item = log
         item.note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard peptide(item.peptideID) != nil else { error = "This peptide is no longer in your protocol."; return false }
+        guard let tracked = peptide(item.peptideID) else { error = "This peptide is no longer in your protocol."; return false }
+        if item.status == .skipped {
+            item.vialID = nil
+            item.amount = nil
+            item.site = nil
+            item.spot = nil
+        } else if let id = item.vialID {
+            let previous = journal.protocolLogs.first { $0.id == item.id }
+            let unchanged = previous?.vialID == id && previous?.dayKey == item.dayKey && previous?.peptideID == item.peptideID
+            guard vial(id) != nil, unchanged || journal.linkableVials(for: tracked, on: item.dayKey).contains(where: { $0.id == id }) else {
+                error = "Choose a vial for this peptide and date, or remove the link."
+                return false
+            }
+        }
         guard item.isValid(now: .now) else { error = "Use a time no later than now and a note of up to \(DoseLog.noteLimit) characters."; return false }
         let logs = journal.protocolLogs
         if let time = item.scheduledTime,

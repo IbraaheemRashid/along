@@ -288,6 +288,8 @@ struct DoseLog: Codable, Identifiable, Equatable {
     var site: InjectionSite?
     /// Exact spot from the 3D picker. `site` keeps the nearest legacy region.
     var spot: InjectionSpot?
+    /// Optional provenance only. No inventory writes or dose calculations.
+    var vialID: UUID?
     var note = ""
     var isSample = false
 
@@ -297,7 +299,7 @@ struct DoseLog: Codable, Identifiable, Equatable {
     }
 
     func isValid(now: Date = .now) -> Bool {
-        DayIdentity.isValid(dayKey) && DayIdentity.isNotFuture(dayKey, now: now)
+        (vialID == nil || status == .taken) && DayIdentity.isValid(dayKey) && DayIdentity.isNotFuture(dayKey, now: now)
             && DayIdentity.isPlausible(dayKey, for: takenAt)
             && takenAt.timeIntervalSinceReferenceDate.isFinite && takenAt <= now.addingTimeInterval(300)
             && (scheduledTime?.isValid ?? true)
@@ -556,7 +558,7 @@ struct ProtocolAdherence: Equatable {
     }
 }
 
-/// Strictly factual 7-day summary (`todayKey - 6 ... todayKey`) for personal review
+/// Factual summary of a selected period for personal review
 /// or clinician appointments. Never includes dosing advice, estimates, or predictions.
 struct WeeklyProtocolSummary: Equatable {
     struct PeptideEntry: Identifiable, Equatable {
@@ -587,15 +589,23 @@ struct WeeklyProtocolSummary: Equatable {
     var notes: [NoteEntry]
     var noteCount: Int { notes.count }
     var containsSampleData: Bool
+    enum Period: Int, CaseIterable { case week = 7, month = 30, quarter = 90 }
+    let period: Period
+    let scope: String?
+    private var timeline: [String] = []
 
     init(
         peptides: [TrackedPeptide],
         logs: [DoseLog],
         journalNotes: [JournalNote] = [],
-        todayKey: String
+        todayKey: String,
+        period: Period = .week,
+        peptideID: UUID? = nil
     ) {
+        self.period = period
+        scope = peptideID.map { id in peptides.first { $0.id == id }?.name ?? "Selected peptide" }
         let end = DayIdentity.isValid(todayKey) ? todayKey : ""
-        let start = DayIdentity.isValid(todayKey) ? (ProtocolSchedule.key(todayKey, adding: -6) ?? todayKey) : ""
+        let start = DayIdentity.isValid(todayKey) ? (ProtocolSchedule.key(todayKey, adding: 1 - period.rawValue) ?? todayKey) : ""
         startKey = start
         endKey = end
 
@@ -604,7 +614,7 @@ struct WeeklyProtocolSummary: Equatable {
             let endText = DayIdentity.formatted(key: end, rawDate: .distantPast, style: .dateTime.month(.abbreviated).day().year())
             dateRangeLabel = "\(startText) – \(endText)"
         } else {
-            dateRangeLabel = "Last 7 days"
+            dateRangeLabel = "Last \(period.rawValue) days"
         }
 
         guard !start.isEmpty, !end.isEmpty else {
@@ -619,7 +629,7 @@ struct WeeklyProtocolSummary: Equatable {
 
         let range = start...end
         let windowLogs = logs
-            .filter { range.contains($0.dayKey) }
+            .filter { range.contains($0.dayKey) && (peptideID == nil || peptideID == $0.peptideID) }
             .sorted { ($0.dayKey, $0.takenAt) < ($1.dayKey, $1.takenAt) }
         let takenLogs = windowLogs.filter { $0.status == .taken }
         let skippedLogs = windowLogs.filter { $0.status == .skipped }
@@ -627,6 +637,15 @@ struct WeeklyProtocolSummary: Equatable {
         skippedCount = skippedLogs.count
 
         let peptideByID = Dictionary(uniqueKeysWithValues: peptides.map { ($0.id, $0) })
+        timeline = windowLogs.map { log in
+            let name = peptideByID[log.peptideID]?.name ?? "Peptide"
+            var parts = [log.dayKey, name, log.status == .taken ? "Taken" : "Skipped"]
+            if log.status == .taken {
+                if let amount = log.amountText { parts.append(amount) }
+                if let site = log.spot?.title ?? log.site?.title { parts.append(site) }
+            }
+            return parts.joined(separator: " · ")
+        }
         let takenByPeptide = Dictionary(grouping: takenLogs, by: \.peptideID)
 
         var entries: [PeptideEntry] = []
@@ -634,7 +653,7 @@ struct WeeklyProtocolSummary: Equatable {
         for peptide in peptides {
             guard let group = takenByPeptide[peptide.id], !group.isEmpty else { continue }
             handledIDs.insert(peptide.id)
-            let latestAmount = group.last(where: { $0.amountText != nil })?.amountText ?? peptide.amountText ?? ""
+            let latestAmount = group.last(where: { $0.amountText != nil })?.amountText ?? ""
             entries.append(PeptideEntry(id: peptide.id, name: peptide.name, count: group.count, latestAmount: latestAmount))
         }
         let unmatchedIDs = takenByPeptide.keys.filter { !handledIDs.contains($0) }.sorted { $0.uuidString < $1.uuidString }
@@ -663,7 +682,7 @@ struct WeeklyProtocolSummary: Equatable {
             collectedNotes.append(NoteEntry(dayKey: log.dayKey, peptideName: name, text: trimmed))
         }
         let windowJournalNotes = journalNotes
-            .filter { range.contains($0.dateKey) }
+            .filter { range.contains($0.dateKey) && (peptideID == nil || peptideID == $0.peptideID) }
             .sorted { $0.dateKey < $1.dateKey }
         for note in windowJournalNotes {
             let trimmed = note.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -678,11 +697,12 @@ struct WeeklyProtocolSummary: Equatable {
             || entries.contains { peptideByID[$0.id]?.isSample == true }
     }
 
-    func exportText(includeNotes: Bool) -> String {
+    func exportText(includeNotes: Bool, includeTimeline: Bool = false) -> String {
         var lines: [String] = [
-            "Along — Weekly Protocol Summary",
+            period == .week ? "Along — Weekly Protocol Summary" : "Along — Protocol Summary",
             "Period: \(dateRangeLabel)"
         ]
+        if let scope { lines.append("Peptide: \(scope)") }
         if containsSampleData {
             lines.append("Notice: Includes fictional sample records from preview mode.")
         }
@@ -713,6 +733,11 @@ struct WeeklyProtocolSummary: Equatable {
             lines.append(sitesUsed.joined(separator: ", "))
         }
 
+        if includeTimeline && !timeline.isEmpty {
+            lines.append("")
+            lines.append("Dose history")
+            lines.append(contentsOf: timeline)
+        }
         if includeNotes && !notes.isEmpty {
             lines.append("")
             lines.append("Notes:")

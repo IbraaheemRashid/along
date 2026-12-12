@@ -13,27 +13,28 @@ struct ProgressWeightView: View {
     var body: some View {
         let trend = WeightTrend(entries: store.journal.weights, period: period, ending: store.referenceDate)
         let unit = store.journal.weightUnit
+        let recent = store.journal.weights.sorted { $0.displayDate > $1.displayDate }
         VStack(alignment: .leading, spacing: 18) {
             WeightTrendCard(trend: trend, unit: unit, period: $period)
             SetupPrimaryButton(title: "Log weight", symbol: "plus", identifier: "progress.weight.log", action: logWeight)
-            if !trend.readings.isEmpty {
+            if !recent.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     AppSectionTitle(title: "Recent weigh-ins",
-                                    trailing: trend.readings.count > 5 ? nil : "\(trend.readings.count) \(trend.readings.count == 1 ? "entry" : "entries")")
+                                    trailing: recent.count > 5 ? nil : "\(recent.count) \(recent.count == 1 ? "entry" : "entries")")
                     VStack(spacing: 0) {
-                        ForEach(Array(trend.readings.suffix(5).reversed().enumerated()), id: \.element.id) { index, reading in
+                        ForEach(Array(recent.prefix(5).enumerated()), id: \.element.id) { index, entry in
                             if index > 0 { Divider().overlay(Daybook.edge) }
-                            WeighInRow(entry: reading.entry, unit: unit,
-                                       edit: { editingWeight = reading.entry },
-                                       delete: { pendingDelete = reading.entry })
+                            WeighInRow(entry: entry, unit: unit,
+                                       edit: { editingWeight = entry },
+                                       delete: { pendingDelete = entry })
                         }
-                        if trend.readings.count > 5 {
+                        if recent.count > 5 {
                             Divider().overlay(Daybook.edge)
                             NavigationLink {
                                 WeightHistoryView()
                             } label: {
                                 HStack {
-                                    Text("See all \(trend.readings.count) weigh-ins")
+                                    Text("See all \(recent.count) weigh-ins")
                                         .font(.subheadline.weight(.semibold))
                                     Spacer()
                                     Image(systemName: "chevron.right")
@@ -841,11 +842,12 @@ struct ProtocolAdherenceCard: View {
     }
 }
 
-/// Factual 7-day summary card with privacy-first notes toggle and native `ShareLink`
+/// Factual date-range summary card with privacy-first notes toggle and native `ShareLink`
 /// export for personal records or clinician appointments.
 struct WeeklySummaryCard: View {
     let summary: WeeklyProtocolSummary
     @Binding var includeNotes: Bool
+    @State private var includeTimeline = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -854,7 +856,7 @@ struct WeeklySummaryCard: View {
                 .foregroundStyle(Daybook.muted)
 
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("This week in Along")
+                Text("Recorded doses")
                     .font(.system(.headline, weight: .bold))
                     .foregroundStyle(Daybook.ink)
                 Spacer(minLength: 8)
@@ -866,8 +868,15 @@ struct WeeklySummaryCard: View {
                     .background(Daybook.sage, in: Capsule())
             }
 
+            if summary.containsSampleData {
+                Label("Includes fictional sample records", systemImage: "info.circle")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+            }
+            if summary.skippedCount > 0 {
+                Text("\(summary.skippedCount) marked skipped").font(.subheadline).foregroundStyle(Daybook.muted)
+            }
             if summary.byPeptideEntries.isEmpty {
-                Text("No doses recorded in the last 7 days yet. Recorded doses and pin sites appear here for your records or appointments.")
+                Text("No doses marked taken in this period.")
                     .font(.subheadline)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -879,7 +888,7 @@ struct WeeklySummaryCard: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Daybook.ink)
                             Spacer(minLength: 8)
-                            Text(entry.latestAmount.isEmpty ? "\(entry.count)×" : "\(entry.count)× · \(entry.latestAmount)")
+                            Text(entry.latestAmount.isEmpty ? "\(entry.count)×" : "\(entry.count)× · last recorded \(entry.latestAmount)")
                                 .font(.footnote.weight(.medium).monospacedDigit())
                                 .foregroundStyle(Daybook.muted)
                         }
@@ -887,14 +896,30 @@ struct WeeklySummaryCard: View {
                 }
 
                 if !summary.sitesUsed.isEmpty {
-                    Text("Pin sites: \(summary.sitesUsed.joined(separator: ", "))")
-                        .font(.caption)
-                        .foregroundStyle(Daybook.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    DisclosureGroup("Recorded sites (\(summary.sitesUsed.count))") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(summary.sitesUsed, id: \.self) { site in
+                                Text(site).font(.footnote).foregroundStyle(Daybook.muted)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink)
+                    .tint(Daybook.cobalt).frame(minHeight: 44)
                 }
             }
 
             Divider().overlay(Daybook.edge)
+
+            Toggle(isOn: $includeTimeline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Include dose history").font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink)
+                    Text("Dates, taken or skipped, recorded amounts and sites. Vault details stay private.")
+                        .font(.caption).foregroundStyle(Daybook.muted)
+                }
+            }
+            .tint(Daybook.cobalt).frame(minHeight: 44)
+            .accessibilityIdentifier("summary.timeline")
 
             Toggle(isOn: $includeNotes) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -902,8 +927,8 @@ struct WeeklySummaryCard: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Daybook.ink)
                     Text(summary.noteCount == 0
-                         ? "No personal notes in the last 7 days."
-                         : "\(summary.noteCount) \(summary.noteCount == 1 ? "note" : "notes") from the last 7 days (off by default).")
+                         ? "No personal notes in this period."
+                         : "\(summary.noteCount) \(summary.noteCount == 1 ? "note" : "notes") in this period.")
                         .font(.caption)
                         .foregroundStyle(Daybook.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -913,8 +938,8 @@ struct WeeklySummaryCard: View {
             .accessibilityIdentifier("progress.weekly-summary.include-notes")
 
             ShareLink(
-                item: summary.exportText(includeNotes: includeNotes),
-                subject: Text("Along weekly protocol summary (\(summary.dateRangeLabel))")
+                item: summary.exportText(includeNotes: includeNotes, includeTimeline: includeTimeline),
+                subject: Text("Along protocol summary (\(summary.dateRangeLabel))")
             ) {
                 Label("Share summary", systemImage: "square.and.arrow.up")
                     .font(.subheadline.weight(.semibold))

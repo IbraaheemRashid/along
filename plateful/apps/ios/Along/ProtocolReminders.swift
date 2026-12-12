@@ -23,7 +23,12 @@ extension TrackedPeptide {
 
 extension Journal {
     var batchExpiryReminderSources: [BatchExpiryReminderSource] {
-        protocolPeptides.compactMap(\.batchExpiryReminderSource)
+        // One private reminder per civil day, even for a whole batch of containers.
+        let days = vault.compactMap { $0.state == .mixed && !$0.isSample ? $0.discardByKey : nil }
+            + bottles.compactMap { $0.state == .open && !$0.isSample ? $0.discardByKey : nil }
+        return protocolPeptides.compactMap(\.batchExpiryReminderSource) + Set(days).sorted().map { day in
+            BatchExpiryReminderSource(id: "vault.\(day)", name: "Vault", expiryKey: day, isVaultDate: true)
+        }
     }
 }
 

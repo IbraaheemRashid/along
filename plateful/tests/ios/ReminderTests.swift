@@ -107,6 +107,15 @@ import Foundation
                "The original interval anchor survives rolling the reminder window forward")
 
         let batch = BatchExpiryReminderSource(id: "batch-a", name: "BPC-157", expiryKey: "2026-01-10")
+        let discard = BatchExpiryReminderSource(id: "vault.2026-01-10", name: "Private", expiryKey: batch.expiryKey, isVaultDate: true)
+        expect(ReminderPlanner.schedules(for: preferences, batchExpiries: [discard], now: now, calendar: calendar).isEmpty, "Existing consent does not enable Vault alerts")
+        var opted = preferences
+        opted.vaultDates = true
+        let alerts = ReminderPlanner.schedules(for: opted, batchExpiries: [discard], now: now, calendar: calendar)
+        expect(alerts.count == 1 && alerts[0].dateComponents.day == 10 && alerts[0].dateComponents.hour == 9 && !alerts[0].repeats, "One alert on the exact discard date")
+        expect(alerts[0].title == "Along" && !alerts[0].body.contains("Private"), "Discard notifications contain no supply identity")
+        expect(ReminderPlanner.schedules(for: opted, batchExpiries: [discard], now: now.addingTimeInterval(20 * 86400), calendar: calendar).isEmpty, "Past discard dates never fire")
+        expect(try JSONDecoder().decode(ReminderPreferences.self, from: JSONEncoder().encode(opted)) == opted, "Discard opt-in persists")
         let batchPlans = ReminderPlanner.schedules(for: preferences, batchExpiries: [batch], now: now, calendar: calendar)
         expect(batchPlans.count == 3 && batchPlans.allSatisfy { !$0.repeats }, "Batch expiry schedules lead days before the marked date")
         expect(batchPlans.allSatisfy { $0.id.hasPrefix(ReminderPlanner.batchPrefix) }, "Batch reminder IDs stay in their own namespace")

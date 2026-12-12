@@ -77,7 +77,8 @@ final class AlongUITests: XCTestCase {
             // fixed footer occupies much more of the screen; a keyboard also
             // makes screen-relative swipes miss the scroll view entirely.
             let scroll = app.scrollViews.allElementsBoundByIndex.last(where: { $0.isHittable }) ?? app.scrollViews.firstMatch
-            let bounds = scroll.exists ? scroll.frame.intersection(app.frame) : app.frame
+            let visible = scroll.exists ? scroll.frame.intersection(app.frame) : app.frame
+            let bounds = visible.isEmpty ? app.frame : visible
             let top = max(bounds.minY + 16, app.frame.minY + 100)
             var bottom = min(bounds.maxY - 16, app.frame.maxY - 100)
             if app.keyboards.firstMatch.exists { bottom = min(bottom, app.keyboards.firstMatch.frame.minY - 12) }
@@ -1294,7 +1295,9 @@ final class AlongUITests: XCTestCase {
     }
 
     private func replaceText(_ field: XCUIElement, with text: String) {
-        reveal(field); field.tap()
+        reveal(field)
+        // Tapping the middle of a centered decimal can put the caret before its digits.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         let current = (field.value as? String) ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 2) + text)
     }
@@ -1317,6 +1320,7 @@ final class AlongUITests: XCTestCase {
         replaceText(app.textFields["vault.mix.water"], with: "2")
         capture("vault-mix")
         tap("vault.mix.save")
+        app.buttons["vault.mix.confirm"].firstMatch.tap()
         XCTAssertTrue(vaultControl(prefix: "vault.vial.", suffix: ".update").waitForExistence(timeout: 4), "A mixed vial shows its card")
     }
 
@@ -1324,6 +1328,71 @@ final class AlongUITests: XCTestCase {
         let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'vault.vial.' AND NOT (identifier CONTAINS '.update') AND NOT (identifier CONTAINS '.finish')")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 4))
         return card.label
+    }
+
+    func testVialLinkFromDoseToHistory() {
+        launchSandbox(arguments: ["--sample-journey"])
+        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 8))
+        tap("today.log-extra")
+        tap("dose.peptide.BPC-157")
+        let picker = element("dose.vial")
+        reveal(picker)
+        picker.tap()
+        let lot = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A2219'")).firstMatch
+        XCTAssertTrue(lot.waitForExistence(timeout: 4))
+        lot.tap()
+        tap("dose.save")
+        navigationTab("Progress").tap()
+        let search = app.textFields["progress.ask.field"]
+        XCTAssertTrue(search.waitForExistence(timeout: 4))
+        search.tap()
+        search.typeText("A2219")
+        let linked = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'progress.entry.' AND label CONTAINS 'A2219'")).firstMatch
+        XCTAssertTrue(linked.waitForExistence(timeout: 4))
+        capture("linked-vial")
+    }
+
+    func testCalendarRecordsOriginalSlot() {
+        launchSandbox(arguments: ["--setup-complete"])
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        navigationTab("Progress").tap()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        tap("progress.day.\(formatter.string(from: .now))")
+        let slots = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'progress.unlogged.'"))
+        XCTAssertTrue(slots.firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(slots.count, 2)
+        slots.firstMatch.tap()
+        XCTAssertTrue(app.buttons["dose.status.taken"].waitForExistence(timeout: 4))
+        tap("dose.save")
+        let entry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'progress.day-entry.'")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 4))
+        XCTAssertFalse(entry.label.contains("Extra"))
+        XCTAssertEqual(slots.count, 1)
+    }
+
+    func testVaultLotSearchAndSummaryPrivacy() {
+        launchSandbox(arguments: ["--sample-journey"])
+        XCTAssertTrue(navigationTab("Vault").waitForExistence(timeout: 8))
+        navigationTab("Vault").tap()
+        tap("vault.search")
+        let search = app.textFields["vault.search.field"]
+        XCTAssertTrue(search.waitForExistence(timeout: 4))
+        search.tap()
+        search.typeText("a2219")
+        XCTAssertTrue(mixedCardLabel().contains("Lot A2219"))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'vault.edit.vial.'")).count, 1)
+        tap("vault.search")
+        navigationTab("Progress").tap()
+        tap("progress.share-summary")
+        tap("summary.days.30")
+        let notes = app.switches["progress.weekly-summary.include-notes"].firstMatch
+        XCTAssertTrue(notes.waitForExistence(timeout: 4))
+        XCTAssertEqual(notes.value as? String, "0")
+        XCTAssertEqual(app.switches["summary.timeline"].firstMatch.value as? String, "0")
+        capture("private-summary")
+        tap("progress.weekly-summary.done")
     }
 
     func testVaultAddsMixesUpdatesAndFinishesAVial() {
@@ -1357,6 +1426,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "Vault amounts persist across launches")
 
         vaultControl(prefix: "vault.vial.", suffix: ".finish").tap()
+        app.buttons["vault.finish.confirm"].firstMatch.tap()
         XCTAssertTrue(app.buttons["vault.used.vials"].waitForExistence(timeout: 4), "A finished vial moves to Used up")
         XCTAssertFalse(vaultControl(prefix: "vault.vial.", suffix: ".update").exists)
         tap("vault.used.vials")
@@ -1364,7 +1434,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(restore.waitForExistence(timeout: 4))
         capture("vault-used-up")
         restore.tap()
-        app.buttons["vault.used.done"].tap()
+        app.navigationBars["Used up"].buttons.firstMatch.tap()
         XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "Restoring brings back the last entry")
     }
 
@@ -1378,11 +1448,11 @@ final class AlongUITests: XCTestCase {
         tap("vault.add.count.plus")
         capture("vault-add-bac")
         tap("vault.add.save")
-        tap("vault.segment.bac")
         let open = vaultControl(prefix: "vault.bottle.", suffix: ".open")
         XCTAssertTrue(open.waitForExistence(timeout: 4), "Unopened bottles can be opened")
         open.tap()
         tap("vault.open.save")
+        app.buttons["vault.open.confirm"].firstMatch.tap()
         let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'vault.bottle.' AND label BEGINSWITH 'BAC water'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 4))
         XCTAssertTrue(card.label.contains("30 millilitres left of 30"), card.label)
@@ -1521,9 +1591,9 @@ final class AlongUITests: XCTestCase {
         capture("review-\(mode)-06b-vault-mix")
         app.buttons["vault.sheet.cancel"].tap()
         reveal(app.buttons["vault.used.vials"]); app.buttons["vault.used.vials"].tap()
-        XCTAssertTrue(app.buttons["vault.used.done"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["Used up"].buttons.firstMatch.waitForExistence(timeout: 4))
         capture("review-\(mode)-06c-vault-used-up")
-        app.buttons["vault.used.done"].tap()
+        app.navigationBars["Used up"].buttons.firstMatch.tap()
 
         navigationTab("Progress").tap()
         tap("progress.segment.weight")

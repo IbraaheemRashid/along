@@ -580,7 +580,7 @@ private struct OnboardingArchive: Codable {
             lines.append(note.text)
         }
         for vial in journal.vault.sorted(by: { $0.addedKey < $1.addedKey }) {
-            var parts = ["Vial", vial.peptideName, "\(Vault.ml(vial.labelAmount)) \(vial.labelUnit.title) on label", vial.state.rawValue, "added \(vial.addedKey)"]
+            var parts = ["Vial", vial.peptideName, "\(vial.labelText) on label", vial.state.rawValue, "added \(vial.addedKey)"]
             if let mixed = vial.mixedKey, let water = vial.bacWaterAddedML { parts.append("mixed \(mixed) with \(Vault.ml(water)) ml BAC water") }
             if let left = vial.remainingML, let water = vial.bacWaterAddedML { parts.append("\(Vault.ml(left)) ml left of \(Vault.ml(water)) ml as entered") }
             if let discard = vial.discardByKey { parts.append("discard by \(discard)") }
