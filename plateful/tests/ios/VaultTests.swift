@@ -112,6 +112,7 @@ import Foundation
         expect(store.journal.vault.count == 3 && Set(store.journal.vault.map(\.id)).count == 3, "Each vial gets its own identity")
         expect(store.journal.vault.allSatisfy { $0.state == .unmixed && $0.peptideName == "BPC-157" && $0.color == .teal && $0.note == "Batch #A2219" }, "Vials snapshot the peptide's name and colour and trim the note")
 
+        expect(store.newMedals.map(\.id) == ["vault"], "A batch addition celebrates once")
         let first = store.journal.vault[0].id
         expect(!store.updateRemaining(vialID: first, ml: 1), "An unmixed vial has no amount to update")
         store.error = nil
@@ -137,6 +138,7 @@ import Foundation
         var extra = DoseLog(peptideID: peptide.id, dayKey: today, takenAt: now.addingTimeInterval(-60), amount: 250, unit: .mcg)
         extra.note = "Extra"
         expect(store.saveDose(extra), "An extra dose is logged")
+        expect(store.newMedals.map(\.id) == ["notes1"], "A dose note counts as the first reflection")
         expect(store.journal.vault == before && store.vial(first)?.remainingML == 1.2, "Logging doses leaves every vial's remaining amount untouched")
 
         expect(store.finishVial(first), "A vial is marked finished")
@@ -170,13 +172,19 @@ import Foundation
         // Notes
         var standalone = JournalNote(dateKey: today, text: "  Slept well.  ", peptideID: peptide.id)
         expect(store.saveNote(standalone) && store.journal.journalNotes.first?.text == "Slept well.", "A standalone note is saved and trimmed")
+        expect(store.newMedals.isEmpty, "The first standalone note shares credit with a dose note")
         standalone.text = "Slept very well."
         expect(store.saveNote(standalone) && store.journal.journalNotes.count == 1 && store.journal.journalNotes[0].text == "Slept very well.", "Editing a note replaces it")
+        expect(store.newMedals.isEmpty, "Editing the same note does not celebrate again")
         expect(!store.saveNote(JournalNote(dateKey: today, text: "")), "An empty note is rejected")
         store.error = nil
 
+        expect(!store.pinMedal("days100") && !store.pinMedal("fake"), "Only earned medals can be pinned")
+        expect(store.pinMedal("notes1") && store.pinnedMedal?.title == "First thought", "Earned medal can be pinned")
         // Persistence
         let reopened = JournalStore(directory: directory, arguments: [], clearCredentials: {})
+        expect(reopened.pinnedMedal == store.pinnedMedal && reopened.pinMedal(nil) && reopened.pinnedMedal == nil, "Pins persist and can be removed")
+        expect(reopened.medals == store.medals && reopened.newMedals.isEmpty, "Restart reconstructs medals silently")
         expect(reopened.journal.vault == store.journal.vault && reopened.journal.bottles == store.journal.bottles && reopened.journal.journalNotes == store.journal.journalNotes, "Vault records and notes persist across launches")
 
         // MARK: Backup schema 3
@@ -185,6 +193,8 @@ import Foundation
         let data = try archive.encoded(now: now)
         let decoded = try JournalBackup.decode(data, now: now)
         let restored = try decoded.restoring(into: Journal(), now: now)
+        expect(restored.pinnedMedalID == "notes1", "Backups retain the chosen medal")
+        expect(JournalMedals(restored) == store.medals, "Backups retain the entire medal collection")
         expect(restored.vaultVials == store.journal.vaultVials && restored.bacWaterBottles == store.journal.bacWaterBottles && restored.notes == store.journal.notes, "Schema 3 round-trips vials, bottles and notes")
 
         // Account backup: the whole journal is encoded as JSON, decoded, then validated.
@@ -198,9 +208,11 @@ import Foundation
             change(&envelope, &content); envelope["content"] = content
             return try JSONSerialization.data(withJSONObject: envelope)
         }
+        rejects("an invalid medal identifier") { _ = try JournalBackup.decode(try edited { _, content in content["pinnedMedalID"] = "unknown id" }, now: now) }
         // A schema 2 archive, as written before the Vault, imports with empty Vault arrays.
         let schema2 = try edited { envelope, content in
             envelope["schemaVersion"] = 2
+            content["pinnedMedalID"] = nil
             content["vaultVials"] = nil; content["bacWaterBottles"] = nil; content["notes"] = nil
         }
         let old = try JournalBackup.decode(schema2, now: now).restoring(into: Journal(), now: now)
@@ -319,8 +331,26 @@ import Foundation
         let sampleDirectory = directory.appendingPathComponent("sample", isDirectory: true)
         let sampleStore = JournalStore(directory: sampleDirectory, arguments: [], clearCredentials: {})
         sampleStore.journal = sample
+        expect(!sampleStore.pinMedal("days1"), "Sample awards cannot be pinned")
+        expect(sampleStore.saveNote(standalone) && sampleStore.newMedals.isEmpty, "No award announcement in sample journals")
         expect(sampleStore.persist() && sampleStore.clearJournal(), "A sample journal can be cleared")
         expect(sampleStore.journal.vault.isEmpty && sampleStore.journal.bottles.isEmpty && sampleStore.journal.journalNotes.isEmpty, "Clearing sample data removes Vault records and notes too")
+
+        expect(sampleStore.medals.earned.isEmpty, "Clearing a journal also clears earned medals")
+        expect(sampleStore.saveNote(standalone) && sampleStore.newMedals.map(\.id) == ["days1", "notes1"], "One save can earn two medals")
+        expect(sampleStore.pinMedal("days1"), "A first personal medal can be worn")
+        expect(sampleStore.removeNote(standalone.id) && sampleStore.newMedals.isEmpty && sampleStore.medals.earned.isEmpty, "Undo immediately withdraws the celebration and credit")
+
+        expect(sampleStore.pinnedMedal == nil, "A pin cannot display a withdrawn medal")
+        sampleStore.journal.setupProfile = SetupDraft.example(at: .paywall)
+        sampleStore.journal.showWeight = true
+        expect(sampleStore.addWeight(value: 80, unit: .kg, date: now) && sampleStore.newMedals.map(\.id) == ["goal100"], "Crossing several weight milestones celebrates just the furthest one")
+        expect(sampleStore.pinMedal("goal100"), "Personal goal can be pinned")
+        sampleStore.journal.showWeight = false
+        expect(sampleStore.pinnedMedal == nil && sampleStore.newMedals.isEmpty, "Hiding weight removes personal goal surfaces immediately")
+        sampleStore.journal.showWeight = true
+        sampleStore.removeWeight(sampleStore.journal.weights[0].id)
+        expect(sampleStore.pinnedMedal == nil && sampleStore.medals.earned.isEmpty, "Removing a mistaken reading removes its milestones")
 
         print("PASS: \(checks) vault checks")
     }

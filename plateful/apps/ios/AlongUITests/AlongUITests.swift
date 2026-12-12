@@ -600,6 +600,7 @@ final class AlongUITests: XCTestCase {
         tap("today.log-extra")
         tap("dose.save")
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         let entry = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "progress.entry.")).firstMatch
         reveal(entry)
         XCTAssertTrue(entry.label.contains("BPC-157"))
@@ -615,6 +616,7 @@ final class AlongUITests: XCTestCase {
         app.terminate()
         launchSandbox(reset: false)
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         reveal(entry)
         XCTAssertTrue(entry.label.contains("Walkthrough record"))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "progress.entry.")).count, 1)
@@ -1085,6 +1087,7 @@ final class AlongUITests: XCTestCase {
         let row = element("today.dose.BPC-157")
         XCTAssertTrue([before, after].contains { row.label.contains("Taken at \($0.formatted(date: .omitted, time: .shortened))") }, row.label)
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
@@ -1101,6 +1104,35 @@ final class AlongUITests: XCTestCase {
         tap("dose.save")
         XCTAssertTrue(entry.label.contains("Calendar correction"))
         capture("calendar-corrected-dose")
+    }
+
+    func testMedalsUnlockAndShowDetails() {
+        launchSandbox(arguments: ["--setup-complete"])
+        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
+        tap("today.dose.BPC-157.toggle")
+        let earned = element("journal.toast")
+        XCTAssertTrue(earned.waitForExistence(timeout: 3))
+        XCTAssertTrue(earned.label.contains("First page"), earned.label)
+        XCTAssertFalse(app.buttons["today.medals"].exists)
+        navigationTab("Progress").tap()
+        XCTAssertTrue(element("progress.weight.goal").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["progress.segment.weight"].isSelected)
+        tap("progress.marks")
+        tap("medals.days1")
+        XCTAssertTrue(element("medals.earned").waitForExistence(timeout: 4))
+        tap("medals.pin")
+        XCTAssertTrue(app.buttons["medals.days3"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.buttons["medals.days3"].value as? String, "1 of 3 journal days")
+        tap("medals.days3")
+        XCTAssertFalse(element("medals.earned").exists)
+        tap("medals.detail.done")
+        navigationTab("Today").tap()
+        let pin = app.buttons["today.medals"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 4))
+        XCTAssertTrue(pin.label.contains("First page"))
+        tap("today.medals")
+        tap("medals.pin")
+        XCTAssertTrue(pin.waitForNonExistence(timeout: 4))
     }
 
     func testTodayLogsDosesAndDoseSheetSavesDetails() {
@@ -1132,8 +1164,12 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["site.card.title"].label.contains("Lower left"))
         capture("site-picker")
         tap("site.use")
-        let note = element("dose.note")
-        reveal(note); note.tap(); note.typeText("First one. Felt fine.")
+        tap("dose.note")
+        let note = app.textFields["dose.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 4))
+        reveal(note, centerInScroll: true)
+        note.tap()
+        note.typeText("First one. Felt fine.")
         capture("dose-sheet")
         tap("dose.save")
         XCTAssertTrue(element("today.dose.Tirzepatide").waitForExistence(timeout: 4))
@@ -1356,6 +1392,7 @@ final class AlongUITests: XCTestCase {
         launchSandbox(arguments: ["--setup-complete"])
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
         navigationTab("Progress").tap()
+        tap("progress.segment.history")
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
@@ -1477,7 +1514,7 @@ final class AlongUITests: XCTestCase {
     func testProgressSwitchesBetweenAllFourSegments() {
         launchSandbox()
         tap("dev.open")
-        tap("dev.feature.tab1")
+        tap("dev.feature.tab2")
         let history = app.buttons["progress.segment.history"]
         XCTAssertTrue(history.waitForExistence(timeout: 8))
         XCTAssertTrue(history.isSelected, "Progress opens on History")

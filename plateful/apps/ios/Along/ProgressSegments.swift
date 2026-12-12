@@ -211,8 +211,71 @@ private struct WeightHistoryView: View {
     }
 }
 
+private struct WeightGoalLine: View {
+    let goal: WeightGoalProgress
+    let unit: WeightUnit
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var selected: JournalMedal?
+
+    private func weight(_ kg: Double) -> String {
+        "\(unit.display(kg).formatted(.number.precision(.fractionLength(1)))) \(unit.rawValue)"
+    }
+
+    var body: some View {
+        let goals = store.medals.items.filter { $0.series == .goal }
+        let milestone = goals.last(where: \.earned) ?? goals.first
+        let line = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        VStack(alignment: .leading, spacing: 6) {
+            line {
+                Text("Start \(weight(goal.start))")
+                if !size.isAccessibilitySize { Spacer() }
+                Text(goal.maintaining ? "Maintain \(weight(goal.target))" : "Goal \(weight(goal.target))")
+                    .fontWeight(.bold)
+            }
+            .font(.subheadline).monospacedDigit()
+            .foregroundStyle(Daybook.ink)
+            if !goal.maintaining {
+                ProgressView(value: goal.current)
+                    .tint(Daybook.cobalt)
+                    .accessibilityLabel("Progress toward your weight goal")
+                if let milestone {
+                    Button { selected = milestone } label: {
+                        HStack(spacing: 8) {
+                            MedalArt(medal: milestone, size: 36)
+                            if let key = milestone.earnedKey {
+                                Text(milestone.title).font(.subheadline.bold())
+                                Spacer(minLength: 0)
+                                Text(DayIdentity.formatted(key: key, rawDate: .now)).font(.caption)
+                            } else {
+                                Text("First milestone at \(milestone.target)% of your goal")
+                                    .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }
+                        .frame(minHeight: 44)
+                        .foregroundStyle(Daybook.cobalt)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(SetupPressStyle())
+                    .accessibilityIdentifier("progress.weight.milestone")
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("progress.weight.goal")
+        .sheet(item: $selected) { medal in
+            MedalDetail(medal: medal, sample: false)
+                .alongSheet(detents: size.isAccessibilitySize ? [.large] : [.medium, .large])
+        }
+    }
+}
+
 private struct WeightTrendCard: View {
     let trend: WeightTrend
+    @Environment(JournalStore.self) private var store
     let unit: WeightUnit
     @Binding var period: WeightTrend.Period
     @State private var selectedDate: Date?
@@ -224,15 +287,16 @@ private struct WeightTrendCard: View {
     }
 
     var body: some View {
-        let selection = selected
+        let starting = trend.readings.count == 1 && store.medals.weightGoal != nil
+        let selection = starting ? nil : selected
         AppCard(padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Weight trend")
+                Text(starting ? "Your weight goal" : "Weight trend")
                     .font(.system(.headline, weight: .semibold))
                     .foregroundStyle(Daybook.ink)
                     .accessibilityAddTraits(.isHeader)
 
-                if !trend.readings.isEmpty {
+                if !trend.readings.isEmpty && !starting {
                     AppSegmentedPicker(options: WeightTrend.Period.allCases.map { option in
                         (value: option, title: option.rawValue, identifier: "progress.weight.range.\(option.rawValue)")
                     }, selection: $period)
@@ -267,7 +331,15 @@ private struct WeightTrendCard: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(selection == nil ? "progress.weight.latest" : "progress.weight.selected")
 
-                    if trend.visible.isEmpty {
+                    if selection == nil, let goal = store.medals.weightGoal {
+                        WeightGoalLine(goal: goal, unit: unit)
+                    }
+
+                    if starting {
+                        Text("Your trend will appear after a second weigh-in.")
+                            .font(.footnote).foregroundStyle(Daybook.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if trend.visible.isEmpty {
                         Text("No weigh-ins recorded in this period.")
                             .font(.subheadline)
                             .foregroundStyle(Daybook.muted)
@@ -284,16 +356,12 @@ private struct WeightTrendCard: View {
                             .accessibilityIdentifier("progress.weight.chart")
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
+                    if !starting {
                         Text(caption)
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(Daybook.muted)
                             .monospacedDigit()
                             .accessibilityIdentifier("progress.weight.change")
-                        Text("Recorded weigh-ins only — no targets or predictions.")
-                            .font(.caption)
-                            .foregroundStyle(Daybook.muted.opacity(0.85))
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     HStack(alignment: .top, spacing: 12) {

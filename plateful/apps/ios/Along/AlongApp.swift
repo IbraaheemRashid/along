@@ -310,7 +310,13 @@ struct RootView: View {
         .sheet(isPresented: $showDevLab) { DevLabView() }
         #endif
         .overlay(alignment: .top) {
-            if let toast = store.toast {
+            if !store.newMedals.isEmpty {
+                MedalCelebration(medals: store.newMedals)
+                    .padding(.horizontal, 20).padding(.top, 8)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("journal.toast")
+            } else if let toast = store.toast {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Daybook.sage)
@@ -328,6 +334,7 @@ struct RootView: View {
                 .accessibilityIdentifier("journal.toast")
             }
         }.animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.toast, value: store.toast)
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.toast, value: store.newMedals)
             .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
                 Button("OK") { store.error = nil }
                 if !store.journal.hasOnboarded {

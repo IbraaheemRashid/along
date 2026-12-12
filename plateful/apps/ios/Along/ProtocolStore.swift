@@ -121,7 +121,7 @@ extension JournalStore {
         if !logs.contains(where: { $0.id == item.id }) && logs.count >= DoseLog.limit {
             error = "Your dose history is full. Export a backup and remove older records to continue."; return false
         }
-        let saved = updateJournal { value in
+        let saved = recordEntry { value in
             var list = value.protocolLogs
             if let index = list.firstIndex(where: { $0.id == item.id }) { item.isSample = list[index].isSample; list[index] = item } else { list.append(item) }
             value.doseLogs = list

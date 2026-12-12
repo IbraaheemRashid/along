@@ -85,6 +85,8 @@ struct Journal: Codable, Equatable {
     var isDesignPreview: Bool?
     /// First-run coach marks after setup. Absent journals are treated as incomplete.
     var hasCompletedAppTutorial: Bool?
+    /// A display preference only. Earned status always comes from the journal.
+    var pinnedMedalID: String?
     // Optional for compatibility with journals saved before Pip's story chats.
     // These are fictional pet preferences, separate from health/journal records.
     var companionDiscoveries: [String: String]?

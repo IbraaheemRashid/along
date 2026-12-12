@@ -39,6 +39,7 @@ struct HomeView: View {
                 if let next = upcomingDose {
                     nextDose(next.slot, at: next.at)
                 }
+                if isToday, let medal = store.pinnedMedal { PinnedMedal(medal: medal) }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
@@ -340,7 +341,7 @@ struct HomeView: View {
         reviewPromptTask?.cancel()
         reviewPromptTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, store.newMedals.isEmpty else { return }
             let latestStats = adherence
             let latestPreview = store.journal.isDesignPreview == true || store.journal.hasSampleData
             let approved = ReviewPromptPolicy.consumeIfEligible(

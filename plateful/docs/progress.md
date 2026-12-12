@@ -349,3 +349,17 @@ Verification on the iPhone 17 Pro simulator running iOS 26.3
 - The full check script passed with 42 API and web tests, the iOS configuration and compliance checks, Swift checks including 143 Vault, 241 protocol and 67 reminder checks, and the Vite production build. Debug builds of Along and AlongWidgetExtension succeeded.
 - Six targeted Xcode UI tests passed. They covered scheduled calendar backfill, one-tap logging with unchanged stock, BAC water, the vial lifecycle including relaunch and restore, lot search and sharing defaults, and finding a linked dose by lot. The entire historical UI suite was not run.
 - Live inspection used a separate sample journal. Checked Today, the dose editor, Progress, 7- and 30-day summaries, both Vault segments, the stock editor and the dated archive. The last archive and label layout refinements were rebuilt and inspected separately from the UI test run. Checked the active Vault layout at standard and accessibility-large text sizes. Full VoiceOver testing and physical-device notification delivery remain unverified. Reminder tests use a fake notification client. No live purchases, account changes, provider setup or deployment occurred.
+
+## Journal medals, 12 December 2026
+
+Progress offers 15 journal medals for days, weeks, notes and record details. Guided setup with an explicit weight goal opens Weight first and brings the start and target onto the trend chart. A directional goal adds three personal milestones at 25%, 50% and 100%. Maintenance has no directional score. Quick setup and people without a weight goal still open on History. A successful entry can earn multiple medals in a single brief announcement. Today shows a permanent medal only when the person pins one. The [reward design rationale](ux-knowledge-base.md#how-visible-should-rewards-be) covers competitor patterns and the open question of whether this helps retention.
+
+- Notes and dose records, including skips, count once per day. Weeks run Monday to Sunday. Breaks never reset progress. Historical entries count, corrections and undo adjust the collection, and sample journals show a separate preview.
+- Awards derive from dated records. Only the optional pin ID is saved. Schema 3 archives without it remain supported. Earlier builds with strict key validation cannot import an archive that includes a pin.
+- No new analytics, account configuration, purchases, notifications or medication guidance.
+
+Verification on iPhone 17 Pro, iOS 26.3
+
+- The full check script passed, including 42 API and web tests, configuration and compliance checks, 285 core checks, 165 Vault checks, 260 protocol checks, account isolation, reminders, billing, backup versions, date identity and the Vite build.
+- Xcode built the Debug simulator app, widget extension and UI tests. Four targeted Xcode UI tests passed across the iterations, covering medal unlock, pinning and unpinning, personal goal entry, calendar backfill, dose details and all four Progress sections. The entire Xcode UI suite was not run.
+- Visually checked the collection, corrected centred medal artwork, first-day weight layout, halfway and goal-reached announcements and detail sheet with isolated simulator records. No production accounts or purchases were involved. The goal thresholds and personalised ordering are design decisions pending usability feedback.

@@ -14,7 +14,21 @@ private struct OnboardingArchive: Codable {
 }
 
 @MainActor @Observable final class JournalStore {
-    var journal = Journal()
+    var journal = Journal() {
+        didSet {
+            if oldValue.doseLogs != journal.doseLogs || oldValue.notes != journal.notes
+                || oldValue.vaultVials != journal.vaultVials || oldValue.bacWaterBottles != journal.bacWaterBottles
+                || oldValue.weights != journal.weights || oldValue.showWeight != journal.showWeight
+                || oldValue.setupProfile != journal.setupProfile || oldValue.startDate != journal.startDate
+                || oldValue.hasSampleData != journal.hasSampleData {
+                medals = JournalMedals(journal)
+                newMedals = []
+            }
+        }
+    }
+    private(set) var medals = JournalMedals(Journal())
+    private(set) var newMedals: [JournalMedal] = []
+    private var medalTask: Task<Void, Never>?
     var onboardingDraft = OnboardingDraft() {
         didSet { if !loadingDraft { saveOnboardingDraft() } }
     }
@@ -258,6 +272,33 @@ private struct OnboardingArchive: Codable {
         journal = candidate
         return true
     }
+    /// Only explicit entry saves can celebrate. Loads, restores and deletes
+    /// update the collection silently, even when many milestones change.
+    func recordEntry(_ change: (inout Journal) -> Void) -> Bool {
+        let previous = Set(medals.earned.map(\.id))
+        guard updateJournal(change) else { return false }
+        medalTask?.cancel()
+        newMedals = medals.isSample ? [] : medals.earned.filter { !previous.contains($0.id) }
+        // One weigh-in may cross more than one milestone. Announce the furthest.
+        if let milestone = newMedals.last(where: { $0.series == .goal }) { newMedals = [milestone] }
+        if !newMedals.isEmpty {
+            medalTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3.5))
+                if !Task.isCancelled { self?.newMedals = [] }
+            }
+        }
+        return true
+    }
+
+    var pinnedMedal: JournalMedal? {
+        medals.earned.first { $0.id == journal.pinnedMedalID }
+    }
+
+    func pinMedal(_ id: String?) -> Bool {
+        guard !medals.isSample, id == nil || medals.earned.contains(where: { $0.id == id }) else { return false }
+        return updateJournal { $0.pinnedMedalID = id }
+    }
+
     @discardableResult func claimReward(_ reward: PipReward) -> Bool {
         guard journal.availableRewards.contains(reward) else { return false }
         return updateJournal { value in
@@ -542,7 +583,7 @@ private struct OnboardingArchive: Codable {
         if id != nil && old == nil { error = "This weight record is no longer in your journal."; return false }
         let validDate = old.map { JournalValidation.storedRecordDate($0.date, key: $0.dateKey) } ?? JournalValidation.recordDate(date)
         guard JournalValidation.weight(kg), validDate else { error = "Enter a valid weight and a supported date."; return false }
-        guard updateJournal({ $0.save(WeightEntry(id: old?.id ?? UUID(), date: old?.date ?? date, kilograms: kg, isSample: old?.isSample ?? false, dateKey: old?.dateKey)); $0.showWeight = true }) else { return false }
+        guard recordEntry({ $0.save(WeightEntry(id: old?.id ?? UUID(), date: old?.date ?? date, kilograms: kg, isSample: old?.isSample ?? false, dateKey: old?.dateKey)); $0.showWeight = true }) else { return false }
         showToast("Weight record saved"); return true
     }
     func removeCheckIn(_ id: UUID) { updateJournal { $0.checkIns.removeAll { $0.id == id } } }

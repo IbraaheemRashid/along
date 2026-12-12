@@ -74,7 +74,7 @@ extension JournalStore {
         guard template.isValid() else { error = "Use the amount printed on the vial, a date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
         guard journal.vault.count + count <= VaultVial.limit else { error = "Your Vault can hold up to \(VaultVial.limit) vials. Remove used-up vials to add more."; return false }
         let added = (0..<count).map { _ in var copy = template; copy.id = UUID(); return copy }
-        return updateJournal { $0.vaultVials = $0.vault + added }
+        return recordEntry { $0.vaultVials = $0.vault + added }
     }
 
     /// Marks one unmixed vial as mixed. Records the bac water exactly as entered;
@@ -175,7 +175,7 @@ extension JournalStore {
         guard template.isValid() else { error = "Use a bottle size up to \(Vault.ml(VaultLimits.maximumML)) ml, a date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
         guard journal.bottles.count + count <= BacWaterBottle.limit else { error = "Your Vault can hold up to \(BacWaterBottle.limit) bottles. Remove used-up bottles to add more."; return false }
         let added = (0..<count).map { _ in var copy = template; copy.id = UUID(); return copy }
-        return updateJournal { $0.bacWaterBottles = $0.bottles + added }
+        return recordEntry { $0.bacWaterBottles = $0.bottles + added }
     }
 
     @discardableResult func openBottle(_ id: UUID, openedKey: String, discardByKey: String?, now: Date = .now) -> Bool {
@@ -248,7 +248,7 @@ extension JournalStore {
         guard item.isValid() else { error = "Write a note of up to \(JournalNote.textLimit) characters, dated no later than today."; return false }
         let existing = journal.journalNotes.firstIndex { $0.id == item.id }
         guard existing != nil || journal.journalNotes.count < JournalNote.limit else { error = "Your notes are full. Remove older notes to add more."; return false }
-        return updateJournal { value in
+        return recordEntry { value in
             var list = value.journalNotes
             if let existing { item.isSample = list[existing].isSample; list[existing] = item } else { list.append(item) }
             value.notes = list

@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Progress: History · Sites · Notes · Weight. Opens on History and keeps the
-/// chosen segment while the app is open.
+/// Start with a confirmed personal goal when available. Respect the person's
+/// choice for the rest of the session.
 struct ProgressScreen: View {
     enum Segment: String, Hashable { case history, sites, notes, weight }
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(JournalStore.self) private var store
-    @State private var segment: Segment = .history
+    @State private var segment: Segment?
     @State private var monthOffset = 0
     @State private var selectedPeptide: UUID?
     @State private var sitesPeptide: UUID?
@@ -33,13 +33,21 @@ struct ProgressScreen: View {
     private var showsWeight: Bool { store.journal.showWeight }
 
     /// Weight is hidden entirely, not disabled, when the person turned it off.
-    private var shownSegment: Segment { segment == .weight && !showsWeight ? .history : segment }
+    private var shownSegment: Segment {
+        if let segment { return segment == .weight && !showsWeight ? .history : segment }
+        return store.medals.weightGoal == nil ? .history : .weight
+    }
 
     private var segmentOptions: [(value: Segment, title: String, identifier: String)] {
-        [(.history, "History", "progress.segment.history"),
-         (.sites, "Sites", "progress.segment.sites"),
-         (.notes, "Notes", "progress.segment.notes")]
-            + (showsWeight ? [(Segment.weight, "Weight", "progress.segment.weight")] : [])
+        var options: [(Segment, String, String)] = [
+            (.history, "History", "progress.segment.history"),
+            (.sites, "Sites", "progress.segment.sites"),
+            (.notes, "Notes", "progress.segment.notes")
+        ]
+        if showsWeight {
+            options.insert((.weight, "Weight", "progress.segment.weight"), at: store.medals.weightGoal == nil ? 1 : 0)
+        }
+        return options
     }
 
     var body: some View {
@@ -93,6 +101,25 @@ struct ProgressScreen: View {
     private var header: some View {
         HStack(spacing: 8) {
             DaybookTitle(title: "Progress", motif: .chart, titleID: "progress.title", showMotif: false)
+            NavigationLink {
+                MedalCollectionView()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "medal.fill")
+                    if !typeSize.isAccessibilitySize {
+                        Text(store.medals.earned.count, format: .number).font(.headline.monospacedDigit())
+                    }
+                }
+                .foregroundStyle(Daybook.cobalt)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(Daybook.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(Daybook.edge, lineWidth: 0.6))
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityLabel("Medals")
+            .accessibilityValue("\(store.medals.earned.count) earned")
+            .accessibilityIdentifier("progress.marks")
             Button { showSummary = true } label: {
                 Label("Share protocol summary", systemImage: "square.and.arrow.up")
                     .labelStyle(.iconOnly)
@@ -114,7 +141,7 @@ struct ProgressScreen: View {
                 SetupIconTile(icon: .symbol("chart.xyaxis.line"), size: 40)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Nothing to chart yet").font(.headline).foregroundStyle(Daybook.ink)
-                    Text("Log doses on Today. Marks, the calendar and pin-site patterns show up here.")
+                    Text("Dose records from Today appear in your calendar and site history.")
                         .font(.subheadline).foregroundStyle(Daybook.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -142,7 +169,6 @@ struct ProgressScreen: View {
                 calendar
             }
             if !searching { recentDoses(historyLogs, searching: false) }
-            marksRow
         }
     }
 
@@ -344,7 +370,7 @@ struct ProgressScreen: View {
         }
     }
 
-    // MARK: Recent doses and marks
+    // MARK: Recent doses
 
     private func recentDoses(_ records: [DoseLog], searching: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -392,30 +418,6 @@ struct ProgressScreen: View {
     private func edit(_ log: DoseLog) {
         guard let peptide = store.peptide(log.peptideID) else { return }
         editingDose = .slot(DoseSlot(peptide: peptide, dayKey: log.dayKey, time: log.scheduledTime, log: log))
-    }
-
-    private var marksRow: some View {
-        let items = ProgressMark.all(for: ProtocolAdherence(peptides: peptides, logs: logs, todayKey: today))
-        let earned = items.filter(\.earned).count
-        return NavigationLink {
-            MarksDetailView()
-        } label: {
-            HStack(spacing: 8) {
-                Text("Marks").font(.system(.headline, weight: .bold)).foregroundStyle(Daybook.ink)
-                Spacer()
-                Text("\(earned) of \(items.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Daybook.muted)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Daybook.muted)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .daybookCard(radius: 22)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("progress.marks")
     }
 
     // MARK: Sites
@@ -653,91 +655,6 @@ struct DaybookSheetHeader: View {
             }
         }
         .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 8)
-    }
-}
-
-// MARK: - Marks
-
-private struct ProgressMark: Identifiable {
-    var id: String
-    var title: String
-    var detail: String
-    var symbol: String
-    var earned: Bool
-
-    static func all(for stats: ProtocolAdherence) -> [ProgressMark] {
-        [
-            ProgressMark(id: "first", title: "First log", detail: "First dose recorded", symbol: "checkmark.seal", earned: stats.totalTakenDoses >= 1),
-            ProgressMark(id: "week-on-plan", title: "First week on plan", detail: "All scheduled doses logged in a week", symbol: "seal", earned: stats.weeksOnPlan >= 1),
-            ProgressMark(id: "ten-doses", title: "10 doses", detail: "10 doses recorded", symbol: "book.closed", earned: stats.totalTakenDoses >= 10),
-            ProgressMark(id: "sites", title: "4 pin sites", detail: "4 different pin sites logged", symbol: "mappin.and.ellipse", earned: stats.distinctPinSites >= 4),
-            ProgressMark(id: "four-weeks", title: "4 weeks recorded", detail: "Recorded across 4 weeks", symbol: "calendar", earned: stats.weeksRecorded >= 4),
-            ProgressMark(id: "thirty-days", title: "30 days logged", detail: "Logged on 30 days", symbol: "star.circle", earned: stats.distinctLoggedDays >= 30)
-        ]
-    }
-}
-
-private struct MarksDetailView: View {
-    @Environment(JournalStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let stats = ProtocolAdherence(peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs, todayKey: store.todayKey)
-        let items = ProgressMark.all(for: stats)
-        let columns = typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ProtocolAdherenceCard(adherence: stats)
-                AppSectionTitle(title: "Marks", trailing: "\(items.filter(\.earned).count) of \(items.count)")
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(items) { mark in cell(mark) }
-                }
-            }
-            .padding(20)
-        }
-        .scrollIndicators(.hidden)
-        .appBackground()
-        .accessibilityIdentifier("progress.marks.detail")
-        .navigationTitle("Marks")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-    }
-
-    private func cell(_ mark: ProgressMark) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: mark.symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(mark.earned ? Daybook.cobalt : Daybook.muted)
-                    .frame(width: 32, height: 32)
-                    .background(mark.earned ? Daybook.surface : Daybook.sage.opacity(0.6), in: Circle())
-                Spacer(minLength: 0)
-                if mark.earned {
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Daybook.cobalt)
-                        .accessibilityHidden(true)
-                }
-            }
-            Text(mark.title)
-                .font(.system(.subheadline, weight: .bold))
-                .foregroundStyle(Daybook.ink)
-            Text(mark.detail)
-                .font(.caption)
-                .foregroundStyle(Daybook.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
-        .daybookCard(fill: mark.earned ? Daybook.sage : Daybook.surface, raised: mark.earned, radius: 20)
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(mark.earned ? Daybook.cobalt.opacity(0.22) : .clear, lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(mark.title), \(mark.earned ? "earned" : "still ahead"). \(mark.detail)")
     }
 }
 
@@ -1260,7 +1177,7 @@ struct WeightLogSheet: View {
     /// written in one journal update.
     private func move(_ entry: WeightEntry, kilograms: Double) -> Bool {
         guard let key = DayIdentity.key(for: date), JournalValidation.recordDate(date), JournalValidation.weight(kilograms),
-              store.updateJournal({ journal in
+              store.recordEntry({ journal in
                   guard let index = journal.weights.firstIndex(where: { $0.id == entry.id }) else { return }
                   journal.weights[index].date = date
                   journal.weights[index].dateKey = key

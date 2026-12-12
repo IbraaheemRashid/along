@@ -398,6 +398,62 @@ import Foundation
         let inventory = AskTopic.inventory.reply(in: Journal.sample(now: now), at: now)
         expect(inventory.contains("2 mixed, 5 unmixed") && inventory.contains("1 open, 2 unopened"), "Ask reports on-hand stock only")
 
+        var book = Journal()
+        expect(JournalMedals(book).items.count == 15 && JournalMedals(book).next?.id == "days1", "An empty journal starts on the first page")
+        var skip = DoseLog(peptideID: daily.id, dayKey: "2025-12-31", status: .skipped, takenAt: now)
+        skip.site = .armLeft
+        book.doseLogs = [skip, skip]
+        expect(JournalMedals(book).earned.map(\.id) == ["days1"], "A recorded skip counts once, ignoring legacy site details")
+        book.notes = ["2026-08-12", "2025-12-31", "2026-01-01", "2026-01-01"].map { JournalNote(dateKey: $0, text: "Test") }
+        let pages = JournalMedals(book)
+        expect(pages.earned.map(\.id) == ["days1", "days3", "notes1"], "Duplicates and multiple entry types never multiply days")
+        expect(pages.items.first { $0.id == "days3" }?.earnedKey == "2026-08-12", "A long break preserves credit and dates use chronological order")
+        expect(pages.items.first { $0.id == "weeks4" }?.progress == 2, "ISO week spanning New Year counts once")
+        expect(pages.next?.id == "notes5", "Next milestone tracks the closest goal")
+        var samplePage = firstChatDose
+        samplePage.isSample = true
+        book.doseLogs = [samplePage]
+        book.notes = nil
+        expect(JournalMedals(book).earned.isEmpty, "Fictional records give no personal credit")
+        book.hasSampleData = true
+        book.notes = [JournalNote(dateKey: "2026-01-01", text: "Private")]
+        expect(JournalMedals(book).earned.map(\.id) == ["days1", "site"], "Sample medals only reflect sample records")
+        book = Journal()
+        book.notes = (0..<100).map { JournalNote(dateKey: ProtocolSchedule.key("2026-11-04", adding: -7 * $0)!, text: "Weekly reflection") }
+        let fullBook = JournalMedals(book)
+        expect(fullBook.earned.count == 12 && fullBook.next == nil, "All journal milestones are attainable with notes alone")
+        expect(fullBook.earned.allSatisfy { $0.progress == $0.target && $0.fraction == 1 }, "Completed medal progress is capped")
+
+        var goalBook = Journal()
+        goalBook.startDate = now.addingTimeInterval(-10 * 86_400)
+        goalBook.setupProfile = SetupDraft.example(at: .paywall)
+        goalBook.showWeight = true
+        func reading(_ kg: Double, _ daysAgo: Int, sample: Bool = false) -> WeightEntry {
+            let date = now.addingTimeInterval(-Double(daysAgo) * 86_400)
+            return WeightEntry(date: date, kilograms: kg, isSample: sample, dateKey: DayIdentity.key(for: date, timeZone: zone))
+        }
+        goalBook.weights = [reading(80, 11), reading(80, 7, sample: true), reading(84.2, 4), reading(86.3, 1), reading(88.4, 9)]
+        var goals = JournalMedals(goalBook)
+        expect(goals.weightGoal?.bestPercent == 50 && goals.earned.map(\.id) == ["goal25", "goal50"], "Only real readings since the plan count for its milestones")
+        expect(abs((goals.weightGoal?.current ?? 0) - 0.25) < 0.0001 && goals.next?.id == "goal100", "The latest reading and historical milestones are separate")
+        expect(goals.earned.last?.earnedKey == "2026-10-31", "Goal credit uses first crossing by recorded day")
+        goalBook.weights += [reading(80, 2), reading(79, 0)]
+        goals = JournalMedals(goalBook)
+        expect(goals.weightGoal?.current == 1 && goals.earned.count == 3 && goals.earned.last?.earnedKey == "2026-11-02", "Passing a personal goal gives no extra credit")
+        goalBook.setupProfile?.targetKg = 88.4
+        expect(JournalMedals(goalBook).weightGoal?.maintaining == true && JournalMedals(goalBook).earned.isEmpty, "Maintenance has no directional targets")
+        goalBook.setupProfile?.targetKg = 90
+        goalBook.weights = [reading(89.2, 0)]
+        expect(JournalMedals(goalBook).weightGoal?.bestPercent == 50, "A higher personal goal uses its own direction")
+        goalBook.setupProfile?.quickSetup = true
+        expect(JournalMedals(goalBook).weightGoal == nil, "Quick setup never promotes a draft target")
+        goalBook.setupProfile?.quickSetup = false
+        goalBook.setupProfile?.hasChosenTarget = false
+        expect(JournalMedals(goalBook).weightGoal == nil, "No invented default weight goal")
+        goalBook.setupProfile?.hasChosenTarget = true
+        goalBook.showWeight = false
+        expect(JournalMedals(goalBook).weightGoal == nil && JournalMedals(goalBook).earned.isEmpty, "Hiding weight also hides its medals")
+
         print("PASS: \(checks) protocol checks")
     }
 }

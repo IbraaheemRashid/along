@@ -42,6 +42,7 @@ struct JournalBackup: Codable, Equatable {
         var bacWaterBottles: [BacWaterBottle]?
         var notes: [JournalNote]?
         var hasCompletedAppTutorial: Bool?
+        var pinnedMedalID: String?
 
         init(_ journal: Journal) {
             journalVersion = journal.version
@@ -61,6 +62,7 @@ struct JournalBackup: Codable, Equatable {
             vaultVials = journal.vaultVials; bacWaterBottles = journal.bacWaterBottles
             notes = journal.notes
             hasCompletedAppTutorial = journal.hasCompletedAppTutorial
+            pinnedMedalID = journal.pinnedMedalID
         }
     }
 
@@ -130,6 +132,7 @@ struct JournalBackup: Codable, Equatable {
         restored.doseLogs = content.doseLogs
         restored.vaultVials = content.vaultVials; restored.bacWaterBottles = content.bacWaterBottles
         restored.notes = content.notes
+        restored.pinnedMedalID = content.pinnedMedalID
         restored.hasCompletedAppTutorial = content.hasCompletedAppTutorial ?? current.hasCompletedAppTutorial
         restored.hasOnboarded = current.hasOnboarded
         restored.isDesignPreview = current.isDesignPreview
@@ -184,6 +187,10 @@ struct JournalBackup: Codable, Equatable {
               content.checkIns.count <= Self.maximumRecords, content.weights.count <= Self.maximumRecords,
               content.milestones.count <= Self.maximumRecords, (content.routineDays?.count ?? 0) <= Self.maximumRecords else { throw Failure.invalidArchive }
 
+        if let id = content.pinnedMedalID {
+            guard id.utf8.count <= 32, !id.isEmpty,
+                  id.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) }) else { throw Failure.invalidArchive }
+        }
         if let requests = content.requestedPeptides {
             guard requests.count <= Self.maximumRecords,
                   requests.allSatisfy({ SetupDraft.validCompound($0) && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines) }),
@@ -290,7 +297,7 @@ struct JournalBackup: Codable, Equatable {
         _ = try object(envelope, required: ["format", "schemaVersion", "exportedAt", "timeZoneID", "content"])
         let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes"]
         let schema = envelope["schemaVersion"] as? Int ?? 0
-        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides", "hasCompletedAppTutorial"]).union(schema >= 3 ? vaultKeys : []))
+        let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides", "hasCompletedAppTutorial", "pinnedMedalID"]).union(schema >= 3 ? vaultKeys : []))
         for (key, required, optional, limit) in [
             ("vaultVials", Set(["id", "peptideID", "peptideName", "labelAmount", "labelUnit", "state", "addedKey", "note", "isSample"]),
              Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey", "details"]), VaultVial.limit),

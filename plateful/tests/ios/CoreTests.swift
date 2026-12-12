@@ -291,6 +291,8 @@ import Foundation
         expect(missingDraftReload.onboardingDraft.name == "Restored", "Interruption before writing the first restored draft still recovers saved preferences")
         try Data("{corrupt".utf8).write(to: restoreDirectory.appendingPathComponent("journal-v1.json"))
         let corruptStore = JournalStore(directory: restoreDirectory, arguments: [], clearCredentials: {})
+        expect(!corruptStore.saveNote(JournalNote(dateKey: DayIdentity.key(for: .now)!, text: "Test"))
+               && corruptStore.newMedals.isEmpty && corruptStore.medals.earned.isEmpty, "A failed disk save never awards a medal")
         expect(corruptStore.error != nil && corruptStore.restoreJournal(replacement), "Explicit validated restore can recover an unreadable local journal")
         expect(corruptStore.journal.checkIns.first?.note == "Restored record", "Successful recovery publishes the restored data")
         let routineRestore = JournalStore(directory: testRoot.appendingPathComponent("routine-restore"), arguments: [], clearCredentials: {})
