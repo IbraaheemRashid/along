@@ -358,9 +358,9 @@ final class AlongUITests: XCTestCase {
 
         launchSampleJourney()
         openSettings()
-        let showWeight = app.switches["settings.showWeight"]
+        let showWeight = app.switches["settings.hideWeight"]
         reveal(showWeight, centerInScroll: true)
-        if showWeight.value as? String == "0" { showWeight.tap() }
+        if showWeight.value as? String == "1" { showWeight.tap() }
         tap("lb")
         navigationTab("Journey").tap()
         let search = app.textFields["journey.search"]
@@ -474,11 +474,21 @@ final class AlongUITests: XCTestCase {
     }
 
     func testEverySetupScreenHasReviewScreenshots() {
-        for (index, step) in (setupOrder + ["paywall"]).enumerated() {
+        for (index, step) in (setupOrder + ["plan", "account", "paywall"]).enumerated() {
             if index > 0 { app.terminate() }
             launchSandbox(arguments: ["--setup-step", step])
             assertSetupStep(step)
             capture(String(format: "setup-%02d-%@", index + 1, step))
+            if step == "plan" {
+                tap("setup.preview.progress")
+                capture("setup-plan-progress")
+                tap("setup.preview.vault")
+                capture("setup-plan-vault")
+            }
+            if step == "paywall" {
+                app.swipeUp()
+                capture("setup-paywall-details")
+            }
         }
     }
 
@@ -535,8 +545,10 @@ final class AlongUITests: XCTestCase {
         tap("setup.continue")
         assertSetupStep("compounds")
         tap("setup.compound.BPC-157")
+        capture("setup-quick-compounds")
         tap("setup.continue")
         tap("setup.frequency.weekly")
+        capture("setup-quick-frequency")
         tap("setup.continue")
         assertSetupStep("doseTime")
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
@@ -559,12 +571,16 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("plan")
         XCTAssertFalse(element("setup.next.BPC-157").exists)
         XCTAssertTrue(app.staticTexts["BPC-157 · No schedule yet"].exists)
+        capture("setup-quick-no-schedule")
         app.terminate()
         launchSandbox(reset: false)
         assertSetupStep("plan")
         tap("setup.continue")
+        assertSetupStep("account")
+        capture("setup-quick-account")
         fillAccountAndContinue()
         assertSetupStep("paywall")
+        capture("setup-quick-paywall")
     }
 
     func testQuickSetupCanDeferAddingAPeptide() {
@@ -943,10 +959,10 @@ final class AlongUITests: XCTestCase {
     func testWeightAndDataReset() {
         launchSampleJourney()
         openSettings()
-        let showWeightToggle = app.switches["settings.showWeight"]
+        let showWeightToggle = app.switches["settings.hideWeight"]
         XCTAssertTrue(showWeightToggle.waitForExistence(timeout: 5))
         reveal(showWeightToggle)
-        if (showWeightToggle.value as? String) != "1" {
+        if (showWeightToggle.value as? String) == "1" {
             showWeightToggle.tap()
         }
         closeSettings()
@@ -1119,6 +1135,57 @@ final class AlongUITests: XCTestCase {
             XCTAssertTrue(app.buttons[identifier].isSelected)
             assertSetupStep("plan")
         }
+    }
+
+    func testWeightInvitationAndHiding() {
+        launchSandbox(arguments: ["--setup-complete", "--quick-no-weight"])
+        navigationTab("Progress").tap()
+        XCTAssertTrue(app.buttons["progress.segment.weight"].waitForExistence(timeout: 5))
+        tap("recap.weight.add")
+        tap("progress.weight.close")
+        tap("recap.weight.dismiss")
+        XCTAssertTrue(app.buttons["recap.weight.add"].waitForNonExistence(timeout: 3))
+        launchSandbox(reset: false)
+        navigationTab("Progress").tap()
+        XCTAssertFalse(app.buttons["recap.weight.add"].exists)
+        tap("progress.segment.weight")
+        tap("progress.weight.log")
+        let field = app.textFields["progress.weight.value"]
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        field.typeText("76")
+        tap("progress.weight.save")
+        tap("progress.segment.recap")
+        XCTAssertTrue(app.buttons["recap.weight"].waitForExistence(timeout: 4))
+        for hide in [true, false] {
+            openSettings()
+            let setting = app.switches["settings.hideWeight"].firstMatch
+            reveal(setting, centerInScroll: true)
+            setting.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            closeSettings()
+            navigationTab("Progress").tap()
+            XCTAssertTrue(app.buttons["progress.segment.recap"].waitForExistence(timeout: 4))
+            XCTAssertEqual(app.buttons["progress.segment.weight"].exists, !hide)
+            XCTAssertEqual(app.buttons["recap.weight"].exists, !hide)
+        }
+    }
+
+    func testVaultActivityOpensItem() {
+        launchSandbox(arguments: ["--sample-journey"])
+        navigationTab("Vault").tap()
+        tap("vault.activity")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'vault.event.' AND label CONTAINS 'A2219'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        XCTAssertFalse(row.label.contains("#"))
+        XCTAssertFalse(row.label.contains("Sample"))
+        row.tap()
+        XCTAssertTrue(element("vault.item.id").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Vial details"].exists)
+        app.navigationBars["Vial details"].buttons["Done"].tap()
+        let water = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'vault.event.' AND label CONTAINS 'BAC water'")).firstMatch
+        reveal(water)
+        water.tap()
+        XCTAssertTrue(app.navigationBars["Bottle details"].waitForExistence(timeout: 5))
     }
 
     func testStockAlertWithEmptyShelf() {

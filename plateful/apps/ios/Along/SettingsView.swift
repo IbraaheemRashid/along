@@ -209,17 +209,17 @@ struct SettingsView: View {
             SettingsDivider()
 
             Toggle(isOn: Binding(
-                get: { store.journal.showWeight },
-                set: { value in store.updateJournal { $0.showWeight = value } }
+                get: { !store.journal.showWeight },
+                set: { hidden in store.updateJournal { $0.setWeightHidden(hidden) } }
             )) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Show weight in Progress").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    Text("Hiding weight keeps existing records.").font(.caption).foregroundStyle(SetupTheme.muted)
+                    Text("Hide weight tracking").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                    Text("Remove weight from Progress and keep your records.").font(.caption).foregroundStyle(SetupTheme.muted)
                 }
             }
             .tint(Daybook.cobalt)
             .frame(minHeight: 52)
-            .accessibilityIdentifier("settings.showWeight")
+            .accessibilityIdentifier("settings.hideWeight")
 
             SettingsDivider()
 

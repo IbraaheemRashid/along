@@ -59,7 +59,7 @@ struct ProgressScreen: View {
                     AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
                     switch shownSegment {
                     case .recap:
-                        ProgressRecap { segment = $0 }
+                        ProgressRecap(open: { segment = $0 }, logWeight: { showWeight = true })
                     case .history:
                         historyContent
                     case .sites:

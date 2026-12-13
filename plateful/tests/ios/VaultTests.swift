@@ -296,6 +296,20 @@ import Foundation
         expect(withSample.vaultSpending["GBP"] == 1005 && withSample.lowStockAlerts.first?.count(in: withSample) == 0,
                "Sample prices and inventory stay out of personal totals")
         let beforeRestore = VaultActivity.entries(in: shelf.journal)
+        expect(beforeRestore.filter { $0.cost != nil }.count == 3 && beforeRestore.allSatisfy { $0.month == $0.dayKey.prefix(7) },
+               "Only purchases show cost and every event groups by its own month")
+        let vialEvents = beforeRestore.filter { $0.containerID == vialID }
+        expect(!vialEvents.isEmpty && vialEvents.allSatisfy { $0.matches("Lot ABC") && $0.matches($0.shortID) && $0.isVial && $0.name == "Test" },
+               "Activity retains searchable lot and ID without putting them in the title")
+        expect(beforeRestore.contains { $0.containerID == bottleID && !$0.isVial && $0.cost != nil && $0.matches("bottle added") },
+               "Bottle purchases link to their own container")
+        var months = shelf.journal
+        months.bacWaterBottles?[0].addedKey = "2024-12-31"
+        months.vaultVials?[0].addedKey = "2025-01-01"
+        months.vaultVials?[1].addedKey = "2024-01-01"
+        expect(months.vaultSpending(inMonthOf: "2025-01-31") == ["GBP": 1005]
+               && months.vaultSpending(inMonthOf: "2024-12-01") == ["USD": 500]
+               && months.vaultSpending(inMonthOf: "2025-02-02").isEmpty, "Spending uses the added month, year and currency")
         expect(beforeRestore.filter { $0.detail.contains("Amount updated") }.count == 2
                && beforeRestore.filter { $0.detail == "Used up" && $0.dayKey == yesterday }.count == 2,
                "Activity retains successive manual amounts and corrected used-up dates")

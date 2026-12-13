@@ -37,7 +37,6 @@ extension JournalStore {
         }
         return updateJournal { value in
             value.weights.append(contentsOf: incoming)
-            value.showWeight = true
         }
     }
 }

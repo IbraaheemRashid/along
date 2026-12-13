@@ -316,9 +316,15 @@ extension Journal {
     }
 
     /// Includes saved used-up items. Deleting an item removes its cost.
-    var vaultSpending: [String: Int] {
-        let prices = vault.filter { !$0.isSample }.compactMap(\.details)
-            + bottles.filter { !$0.isSample }.compactMap(\.details)
+    var vaultSpending: [String: Int] { vaultSpending(inMonthOf: nil) }
+
+    func vaultSpending(inMonthOf day: String?) -> [String: Int] {
+        let month = day?.prefix(7)
+        func include(_ key: String, sample: Bool) -> Bool {
+            !sample && (month == nil || month == key.prefix(7))
+        }
+        let prices = vault.filter { include($0.addedKey, sample: $0.isSample) }.compactMap(\.details)
+            + bottles.filter { include($0.addedKey, sample: $0.isSample) }.compactMap(\.details)
         return prices.reduce(into: [:]) { totals, price in
             guard price.validPrice, let currency = price.currency, let amount = price.priceMinor else { return }
             totals[currency, default: 0] += amount
@@ -348,20 +354,31 @@ extension Journal {
 struct VaultActivity: Identifiable {
     let id: String
     let dayKey: String
-    let title: String
+    let containerID: UUID
+    let name: String
+    let lot: String
+    let color: PeptideColor?
     let detail: String
+    let cost: String?
     let sample: Bool
+    var month: String { String(dayKey.prefix(7)) }
+    var shortID: String { "#" + containerID.uuidString.prefix(6) }
+    var isVial: Bool { color != nil }
+
+    func matches(_ query: String) -> Bool {
+        Vault.matches(query, fields: [name, shortID, containerID.uuidString, dayKey, detail, cost, "Lot " + lot])
+    }
 
     static func entries(in journal: Journal) -> [Self] {
         var result = [Self]()
-        func append(id: UUID, name: String, details: VaultDetails?, sample: Bool, added: String,
+        func append(id: UUID, name: String, color: PeptideColor?, details: VaultDetails?, sample: Bool, added: String,
                     opened: String?, opening: String, finished: String?, history: [VaultChange]?) {
             let lot = details?.lot ?? ""
-            let title = [name, lot.isEmpty ? "" : "Lot \(lot)", "#\(id.uuidString.prefix(6))"].filter { !$0.isEmpty }.joined(separator: " · ")
-            func row(_ day: String, _ text: String, _ suffix: String) {
-                result.append(Self(id: "\(id).\(suffix)", dayKey: day, title: title, detail: text, sample: sample))
+            func row(_ day: String, _ text: String, _ suffix: String, cost: String? = nil) {
+                result.append(Self(id: "\(id).\(suffix)", dayKey: day, containerID: id, name: name, lot: lot,
+                                   color: color, detail: text, cost: cost, sample: sample))
             }
-            row(added, ["Added", details?.price].compactMap { $0 }.joined(separator: " · "), "added")
+            row(added, color == nil ? "Bottle added" : "Vial added", "added", cost: details?.price)
             if let opened { row(opened, opening, "opened") }
             for (index, event) in (history ?? []).enumerated() {
                 let text: String
@@ -378,12 +395,12 @@ struct VaultActivity: Identifiable {
             if let finished { row(finished, "Used up", "finished") }
         }
         for item in journal.vault {
-            append(id: item.id, name: item.peptideName, details: item.details, sample: item.isSample, added: item.addedKey,
-                   opened: item.mixedKey, opening: "Mixed", finished: item.finishedKey, history: item.history)
+            append(id: item.id, name: item.peptideName, color: item.displayColor, details: item.details, sample: item.isSample, added: item.addedKey,
+                   opened: item.mixedKey, opening: "Vial mixed", finished: item.finishedKey, history: item.history)
         }
         for item in journal.bottles {
-            append(id: item.id, name: "BAC water", details: item.details, sample: item.isSample, added: item.addedKey,
-                   opened: item.openedKey, opening: "Opened", finished: item.finishedKey, history: item.history)
+            append(id: item.id, name: "BAC water", color: nil, details: item.details, sample: item.isSample, added: item.addedKey,
+                   opened: item.openedKey, opening: "Bottle opened", finished: item.finishedKey, history: item.history)
         }
         return result.reversed().sorted { $0.dayKey > $1.dayKey }
     }

@@ -36,6 +36,9 @@ struct AppleWeightImportView: View {
                         AppSectionTitle(title: "New weigh-ins", trailing: "\(samples.count)")
                         Text("Saved entries appear in Weight and may be included in exports and your account backup if enabled. Disconnecting Health access won’t remove imported records.")
                             .font(.footnote).foregroundStyle(Daybook.muted)
+                        if !store.journal.showWeight {
+                            Text("Weight will stay hidden in Progress until you show it in Profile.").font(.footnote)
+                        }
                         SetupPrimaryButton(title: "Import \(samples.count) weigh-ins", identifier: "health.import") { confirming = true }
                         LazyVStack(spacing: 12) {
                             ForEach(samples) { entry in

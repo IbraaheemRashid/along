@@ -550,6 +550,23 @@ import Foundation
             mayNotFinish.setup = restored
             expect(mayNotFinish.finishSetup(now: now) && mayNotFinish.journal.weights.isEmpty, "Quick setup creates a journal without an invented weight")
             let archive = try JournalBackup.decode(JournalBackup.make(from: mayNotFinish.journal).encoded()).restoring(into: Journal())
+            expect(archive.offersStartingWeight && archive.showWeight, "Quick setup makes the first weight easy to add")
+            var oldQuick = archive
+            oldQuick.showWeight = false
+            oldQuick.migrateWeightPreference()
+            expect(oldQuick.offersStartingWeight, "Empty older quick journals gain the weight invitation")
+            oldQuick.weightPromptDismissed = true
+            let dismissed = try JournalBackup.decode(JournalBackup.make(from: oldQuick).encoded()).restoring(into: Journal())
+            expect(!dismissed.offersStartingWeight && dismissed.showWeight, "Dismissing the prompt keeps Weight discoverable across restore")
+            oldQuick.setWeightHidden(true)
+            let hidden = try JournalBackup.decode(JournalBackup.make(from: oldQuick).encoded()).restoring(into: Journal())
+            expect(!hidden.showWeight && !hidden.offersStartingWeight, "A deliberate opt-out survives restore even without readings")
+            oldQuick.weightPromptDismissed = nil
+            oldQuick.weights = [WeightEntry(date: now, kilograms: 80)]
+            oldQuick.migrateWeightPreference()
+            expect(!oldQuick.showWeight && !oldQuick.offersStartingWeight, "Never reveal an existing hidden reading on migration")
+            oldQuick.setWeightHidden(false)
+            expect(oldQuick.showWeight && !oldQuick.offersStartingWeight, "Showing existing entries needs no starting weight prompt")
             expect(archive.setupProfile?.confirmedAdult == true && archive.setupProfile?.birthDate == nil, "Backup restores a confirmed adult without requiring a birthday")
         }
         setup.goals = [.recovery]

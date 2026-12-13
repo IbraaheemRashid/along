@@ -23,7 +23,7 @@ import Foundation
         let plan = try stage(csv)
         expect(plan.count == 3 && plan.issues.count == 3 && plan.ignored == ["Extra"], "Combined CSV and duplicates")
         expect(plan.addedNames == ["Example"] && plan.result.protocolPeptides[0].isPaused, "Only valid rows create paused history")
-        expect(plan.result.protocolPeptides[0].schedule == .unscheduled && !plan.result.showWeight, "No scheduling or preference changes")
+        expect(plan.result.protocolPeptides[0].schedule == .unscheduled && plan.result.showWeight == empty.showWeight, "No scheduling or preference changes")
         let log = plan.result.protocolLogs[0]
         expect(log.site == .thighLeft && log.amount == 2.5 && log.unit == .mg, "Combined shot extraction")
         expect(log.note == "One, two\n\"three\"", "RFC CSV field preservation")

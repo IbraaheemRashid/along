@@ -25,6 +25,7 @@ struct JournalBackup: Codable, Equatable {
         var weights: [WeightEntry]
         var weightUnit: WeightUnit
         var showWeight: Bool
+        var weightPromptDismissed: Bool?
         var accessory: Accessory
         var unlockedAccessories: Set<Accessory>
         var hasSampleData: Bool
@@ -53,6 +54,7 @@ struct JournalBackup: Codable, Equatable {
             routines = journal.routines; checkIns = journal.checkIns
             milestones = journal.milestones; weights = journal.weights
             weightUnit = journal.weightUnit; showWeight = journal.showWeight
+            weightPromptDismissed = journal.weightPromptDismissed
             accessory = journal.accessory; unlockedAccessories = journal.unlockedAccessories
             hasSampleData = journal.hasSampleData; startDate = journal.startDate
             onboardingPreferences = journal.onboardingPreferences
@@ -127,6 +129,7 @@ struct JournalBackup: Codable, Equatable {
         restored.routines = content.routines; restored.checkIns = content.checkIns
         restored.milestones = content.milestones; restored.weights = content.weights
         restored.weightUnit = content.weightUnit; restored.showWeight = content.showWeight
+        restored.weightPromptDismissed = content.weightPromptDismissed
         restored.accessory = content.accessory; restored.unlockedAccessories = content.unlockedAccessories
         restored.hasSampleData = content.hasSampleData; restored.startDate = content.startDate
         restored.onboardingPreferences = content.onboardingPreferences
@@ -145,6 +148,7 @@ struct JournalBackup: Codable, Equatable {
         restored.hasCompletedAppTutorial = content.hasCompletedAppTutorial ?? current.hasCompletedAppTutorial
         restored.hasOnboarded = current.hasOnboarded
         restored.isDesignPreview = current.isDesignPreview
+        restored.migrateWeightPreference()
         restored.normalizeDayKeys(sourceTimeZone: TimeZone(identifier: timeZoneID)!)
         return restored
     }
@@ -312,7 +316,7 @@ struct JournalBackup: Codable, Equatable {
             guard let values = value as? [String], Set(values.map { lowercase ? $0.lowercased() : $0 }).count == values.count else { throw Failure.invalidArchive }
         }
         _ = try object(envelope, required: ["format", "schemaVersion", "exportedAt", "timeZoneID", "content"])
-        let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes", "feelings", "vaultAlerts", "weightPlans"]
+        let vaultKeys: Set<String> = ["vaultVials", "bacWaterBottles", "notes", "feelings", "vaultAlerts", "weightPlans", "weightPromptDismissed"]
         let schema = envelope["schemaVersion"] as? Int ?? 0
         let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides", "hasCompletedAppTutorial", "pinnedMedalID"]).union(schema >= 3 ? vaultKeys : []))
         for (key, required, optional, limit) in [

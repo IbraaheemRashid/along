@@ -203,6 +203,7 @@ private struct OnboardingArchive: Codable {
             clearJournal()
             setup = SetupDraft.example(at: .paywall)
             setup.frequency = .daily
+            if arguments.contains("--quick-no-weight") { setup.quickSetup = true }
             finishSetupPreview()
             // Test fixture: someone who has since set a daily schedule for each
             // peptide in the app. Real onboarding leaves schedules unset.
@@ -224,6 +225,7 @@ private struct OnboardingArchive: Codable {
         #endif
         if canSave {
             var migrated = journal
+            migrated.migrateWeightPreference()
             migrated.reconcileProgress()
             if migrated != journal, persist(migrated) { journal = migrated }
         }

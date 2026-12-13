@@ -41,72 +41,200 @@ private struct VaultActivityView: View {
     @Environment(JournalStore.self) private var store
     @State private var filter = ""
     @State private var showAlerts = false
+    @State private var selected: VaultActivity?
 
     var body: some View {
         let journal = store.journal
-        let totals = journal.vaultSpending
         let alerts = journal.lowStockAlerts
-        let entries = VaultActivity.entries(in: journal).filter {
-            Vault.matches(filter, fields: [$0.title, $0.dayKey, $0.detail])
-        }
-        let days = Dictionary(grouping: entries, by: \.dayKey)
+        let entries = VaultActivity.entries(in: journal)
+        let months = Dictionary(grouping: entries.filter { $0.matches(filter) }, by: \.month)
+        let allSamples = !entries.isEmpty && entries.allSatisfy(\.sample)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 if filter.isEmpty {
-                    AppCard(padding: 16) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            AppSectionTitle(title: "Low stock")
+                    if !alerts.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Low stock", systemImage: "bell.badge.fill").font(.headline)
                             ForEach(alerts) { alert in
                                 Text("\(alert.peptideName) · \(alert.count(in: journal)) on hand · Alert at \(alert.threshold) or fewer")
-                                    .font(.subheadline.bold()).foregroundStyle(Daybook.ink)
+                                    .font(.subheadline)
                             }
-                            Button { showAlerts = true } label: {
-                                Label("Manage vial alerts", systemImage: "bell")
-                                    .font(.subheadline.bold()).foregroundStyle(Daybook.cobalt)
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 14))
-                            }
-                            .buttonStyle(SetupPressStyle())
-                            .accessibilityIdentifier("vault.alerts")
-                            Divider()
-                            AppSectionTitle(title: "Recorded spending")
-                            ForEach(totals.keys.sorted(), id: \.self) { currency in
-                                Text(Vault.money(totals[currency] ?? 0, currency: currency))
-                                    .font(.title3.bold()).monospacedDigit().foregroundStyle(Daybook.ink)
-                            }
-                            Text(totals.isEmpty ? "Add a cost per item under Lot, source & cost when adding or editing stock." :
-                                    "All saved items, including Used up. Deleted and sample items are excluded.")
-                                .font(.footnote).foregroundStyle(Daybook.muted)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16).daybookCard(fill: Daybook.sage)
                     }
-                    Text("Saved items and their last \(VaultChange.limit) manual changes.")
-                        .font(.footnote).foregroundStyle(Daybook.muted)
+                    VaultSpending(journal: journal, today: store.todayKey)
                 }
-                if days.isEmpty {
-                    Text(filter.isEmpty ? "No stock changes yet." : "No matching activity.")
+                if months.isEmpty {
+                    Text(filter.isEmpty ? "Your activity will appear here when you add stock." : "No matching activity.")
                         .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
-                ForEach(days.keys.sorted(by: >), id: \.self) { key in
-                    AppSectionTitle(title: DayIdentity.formatted(key: key, rawDate: .now))
-                    ForEach(days[key] ?? []) { entry in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.sample ? "Sample · \(entry.title)" : entry.title)
-                                .font(.subheadline.bold()).foregroundStyle(Daybook.ink)
-                            Text(entry.detail).font(.footnote).foregroundStyle(Daybook.muted)
-                            Divider().padding(.top, 6)
+                ForEach(months.keys.sorted(by: >), id: \.self) { month in
+                    let rows = months[month] ?? []
+                    AppSectionTitle(title: DayIdentity.formatted(key: rows.first?.dayKey, rawDate: .now,
+                                                                 style: .dateTime.month(.wide).year()))
+                        .padding(.top, 8)
+                    ForEach(rows) { entry in
+                        Button { selected = entry } label: {
+                            VaultActivityRow(entry: entry, markSample: entry.sample && !allSamples)
                         }
-                        .accessibilityElement(children: .combine)
+                        .buttonStyle(SetupPressStyle())
+                        .accessibilityHint("View item details")
+                        .accessibilityIdentifier("vault.event.\(entry.id)")
+                        if entry.id != rows.last?.id { Divider().overlay(Daybook.edge).padding(.leading, 54) }
                     }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 44)
         }
         .appBackground()
         .navigationTitle("Vault activity")
         .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $filter, prompt: "Search activity or lot")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Manage vial alerts", systemImage: alerts.isEmpty ? "bell" : "bell.badge") { showAlerts = true }
+                    .accessibilityIdentifier("vault.alerts")
+            }
+        }
+        .searchable(text: $filter, prompt: "Search item, lot or ID")
         .sheet(isPresented: $showAlerts) { VaultAlertSettings().alongSheet() }
+        .sheet(item: $selected) { entry in
+            VaultActivityDetail(entry: entry, events: entries.filter { $0.containerID == entry.containerID })
+                .alongSheet(detents: [.medium, .large])
+        }
+    }
+}
+
+private struct VaultSpending: View {
+    let journal: Journal
+    let today: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let totals = journal.vaultSpending
+        let month = journal.vaultSpending(inMonthOf: today)
+        AppCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                AppSectionTitle(title: "Spending")
+                if totals.isEmpty {
+                    Text("Add a cost to a vial or bottle to see monthly and total spending.")
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
+                } else {
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                    layout {
+                        column("This month", values: month, currencies: totals.keys.sorted())
+                        column("All time", values: totals, currencies: totals.keys.sorted())
+                    }
+                    Text("By date added · Includes used-up items. Excludes samples and deleted items.")
+                        .font(.footnote).foregroundStyle(Daybook.muted)
+                }
+            }
+        }
+        .accessibilityIdentifier("vault.spending")
+    }
+
+    private func column(_ title: String, values: [String: Int], currencies: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.subheadline).foregroundStyle(Daybook.muted)
+            ForEach(currencies, id: \.self) { code in
+                Text(Vault.money(values[code] ?? 0, currency: code))
+                    .font(.headline).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct VaultActivityRow: View {
+    let entry: VaultActivity
+    let markSample: Bool
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        HStack(spacing: 12) {
+            Group {
+                if let color = entry.color {
+                    VialDrawing(fraction: nil, tint: color.color, coloredCap: true)
+                } else {
+                    BacBottleDrawing(fraction: nil)
+                }
+            }
+            .frame(width: 26, height: 36)
+            .frame(width: 44, height: 48)
+            .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 14))
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.name).font(.headline)
+                    Text([entry.detail, entry.lot.isEmpty ? nil : "Lot \(entry.lot)", markSample ? "Sample" : nil]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(Daybook.muted)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                    Text(DayIdentity.formatted(key: entry.dayKey, rawDate: .now, style: .dateTime.month(.abbreviated).day()))
+                        .font(.footnote).foregroundStyle(Daybook.muted)
+                    if let cost = entry.cost { Text(cost).font(.subheadline.bold()).monospacedDigit() }
+                }
+            }
+            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Daybook.muted).accessibilityHidden(true)
+        }
+        .foregroundStyle(Daybook.ink).multilineTextAlignment(.leading)
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+}
+
+private struct VaultActivityDetail: View {
+    @Environment(JournalStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let entry: VaultActivity
+    let events: [VaultActivity]
+
+    var body: some View {
+        let vial = store.vial(entry.containerID)
+        let bottle = store.bottle(entry.containerID)
+        let details = vial?.details ?? bottle?.details
+        NavigationStack {
+            Form {
+                Section {
+                    Text(entry.name).font(.title3.bold())
+                    LabeledContent(entry.isVial ? "Vial ID" : "Bottle ID", value: entry.shortID)
+                        .textSelection(.enabled).accessibilityIdentifier("vault.item.id")
+                    if let vial { LabeledContent("Label", value: vial.labelText) }
+                    if let bottle { LabeledContent("Size", value: "\(Vault.ml(bottle.sizeML)) ml") }
+                    if let details {
+                        field("Lot", details.lot)
+                        field("Source", details.source)
+                        field("Location", details.location)
+                        field("Certificate", details.certificate)
+                        field("Cost", details.price)
+                    }
+                    if let key = vial?.discardByKey ?? bottle?.discardByKey {
+                        field("Discard by", DayIdentity.formatted(key: key, rawDate: .now))
+                    }
+                    field("Note", vial?.note ?? bottle?.note)
+                } header: {
+                    if entry.sample { Text("Sample item") }
+                }
+                Section("Activity") {
+                    ForEach(events) { event in
+                        LabeledContent(event.detail, value: DayIdentity.formatted(key: event.dayKey, rawDate: .now))
+                            .foregroundStyle(entry.id == event.id ? Daybook.cobalt : Daybook.ink)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden).appBackground()
+            .navigationTitle(entry.isVial ? "Vial details" : "Bottle details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+
+    @ViewBuilder private func field(_ title: String, _ value: String?) -> some View {
+        if let value, !value.isEmpty { LabeledContent(title, value: value).textSelection(.enabled) }
     }
 }
 

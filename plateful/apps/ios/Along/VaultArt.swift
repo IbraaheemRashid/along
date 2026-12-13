@@ -6,6 +6,7 @@ struct VialDrawing: View {
     /// 0…1, or nil for an unmixed (dry) vial.
     var fraction: Double?
     var tint: Color
+    var coloredCap = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -15,7 +16,7 @@ struct VialDrawing: View {
             let radius = w * 0.2
             VStack(spacing: 0) {
                 RoundedRectangle(cornerRadius: w * 0.1, style: .continuous)
-                    .fill(VaultArt.cap)
+                    .fill(coloredCap ? tint : VaultArt.cap)
                     .frame(width: w * 0.78, height: capH)
                 Rectangle().fill(VaultArt.neck).frame(width: w * 0.6, height: neckH)
                 ZStack(alignment: .bottom) {

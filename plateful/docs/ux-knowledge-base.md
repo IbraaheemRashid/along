@@ -100,7 +100,7 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 │                                            - Chart + period             │
 │                                            - Editable rows              │
 └─────────────────────────────────────────────────────────────────────────┘
-  * Weight appears only when enabled. A confirmed weight goal puts Weight immediately after Recap.
+  * Weight is available by default. A confirmed goal puts Weight immediately after Recap. Profile can hide tracking without removing entries.
   * Vault segments hidden when Vault is completely empty.
   * Profile opens as a clean NavigationStack sheet from Today's top-right
     monogram avatar (Apple Health style), featuring the identity summary card
@@ -111,7 +111,7 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 
 ### What should Progress open on?
 
-Open Recap first. Show the last seven days of actual entries and the latest check-in. Put Weight next for a personal target, followed by History, Sites and Notes. Otherwise follow Recap with History and then Weight when enabled. Preserve the chosen segment during the session. Keep the calendar, search and dose corrections together in History.
+Open Recap first. Show the last seven days of actual entries and the latest check-in. Put Weight next for a personal target, followed by History, Sites and Notes. Otherwise follow Recap with History and then Weight unless explicitly hidden. With no entries, offer a dismissible starting weight prompt. Dismissing the prompt leaves Weight available. Preserve the chosen segment during the session. Keep the calendar, search and dose corrections together in History.
 
 [Glapp](https://apps.apple.com/us/app/glapp-smart-glp-1-tracker/id6756984097) breaks a goal into steps and lets people arrange charts. [MeAgain](https://meagain.com/glp-1-progress-tracker-app) puts personal milestones beside a trend. [Shotsy](https://shotsyapp.com/why-glp-1-users-need-a-new-kind-of-health-tracking-app/) brings recorded weight and shot history into its results. Along uses the goal someone confirmed in guided setup. The bar follows the latest entry. The first quarter, halfway point and finish have dated medals. A reached goal offers a review. A maintenance range counts recorded weigh-ins in that range from a chosen date. Changing weight plans preserves earlier milestones in Plan history and leaves medication schedules alone.
 

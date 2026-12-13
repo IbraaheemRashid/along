@@ -74,7 +74,25 @@ struct Journal: Codable, Equatable {
     var milestones: [Milestone] = []
     var weights: [WeightEntry] = []
     var weightUnit: WeightUnit = .kg
-    var showWeight = false
+    var showWeight = true
+    /// Dismissing the invitation leaves the Weight segment available.
+    var weightPromptDismissed: Bool?
+    var offersStartingWeight: Bool {
+        showWeight && weights.isEmpty && !hasSampleData && weightPromptDismissed != true
+    }
+    mutating func setWeightHidden(_ hidden: Bool) {
+        showWeight = !hidden
+        if hidden { weightPromptDismissed = true }
+    }
+    /// Existing empty setup journals previously defaulted to off. Never expose
+    /// a hidden reading or override a recorded choice.
+    mutating func migrateWeightPreference() {
+        if let profile = setupProfile, !profile.steps.contains(.weight),
+           !showWeight, weights.isEmpty, weightPlans?.isEmpty != false,
+           !hasSampleData, weightPromptDismissed == nil {
+            showWeight = true
+        }
+    }
     var accessory: Accessory = .leaf
     var unlockedAccessories: Set<Accessory> = [.leaf]
     var hasSampleData = false

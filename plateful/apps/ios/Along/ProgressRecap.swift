@@ -5,6 +5,7 @@ import SwiftUI
 struct ProgressRecap: View {
     @Environment(JournalStore.self) private var store
     let open: (ProgressScreen.Segment) -> Void
+    let logWeight: () -> Void
     @State private var showPlan = false
     private var journal: Journal { store.journal }
     private var days: [String] { (-6...0).compactMap { ProtocolSchedule.key(store.todayKey, adding: $0) } }
@@ -26,7 +27,31 @@ struct ProgressRecap: View {
         let notes = journal.journalNotes.filter { week.contains($0.dateKey) }
         let active = Set(logs.map(\.dayKey) + feelings.map(\.dayKey) + notes.map(\.dateKey))
         VStack(alignment: .leading, spacing: 16) {
-            if journal.showWeight, let latest = journal.weights.max(by: { $0.displayDate < $1.displayDate }) {
+            if journal.offersStartingWeight {
+                HStack(spacing: 4) {
+                    Button(action: logWeight) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "scalemass").font(.title3)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Add starting weight").font(.headline)
+                                Text("See your trend as you log weigh-ins.").font(.footnote).foregroundStyle(Daybook.muted)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .multilineTextAlignment(.leading).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("recap.weight.add")
+                    Button("Dismiss weight prompt", systemImage: "xmark") {
+                        store.updateJournal { $0.weightPromptDismissed = true }
+                    }
+                    .labelStyle(.iconOnly).font(.subheadline.bold()).foregroundStyle(Daybook.muted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .accessibilityIdentifier("recap.weight.dismiss")
+                }
+                .buttonStyle(SetupPressStyle())
+                .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 12)
+                .daybookCard()
+            } else if journal.showWeight, let latest = journal.weights.max(by: { $0.displayDate < $1.displayDate }) {
                 AppCard(padding: 16) {
                     Button { open(.weight) } label: {
                         VStack(alignment: .leading, spacing: 8) {
@@ -38,6 +63,12 @@ struct ProgressRecap: View {
                             Text(journal.weightUnit.weightLabel(latest.kilograms))
                                 .font(.largeTitle.bold()).monospacedDigit()
                             Text("Latest · \(latest.dateText())").font(.footnote).foregroundStyle(Daybook.muted)
+                            if let first = journal.weights.min(by: { $0.displayDate < $1.displayDate }), first.id != latest.id {
+                                let delta = journal.weightUnit.display(latest.kilograms - first.kilograms)
+                                let change = delta.formatted(.number.sign(strategy: .always(includingZero: false)).precision(.fractionLength(1)))
+                                Text("\(change) \(journal.weightUnit.rawValue) since \(first.dateText())")
+                                    .font(.subheadline.weight(.medium)).monospacedDigit()
+                            }
                             if let goal = store.medals.weightGoal {
                                 if !goal.maintaining {
                                     ProgressView(value: goal.current).tint(Daybook.cobalt)
