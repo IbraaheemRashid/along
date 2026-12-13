@@ -335,13 +335,13 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["reminders.status"].label.contains("disabled"))
         XCTAssertFalse(app.buttons["reminders.save"].isEnabled, "Preview must never schedule real notifications")
         capture("release-reminder-controls")
-        tap("settings.reminders.close")
-        tap("Backup & restore")
+        app.navigationBars["Reminders"].buttons.firstMatch.tap()
+        tap("settings.backup")
         XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
         reveal(app.buttons["backup.export"])
         capture("release-backup-controls")
         XCTAssertTrue(app.buttons["backup.export"].isEnabled)
-        tap("Done")
+        app.navigationBars["Backup & restore"].buttons.firstMatch.tap()
         XCTAssertTrue(element("settings.done").exists, "Backup returns to Settings")
     }
 
@@ -985,28 +985,34 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("paywall")
     }
 
-    func testSignInFromAccountStepAndProfile() {
+    private func assertSignInPlaceholder(_ identifier: String) {
+        let placeholder = app.buttons[identifier]
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+        XCTAssertFalse(placeholder.isEnabled)
+        XCTAssertFalse(app.buttons["setup.sign-in.close"].exists)
+        XCTAssertFalse(app.secureTextFields["setup.sign-in.password.field"].exists)
+    }
+
+    func testSignInPlaceholderOnAccountStepAndProfile() {
         launchSandbox(arguments: ["--setup-step", "account"])
         assertSetupStep("account")
-        tap("setup.sign-in")
-        XCTAssertTrue(element("setup.sign-in.unavailable").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.secureTextFields["setup.sign-in.password.field"].exists)
-        tap("setup.sign-in.close")
+        assertSignInPlaceholder("setup.sign-in")
+        tap("setup.restore-backup")
+        XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
+        app.navigationBars["Backup & restore"].buttons["Done"].tap()
         assertSetupStep("account")
         app.terminate()
         launchSandbox(arguments: ["--setup-complete"])
         openSettings()
-        tap("settings.sign-in")
-        XCTAssertTrue(element("setup.sign-in.unavailable").waitForExistence(timeout: 5))
-        tap("setup.restore-backup")
+        assertSignInPlaceholder("settings.sign-in")
+        tap("settings.backup")
         XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
     }
 
-    func testWelcomeSignInSheetExplainsAccountsAndOffersRestore() {
+    func testWelcomeSignInPlaceholderAndSeparateRestore() {
         launchSandbox()
         assertSetupStep("welcome")
-        tap("setup.sign-in")
-        XCTAssertTrue(element("setup.sign-in.unavailable").waitForExistence(timeout: 5))
+        assertSignInPlaceholder("setup.sign-in")
         XCTAssertFalse(app.buttons["setup.sign-in.apple"].exists)
         XCTAssertFalse(navigationTab("Today").exists)
         capture("setup-sign-in")

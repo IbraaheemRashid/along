@@ -85,7 +85,8 @@ jobs:
             -only-testing:AlongUITests/AlongUITests/testReturningAccountCanRecoverPasswordAndSignIn \
             -only-testing:AlongUITests/AlongUITests/testLocalStoreKitCheckoutAndRelaunch \
             -only-testing:AlongUITests/AlongUITests/testUnconnectedPurchaseAndRestoreNeverUnlockApp \
-            -only-testing:AlongUITests/AlongUITests/testWelcomeSignInSheetExplainsAccountsAndOffersRestore \
+            -only-testing:AlongUITests/AlongUITests/testWelcomeSignInPlaceholderAndSeparateRestore \
+            -only-testing:AlongUITests/AlongUITests/testSignInPlaceholderOnAccountStepAndProfile \
             -only-testing:AlongUITests/AlongUITests/testIncompleteSetupResumesAtSavedStep \
             -only-testing:AlongUITests/AlongUITests/testTodayLogsDosesAndDoseSheetSavesDetails \
             -only-testing:AlongUITests/AlongUITests/testPeptideColourPersistsAfterEditing \

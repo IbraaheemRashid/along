@@ -170,11 +170,12 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.account")
                 SettingsDivider()
             } else {
-                SettingsRow(title: auth.isConfigured ? "Sign in" : "Sign in or restore",
-                            detail: auth.isConfigured ? "Open your Along account" : "Restore a journal from a backup file",
-                            symbol: "person.crop.circle") {
+                SettingsRow(title: "Sign in",
+                            detail: auth.isConfigured ? "Open your Along account" : "Unavailable in this build",
+                            symbol: "person.crop.circle", showsChevron: auth.isConfigured) {
                     showSignIn = true
                 }
+                .disabled(!auth.isConfigured)
                 .accessibilityIdentifier("settings.sign-in")
                 SettingsDivider()
             }
@@ -268,6 +269,7 @@ struct SettingsView: View {
                 SettingsRowLabel(title: "Backup & restore", detail: "JSON archive for moving phones", symbol: "externaldrive")
             }
             .buttonStyle(SetupPressStyle())
+            .accessibilityIdentifier("settings.backup")
             SettingsDivider()
             NavigationLink { TrackerImportView() } label: {
                 SettingsRowLabel(title: "Import from a tracker", detail: "Review a CSV before adding records", symbol: "square.and.arrow.down")

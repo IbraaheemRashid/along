@@ -4,7 +4,7 @@ Along talks to **Firebase Auth + Firestore** from the iPhone (no Cloudflare Work
 
 **Onboarding account flow:** questionnaire → plan → **account** (email/password or Apple/Google) → paywall. Firebase create/sign-in runs automatically after a successful purchase (OAuth may already be signed in). Returning users can sign in from Welcome, the account step, Profile or the membership screen. Email sign-in and password recovery use the existing account only. They cannot create an account or grant a membership. When account services are unavailable, setup explains on-device storage and continues without collecting credentials. If account confirmation fails after purchase, the person can retry using the active membership.
 
-Open Profile from the avatar on Today. Builds without the private account configuration offer file restore under “Sign in or restore”.
+Open Profile from the avatar on Today. Without account configuration, Sign in is a disabled placeholder. Restore backup opens directly from Welcome and the account step. In Profile, use Your data → Backup & restore.
 
 **Account storage.** Each signed-in UID has its own device journal and Firestore document at `users/{uid}/app/state`. Backups include `journalBase64`, `setupBase64` and a revision used by conditional writes. Existing backups without a revision use a digest of their saved payload. The original on-device journal remains separate. To bring older local entries into a chosen account, export the on-device journal and use the existing confirmed backup restore in that account.
 

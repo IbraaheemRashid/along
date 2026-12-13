@@ -534,16 +534,7 @@ struct SetupSignInSheet: View {
             Divider()
             ScrollView {
                 VStack(spacing: 12) {
-                    if !auth.isConfigured {
-                        SetupRingArtwork(symbol: "person.crop.circle")
-                            .padding(.bottom, 12)
-                        SetupHeading(title: "Sign-in is unavailable", subtitle: restoreBackup == nil
-                                     ? "Accounts aren’t connected in this build. You can still open your journal on this iPhone."
-                                     : "Accounts aren’t connected in this build. If you have an Along backup, you can restore it on this iPhone.",
-                                     centered: true)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("setup.sign-in.unavailable")
-                    } else {
+                    if auth.isConfigured {
                         SetupHeading(title: "Welcome back", subtitle: "Sign in to open your Along journal.", centered: true)
                             .padding(.bottom, 12)
                         Button {

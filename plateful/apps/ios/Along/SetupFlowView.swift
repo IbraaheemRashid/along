@@ -233,7 +233,27 @@ struct SetupFlowView: View {
         store.setup.accountEmail = trimmed
     }
 
-    private var signInLink: some View {
+    @ViewBuilder private var signInLink: some View {
+        if auth.isConfigured {
+            accountSignInButton
+        } else {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
+            layout {
+                Button("Sign in") {}
+                    .disabled(true)
+                    .foregroundStyle(SetupTheme.muted)
+                    .accessibilityIdentifier("setup.sign-in")
+                Button("Restore backup") { showBackup = true }
+                    .fontWeight(.semibold)
+                    .foregroundStyle(SetupTheme.ink)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("setup.restore-backup")
+            }
+            .font(.subheadline)
+        }
+    }
+
+    private var accountSignInButton: some View {
         Button { showSignIn = true } label: {
             Text("\(Text("Already have an account? ").foregroundStyle(SetupTheme.muted))\(Text("Sign in").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))")
                 .font(.subheadline)
@@ -404,7 +424,7 @@ struct SetupFlowView: View {
                     SetupSummaryRow("iphone", "On this iPhone", "You can continue without creating an account.")
                     Divider()
                     SetupSummaryRow("arrow.up.doc", "Have a backup?",
-                                    "Open Sign in to restore a journal from a backup file.")
+                                    "Choose Restore backup to open your saved journal.")
                 }
             }
         case .paywall: paywallScreen

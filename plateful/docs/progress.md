@@ -4,9 +4,9 @@ Updated 28 November 2026. Working name: Along. Along is a peptide protocol track
 
 ## Returning accounts, 13 December 2026
 
-People can sign in from Welcome, the account step, Profile and the membership screen in a configured build. Returning email sign-in keeps its inputs separate from account creation at checkout. Local builds offer backup restore without collecting a password.
+People can sign in from Welcome, the account step, Profile and the membership screen in a configured build. Returning email sign-in keeps its inputs separate from account creation at checkout. In builds without account configuration, Sign in is a disabled placeholder. Welcome and the account step offer Restore backup separately. Profile keeps Backup & restore in Your data.
 
-The repository checks and Debug simulator build passed. All three targeted iPhone 17 Pro UI tests passed. They covered the account step, access to backup restore from Welcome and Profile, and password recovery and email sign-in with a disposable Auth emulator account without unlocking paid access. Live accounts still need the private GoogleService-Info.plist and a regenerated Xcode project. Apple and Google sign-in and live sync were not exercised.
+The repository checks and Debug simulator build passed. Two iPhone 17 Pro UI tests confirmed that Sign in stays disabled and backup restore opens separately on Welcome, the account step and Profile. A third UI test verified preview reminders and backup controls. The Welcome screenshot was also checked. An earlier test with a disposable Auth emulator account verified password recovery and email sign-in without unlocking paid access. Live accounts still need the private GoogleService-Info.plist and a regenerated Xcode project. Apple and Google sign-in and live sync were not exercised.
 
 ## Guided onboarding review, 13 December 2026
 
