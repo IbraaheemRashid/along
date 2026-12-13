@@ -170,6 +170,7 @@ struct MedalDetail: View {
                         Text(medal.criterion).foregroundStyle(Daybook.muted)
                     }
                     if medal.earned && !sample {
+                        if store.journal.setupProfile?.remindAtMilestones == true { FutureLetterButton() }
                         let pinned = store.pinnedMedal?.id == medal.id
                         Button {
                             if store.pinMedal(pinned ? nil : medal.id) { dismiss() }

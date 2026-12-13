@@ -488,7 +488,9 @@ import Foundation
                && !setup.canContinue(at: .frequency), "Required setup choices need an explicit answer")
         expect(setup.canContinue(at: .source) && setup.canContinue(at: .obstacles), "Guided personalisation and attribution questions are optional")
         setup.goals = [.recovery]
-        expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .birthday) == .commitment, "Weight is only asked for weight goals")
+        setup.focus = .walking
+        expect(setup.step(after: .welcome) == .birthday && setup.step(after: .birthday) == .experience, "Ask age before personal questions")
+        expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .horizon) == .commitment, "Weight is only asked for weight goals")
         expect(setup.step(after: .weight) == .commitment, "Leaving a retired or hidden screen moves forward")
         setup.goals.insert(.weightLoss)
         expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
@@ -508,29 +510,47 @@ import Foundation
                && setup.step(after: .account) == .paywall, "Retired steps are skipped and plan advances cleanly to account then paywall")
         expect(setup.step(after: .referral) == .plan, "A draft saved on a retired screen moves forward")
         do {
-            var survey = SetupDraft()
-            survey.compounds = ["BPC-157", "Custom GLP-1 blend"]
-            expect(survey.glpSurvey == nil && survey.step(after: .compounds) == .frequency, "Unrelated or unknown entries skip GLP-1 survey context")
-            survey.toggleCompound("Tirzepatide")
-            expect(survey.step(after: .compounds) == .glpSurvey && survey.step(before: .frequency) == .glpSurvey, "GLP-1 context follows the picker in both directions")
-            expect(survey.glpSurvey == .currentUse && survey.glpSurvey?.percent == 12, "No weight goal is inferred from a GLP-1")
-            survey.goals = [.weightLoss]
-            survey.weightKg = 80
-            survey.targetKg = 75
-            expect(survey.glpSurvey == .currentUse, "A default target cannot choose the weight statistic")
-            survey.hasChosenTarget = true
-            expect(survey.glpSurvey == .weightGoal && survey.glpSurvey?.percent == 62, "The weight figure combines both KFF groups who cited weight loss")
-            survey.targetKg = 80
-            expect(survey.glpSurvey == .currentUse, "Maintenance avoids weight-loss framing")
-            survey.targetKg = 75
-            survey.quickSetup = true
-            survey.compounds = ["ozempic"]
-            expect(survey.glpSurvey == .currentUse && survey.steps.contains(.glpSurvey), "Quick setup recognises exact brand names and ignores earlier guided answers")
-            survey.step = .glpSurvey
-            let restored = try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(survey))
-            expect(restored.step == .glpSurvey && restored.step(after: .glpSurvey) == .frequency, "The survey resumes and continues to schedule setup")
-            survey.compounds = []
-            expect(!survey.steps.contains(.glpSurvey) && survey.step(after: .glpSurvey) == .plan, "Removing a selection skips the survey and empty schedule")
+            var guided = SetupDraft()
+            guided.confirmedAdult = true
+            guided.goals = [.weightLoss]
+            guided.compounds = ["Tirzepatide"]
+            expect(guided.step(after: .compounds) == .frequency && guided.step(after: .glpSurvey) == .frequency, "Existing survey drafts skip the retired step")
+            expect(guided.step(after: .source) == .motivation, "Old attribution drafts resume with motivation")
+            expect(guided.weeklyQuestion == nil && !guided.steps.contains(.commitment), "Skipping the personal focus leaves no pretend example")
+            guided.hasChosenTarget = true
+            expect(guided.showsGoalCalendar && guided.step(after: .target) == .commitment && guided.weeklyQuestion == nil,
+                   "A chosen target shows the calendar without inventing a personal question")
+            guided.goals = [.recovery]
+            expect(!guided.showsGoalCalendar && !guided.steps.contains(.commitment), "Removing weight hides a previously set target")
+            guided.goals = [.weightLoss]
+            guided.hasChosenTarget = false
+            guided.motivation = .reset
+            guided.focus = .walking
+            guided.horizon = .moments
+            expect(guided.weeklyQuestion == nil, "Reflection needs a separate opt-in")
+            guided.includeReflection = true
+            guided.step = .letter
+            guided.firstPage = .hopeful
+            guided.setLetter("  A private thought  ")
+            guided.remindAtMilestones = true
+            let resumed = try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(guided))
+            expect(resumed == guided && resumed.weeklyQuestion == SetupFocus.walking.question && resumed.letter == "A private thought", "Guided answers and consent survive draft restoration")
+            let personal = JournalStore(directory: testRoot.appendingPathComponent("opening-page"), arguments: [], clearCredentials: {})
+            personal.setup = resumed
+            expect(personal.finishSetup(now: now, calendar: calendar), "A personal opening page can finish setup")
+            expect(personal.journal.journalNotes.map(\.text) == [FirstPage.hopeful.text], "Only the selected opening entry is saved")
+            expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
+            expect(!personal.exportText.contains("private thought") && !personal.exportText.contains(SetupFocus.walking.example), "Letters and examples stay out of shared text")
+            let archived = try JournalBackup.decode(JournalBackup.make(from: personal.journal).encoded()).restoring(into: Journal())
+            expect(archived.setupProfile?.letter == resumed.letter && archived.setupProfile?.remindAtMilestones == true, "A full journal backup includes the personal note")
+            expect(personal.finishSetup(now: now, calendar: calendar) && personal.journal.journalNotes.count == 1 && personal.journal.setupProfile?.letter == resumed.letter, "Repeat completion cannot duplicate the first note or remove a letter")
+            guided.setLetter(String(repeating: "A", count: 301))
+            expect(!guided.isValid, "Reject oversized letters")
+            guided.setLetter("")
+            expect(guided.isValid && !guided.remindAtMilestones, "Clearing a note removes milestone permission")
+            guided.quickSetup = true
+            guided.clearGuidedAnswers()
+            expect(guided.letter.isEmpty && guided.firstPage == nil && guided.weeklyQuestion == nil && guided.goals.isEmpty, "Quick setup ignores prior guided choices")
         }
         do {
             var quick = SetupDraft()
@@ -595,7 +615,7 @@ import Foundation
             expect(archive.setupProfile?.confirmedAdult == true && archive.setupProfile?.birthDate == nil, "Backup restores a confirmed adult without requiring a birthday")
         }
         setup.goals = [.recovery]
-        expect(setup.step(before: .target) == .birthday, "Back from a hidden step lands on the nearest visible screen")
+        expect(setup.step(before: .target) == .horizon, "Back from a hidden step lands on the nearest visible screen")
         setup.goals = [.weightLoss]; setup.weightKg = 90
         setup.prepareTarget()
         expect(setup.targetKg == setup.weightKg && setup.targetDirection == "Maintain weight", "Target weight starts neutrally at current weight without assuming weight loss")

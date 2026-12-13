@@ -7,6 +7,7 @@ struct ProgressRecap: View {
     let open: (ProgressScreen.Segment) -> Void
     let logWeight: () -> Void
     @State private var showPlan = false
+    @State private var reflection = false
     private var journal: Journal { store.journal }
     private var days: [String] { (-6...0).compactMap { ProtocolSchedule.key(store.todayKey, adding: $0) } }
     private func weeklyTrend(_ entries: [FeelingEntry]) -> String? {
@@ -118,6 +119,23 @@ struct ProgressRecap: View {
             }
             .buttonStyle(SetupPressStyle())
             .accessibilityIdentifier("recap.week")
+
+            if let profile = journal.setupProfile, profile.weeklyQuestion != nil || !profile.letter.isEmpty {
+                AppCard(padding: 16) {
+                    if let question = profile.weeklyQuestion {
+                        AppSectionTitle(title: "This week")
+                        Text(question).font(.headline).foregroundStyle(Daybook.ink).padding(.top, 6)
+                        Button { reflection = true } label: {
+                            Label("Write a note", systemImage: "square.and.pencil")
+                                .font(.subheadline.bold()).frame(minHeight: 44)
+                        }.accessibilityIdentifier("recap.reflect")
+                    }
+                    FutureLetterButton()
+                }
+                .sheet(isPresented: $reflection) {
+                    NoteEditorSheet(mode: .new(peptideID: nil), prompt: profile.weeklyQuestion)
+                }
+            }
 
             NavigationLink {
                 FeelingHistory()

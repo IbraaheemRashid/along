@@ -11,6 +11,7 @@ struct SetupFlowView: View {
     @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var forward = true
+    @State private var editingLetter = false
     @State private var showBackup = false
     @State private var showLocalData = false
     @State private var showSignIn = false
@@ -43,8 +44,8 @@ struct SetupFlowView: View {
                     .id(step)
                     .transition(reduceMotion
                         ? .opacity
-                        : .asymmetric(insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
-                                      removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)))
+                        : .asymmetric(insertion: .offset(x: forward ? 18 : -18).combined(with: .opacity),
+                                      removal: .offset(x: forward ? -12 : 12).combined(with: .opacity)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
@@ -128,8 +129,8 @@ struct SetupFlowView: View {
                 if step.showsBack { SetupBackButton(action: back).disabled(requestingReminders) } else { Color.clear.frame(width: 44, height: 44) }
                 if step.showsProgress { SetupProgressBar(progress: draft.progress) } else { Spacer() }
             }
-            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 4)
-            .frame(maxWidth: 560).frame(maxWidth: .infinity)
+            .padding(.horizontal, SetupSpacing.margin).padding(.top, 6).padding(.bottom, 4)
+            .frame(maxWidth: SetupSpacing.maxWidth).frame(maxWidth: .infinity)
         }
     }
 
@@ -159,12 +160,13 @@ struct SetupFlowView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("setup.dose-time.hint")
                 }
+                if step != .welcome { footerAccessory }
                 SetupPrimaryButton(title: primary.title, symbol: primary.symbol, enabled: primary.enabled,
                                    identifier: step == .paywall ? "setup.subscribe" : "setup.continue", action: primary.action)
-                if step != .welcome || !typeSize.isAccessibilitySize { footerAccessory }
+                if step == .welcome && !typeSize.isAccessibilitySize { footerAccessory }
             }
-            .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 8)
-            .frame(maxWidth: 560).frame(maxWidth: .infinity)
+            .padding(.horizontal, SetupSpacing.margin).padding(.top, 14).padding(.bottom, 8)
+            .frame(maxWidth: SetupSpacing.maxWidth).frame(maxWidth: .infinity)
             .background(alignment: .top) {
                 Daybook.paper.ignoresSafeArea(edges: .bottom)
                     .overlay(alignment: .top) {
@@ -178,13 +180,18 @@ struct SetupFlowView: View {
     private var primaryAction: FooterAction {
         switch step {
         case .welcome:
-            return FooterAction(title: "Set up my tracker") { startSetup(quick: true) }
+            return FooterAction(title: "Build my tracking plan") { startSetup(quick: false) }
         case .birthday:
             let age = birthday.flatMap { SetupDraft.adultAge(for: $0) }
             return FooterAction(title: "Continue", enabled: age != nil) { ageToConfirm = age }
         case .source: return FooterAction(title: draft.heardFrom == nil ? "Skip" : "Continue", action: advance)
         case .obstacles: return FooterAction(title: draft.obstacles.isEmpty ? "Skip" : "Continue", action: advance)
-        case .commitment: return FooterAction(title: "Continue", action: advance)
+        case .motivation: return FooterAction(title: draft.motivation == nil ? "Skip" : "Continue", action: advance)
+        case .focus: return FooterAction(title: draft.focus == nil ? "Skip" : "Continue", action: advance)
+        case .horizon: return FooterAction(title: draft.horizon == nil ? "Skip" : "Continue", action: advance)
+        case .commitment where !draft.showsGoalCalendar: return FooterAction(title: "Add to my week") { store.setup.includeReflection = true; advance() }
+        case .firstPage: return FooterAction(title: draft.firstPage == nil ? "Skip" : "Keep this entry", action: advance)
+        case .letter: return FooterAction(title: draft.letter.isEmpty ? "Skip for now" : "Keep my note", action: advance)
         case .compounds: return FooterAction(title: draft.compounds.isEmpty ? "Add a peptide later" : "Continue", action: advance)
         case .reminders: return FooterAction(title: requestingReminders ? "Please wait…" : "Turn on reminders", symbol: "bell.fill", enabled: !requestingReminders, action: { saveReminderChoice(enabled: true) })
         case .referral:
@@ -224,10 +231,10 @@ struct SetupFlowView: View {
     @ViewBuilder private var footerAccessory: some View {
         switch step {
         case .welcome:
-            Text("Takes about 1 minute")
+            Text("Preview your plan. Membership required to continue.")
                 .font(.caption)
                 .foregroundStyle(SetupTheme.muted)
-            SetupTextButton(title: "Answer a few more questions", identifier: "setup.guided") { startSetup(quick: false) }
+            SetupTextButton(title: "Quick setup", identifier: "setup.quick") { startSetup(quick: true) }
             if auth.isSignedIn {
                 SignedInSetupActions()
             } else {
@@ -238,6 +245,20 @@ struct SetupFlowView: View {
             }
             if store.hasPersonalRecords {
                 SetupTextButton(title: "Your data & reminders", identifier: "setup.local-data") { showLocalData = true }
+            }
+        case .target:
+            SetupTextButton(title: "Track without a target", identifier: "setup.target.skip") {
+                goForward(keepTarget: false)
+            }
+        case .commitment where !draft.showsGoalCalendar:
+            SetupTextButton(title: "Not now", identifier: "setup.question.skip") {
+                store.setup.includeReflection = false
+                advance()
+            }
+        case .letter where !draft.letter.isEmpty:
+            SetupTextButton(title: "Skip and discard", identifier: "setup.letter.skip") {
+                store.setup.setLetter("")
+                advance()
             }
         case .reminders:
             SetupTextButton(title: "Not now", identifier: "setup.reminders.skip") {
@@ -251,22 +272,28 @@ struct SetupFlowView: View {
     // MARK: Navigation
 
     private func startSetup(quick: Bool) {
+        if quick { store.setup.clearGuidedAnswers() }
         store.setup.quickSetup = quick
         advance()
     }
 
-    private func advance() {
+    private func advance() { goForward(keepTarget: true) }
+
+    private func goForward(keepTarget: Bool) {
         guard draft.canContinue(at: step) || (step == .account && (!auth.isConfigured || auth.isSignedIn)) else { return }
         fieldFocused = false
         var next = store.setup
         if step == .weight { next.prepareTarget() }
-        if step == .target { next.hasChosenTarget = true }
+        if step == .target {
+            next.hasChosenTarget = keepTarget
+            if !keepTarget { next.prepareTarget() }
+        }
         guard let destination = next.step(after: step) else { return }
         let finishedEditing = previousPlan != nil && (step == .doseTime || (step == .frequency && (next.frequency == .later || !next.asksForSchedule)))
         next.step = finishedEditing ? .plan : destination
         if finishedEditing { previousPlan = nil }
         forward = true
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.inOut(0.26)) { store.setup = next }
+        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.24)) { store.setup = next }
         reminderError = nil
         _ = store.saveSetup()
     }
@@ -276,7 +303,7 @@ struct SetupFlowView: View {
         fieldFocused = false
         guard let previous = draft.step(before: step) else { return }
         forward = false
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.inOut(0.26)) {
+        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.24)) {
             if step == .frequency, let original = previousPlan {
                 store.setup = original
                 previousPlan = nil
@@ -322,16 +349,25 @@ struct SetupFlowView: View {
         case .welcome: welcome
         case .experience: experienceScreen
         case .goals: goalsScreen
-        case .source: sourceScreen
-        case .showcase: showcaseScreen
+        case .source, .glpSurvey: Color.clear.task { advance() }
+        case .motivation: motivationScreen
+        case .focus: focusScreen
+        case .horizon: horizonScreen
+        case .firstPage: firstPageScreen
+        case .letter: letterScreen
+        case .showcase:
+            SetupQuestionPage(title: "Know exactly what you took, and when",
+                              subtitle: "Log a dose in one tap. See the time and amount in your weekly history.") {
+                SetupWeekCard()
+            }
         case .pinMap: Color.clear.task { advance() }
         case .birthday: birthdayScreen
         case .weight: weightScreen
         case .target: targetScreen
-        case .commitment: commitmentScreen
+        case .commitment:
+            if draft.showsGoalCalendar { goalCalendar }
+            else if let focus = draft.focus { SetupMomentView(focus: focus, weight: draft.tracksWeightGoal) }
         case .compounds: compoundsScreen
-        case .glpSurvey:
-            if let survey = draft.glpSurvey { SetupGLPSurveyView(survey: survey) }
         case .frequency: frequencyScreen
         case .doseTime: doseTimeScreen
         case .obstacles: obstaclesScreen
@@ -344,9 +380,16 @@ struct SetupFlowView: View {
         case .account:
             if auth.isConfigured { accountScreen }
             else {
-                SetupQuestionPage(title: "Keep your journal on this iPhone", subtitle: "This build saves your protocol on this device. You can export and restore a backup from Settings.") {
-                    Label("Saved on this iPhone", systemImage: "iphone")
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                SetupSummaryPage(
+                    symbol: "book.closed",
+                    title: Text("Keep your journal\non this iPhone"),
+                    subtitle: "Sign-in is unavailable in this build.",
+                    identifier: "setup.local-journal"
+                ) {
+                    SetupSummaryRow("iphone", "Local storage", "Your journal is saved on this iPhone.")
+                    Divider()
+                    SetupSummaryRow("arrow.up.doc", "Moving to a new phone?",
+                                    "Export a backup from Settings and restore it on your new phone.")
                 }
             }
         case .paywall: paywallScreen
@@ -397,7 +440,7 @@ struct SetupFlowView: View {
                         .accessibilityIdentifier("setup.account.signed-in")
                 }
             }
-            .padding(.top, 20)
+            .padding(.top, SetupSpacing.section)
 
             if !auth.isSignedIn {
                 HStack(spacing: 12) {
@@ -475,14 +518,15 @@ struct SetupFlowView: View {
                 .frame(height: typeSize.isAccessibilitySize ? 180 : nil)
                 .frame(maxHeight: .infinity)
                 .padding(.top, 12)
-            Text("Track your peptides\nin one place").setupTitleFont().multilineTextAlignment(.center).foregroundStyle(SetupTheme.ink)
+            Text("See how far\nyou’ve come.").setupTitleFont().multilineTextAlignment(.center).foregroundStyle(SetupTheme.ink)
                 .accessibilityAddTraits(.isHeader)
         }
-        .padding(.horizontal, 24).padding(.bottom, 26)
+        .padding(.horizontal, SetupSpacing.margin).padding(.bottom, SetupSpacing.section)
+        .frame(maxWidth: SetupSpacing.maxWidth)
     }
 
     private var experienceScreen: some View {
-        SetupQuestionPage(title: "Where are you with peptides?", subtitle: "We’ll shape your setup around where you are right now.") {
+        SetupQuestionPage(title: "Where are you with peptides?", subtitle: "Choose the stage that fits you best.") {
             ForEach(PeptideExperience.allCases) { option in
                 SetupOptionRow(title: option.title, detail: option.detail, icon: .symbol(option.symbol), selected: draft.experience == option,
                                identifier: "setup.experience.\(option.rawValue)") { store.setup.experience = option }
@@ -491,7 +535,7 @@ struct SetupFlowView: View {
     }
 
     private var goalsScreen: some View {
-        SetupQuestionPage(title: "What are your peptides for?", subtitle: "Choose all that apply. Your protocol is organised around these.") {
+        SetupQuestionPage(title: "What are your peptides for?", subtitle: "Choose all that apply.") {
             ForEach(SetupGoal.allCases) { goal in
                 SetupOptionRow(title: goal.title, icon: .symbol(goal.symbol), selected: draft.goals.contains(goal), multiple: true,
                                identifier: "setup.goal.\(goal.rawValue)") {
@@ -501,33 +545,96 @@ struct SetupFlowView: View {
         }
     }
 
-    private var sourceScreen: some View {
-        SetupQuestionPage(title: "Where did you hear about us?", subtitle: "Optional. You can skip this question.") {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                ForEach(HeardFrom.allCases) { source in
-                    SetupGridOption(
-                        title: source.title,
-                        symbol: source.symbol,
-                        selected: draft.heardFrom == source,
-                        identifier: "setup.source.\(source.rawValue)"
-                    ) { store.setup.heardFrom = source }
+    private var motivationScreen: some View {
+        SetupQuestionPage(title: "What brought you here today?", subtitle: "Choose one reason or skip this step.") {
+            ForEach(SetupMotivation.allCases, id: \.rawValue) { option in
+                SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.motivation == option,
+                               identifier: "setup.motivation.\(option.rawValue)") {
+                    store.setup.motivation = draft.motivation == option ? nil : option
                 }
             }
         }
     }
 
-    private var showcaseScreen: some View {
-        SetupQuestionPage(title: "Know exactly what you took, and when", subtitle: "Log each dose in one tap: the peptide, the amount and the time. Your whole week, at a glance.") {
-            SetupWeekCard(pattern: [true, true, false, true, true, false, true], animated: !reduceMotion, footnote: "Next · BPC-157, tomorrow at 8:00", badge: "Example")
+    private var focusScreen: some View {
+        SetupQuestionPage(title: "What would progress feel like on an ordinary day?",
+                          subtitle: draft.tracksWeightGoal ? "Pick one thing you’d like to notice beyond the scale." : "Pick a moment you’d like to make room for.") {
+            ForEach(SetupFocus.allCases, id: \.rawValue) { option in
+                SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.focus == option,
+                               identifier: "setup.focus.\(option.rawValue)") {
+                    store.setup.focus = draft.focus == option ? nil : option
+                    store.setup.includeReflection = false
+                }
+            }
+        }
+    }
+
+    private var horizonScreen: some View {
+        SetupQuestionPage(title: "Six months from now, what would you like to look back on?",
+                          subtitle: "Pick what you’d most like your journal to capture.") {
+            ForEach(SetupHorizon.allCases, id: \.rawValue) { option in
+                SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.horizon == option,
+                               identifier: "setup.horizon.\(option.rawValue)") {
+                    store.setup.horizon = draft.horizon == option ? nil : option
+                }
+            }
+        }
+    }
+
+    private var firstPageScreen: some View {
+        SetupQuestionPage(title: "How do you feel about starting?", subtitle: (draft.motivation?.introduction ?? "Choose a line for your first page.") + " Your entry will go into Progress → Notes.") {
+            ForEach(FirstPage.allCases, id: \.rawValue) { option in
+                SetupOptionRow(title: option.text, icon: .symbol(option.symbol), selected: draft.firstPage == option,
+                               identifier: "setup.firstPage.\(option.rawValue)") {
+                    store.setup.firstPage = draft.firstPage == option ? nil : option
+                }
+            }
+        }
+    }
+
+    private var letterScreen: some View {
+        SetupScrollPage {
+            SetupHeading(title: "A note to your future self", subtitle: "What would you want to hear on a hard day? Pick a line, write your own or skip.")
+            VStack(spacing: SetupSpacing.row) {
+                ForEach(Array(draft.letterIdeas.enumerated()), id: \.offset) { index, idea in
+                    SetupOptionRow(title: idea, selected: draft.letter == idea,
+                                   identifier: "setup.letter.\(index)") {
+                        store.setup.setLetter(draft.letter == idea ? "" : idea)
+                    }
+                }
+                if !draft.letter.isEmpty && !draft.letterIdeas.contains(draft.letter) {
+                    SetupOptionRow(title: draft.letter, selected: true, identifier: "setup.letter.custom") { editingLetter = true }
+                }
+                Button { editingLetter = true } label: {
+                    Label(draft.letter.isEmpty ? "Write my own" : "Edit my note", systemImage: "square.and.pencil")
+                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                }.accessibilityIdentifier("setup.letter.write")
+                if !draft.letter.isEmpty {
+                    Toggle("Show a link on medals I earn", isOn: binding(\.remindAtMilestones))
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        .accessibilityIdentifier("setup.letter.remind")
+                        .transition(.opacity)
+                }
+                Text("Open it in Progress. Full backups include it. Shared reports don’t.")
+                    .font(.footnote).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Daybook.ink).padding(.top, SetupSpacing.section)
+            .animation(reduceMotion ? nil : DaybookMotion.out(0.2), value: draft.letter.isEmpty)
+        }
+        .sheet(isPresented: $editingLetter) {
+            FutureLetterEditor(text: draft.letter, remind: draft.remindAtMilestones, save: { text, remind in
+                store.setup.setLetter(text)
+                store.setup.remindAtMilestones = remind
+                return store.saveSetup()
+            })
         }
     }
 
     private var birthdayScreen: some View {
         SetupScrollPage {
             SetupHeading(title: "When’s your birthday?", subtitle: "Along is for adults 18 and older. We use your birthday to check your age, then discard it.")
-                .padding(.top, 16)
             Text("Birthday").font(.subheadline).foregroundStyle(SetupTheme.muted)
-                .padding(.top, 24).padding(.bottom, 8)
+                .padding(.top, SetupSpacing.section).padding(.bottom, 8)
             Text(birthday?.formatted(date: .long, time: .omitted) ?? "")
                 .font(.body).foregroundStyle(SetupTheme.ink)
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -557,7 +664,7 @@ struct SetupFlowView: View {
     }
 
     private var weightScreen: some View {
-        SetupQuestionPage(title: "What’s your current weight?", subtitle: "Your starting point, saved as your first weight record.") {
+        SetupQuestionPage(title: "What’s your current weight?", subtitle: "We’ll save this as your first weigh-in.") {
             SetupUnitToggle(
                 left: "kg",
                 right: "lb",
@@ -638,39 +745,33 @@ struct SetupFlowView: View {
             store.setup[keyPath: path] = (kilograms * 100).rounded() / 100
         }), range: range, step: unit == .kg ? 0.1 : 0.5, anchor: anchor.map(unit.display), accessibilityLabel: label, unit: unit.rawValue)
         .id("\(unit.rawValue).\(rulerRevision)")
-        .padding(.horizontal, -24)
+        .padding(.horizontal, -SetupSpacing.margin)
         .accessibilityIdentifier("setup.ruler")
     }
 
-    private var commitmentScreen: some View {
-        VStack(spacing: 14) {
-            Spacer()
-            SetupRingArtwork(symbol: "calendar.badge.checkmark").padding(.bottom, 10)
-            commitmentTitle.setupTitleFont().multilineTextAlignment(.center).foregroundStyle(SetupTheme.ink)
-                .accessibilityAddTraits(.isHeader)
-            Text(commitmentDetail).font(.body).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center)
-            Spacer(); Spacer()
-        }.padding(.horizontal, 32)
-    }
-
-    private var commitmentTitle: Text {
-        if draft.tracksWeightGoal && abs(draft.targetChange) >= 0.5 {
-            return Text("Reaching ") + Text(draft.formattedWeight(draft.targetKg)).foregroundStyle(SetupTheme.highlight) + Text(" starts with consistency")
-        }
-        return Text("Consistency is the part ") + Text("you control").foregroundStyle(SetupTheme.highlight)
-    }
-
-    private var commitmentDetail: String {
-        switch draft.experience {
-        case .planning?: "Protocols run on schedules. Set yours up now, and from your first dose you’ll know exactly where you are."
-        case .experienced?: "Protocols run on schedules. Keep every dose, amount and time in one place, so nothing slips."
-        default: "Protocols run on schedules. Missed or doubled doses are easy to make early on. Along keeps you on track."
+    private var goalCalendar: some View {
+        let target = Text(draft.formattedWeight(draft.targetKg)).foregroundStyle(SetupTheme.highlight)
+        return SetupSummaryPage(
+            symbol: "calendar.badge.checkmark",
+            title: Text("Your weight goal\n\(target)"),
+            subtitle: "Track changes at your own pace.",
+            identifier: "setup.goal-calendar"
+        ) {
+            SetupSummaryRow("scalemass", "Your starting point",
+                            "Your first entry in Progress will be \(draft.formattedWeight(draft.weightKg)).")
+            Divider()
+            if let focus = draft.focus {
+                SetupSummaryRow(focus.symbol, "What matters to you", focus.title)
+            } else {
+                SetupSummaryRow("chart.xyaxis.line", "Your weight trend",
+                                "Add weigh-ins in Progress to see how your weight changes over time.")
+            }
         }
     }
 
     private var compoundsScreen: some View {
         SetupScrollPage {
-            SetupHeading(title: "Which peptides do you want to track?", subtitle: "Tap to add. Search for anything not listed.")
+            SetupHeading(title: "Which peptides do you want to track?", subtitle: "Choose from the list or search by name.")
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(SetupTheme.muted)
                 TextField("Search peptides", text: $search).focused($fieldFocused)
@@ -690,7 +791,7 @@ struct SetupFlowView: View {
             }
             .padding(.horizontal, 16).frame(minHeight: 50)
             .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.top, 20)
+            .padding(.top, SetupSpacing.section)
 
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
             let limitHint = draft.compounds.count >= SetupDraft.compoundLimit ? "\(SetupDraft.compoundLimit) maximum selected" : nil
@@ -784,7 +885,7 @@ struct SetupFlowView: View {
                     .accessibilityHidden(true)
             }
         } else if draft.frequency == .varies {
-            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose the days and time you follow for each peptide. Leave the days blank to set a schedule later in the Protocol tab, including intervals or multiple times a day.") {
+            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose days and times for each peptide. Leave days blank to set them later in Protocol.") {
                 ForEach(draft.compounds, id: \.self) { name in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(name).font(.headline)
@@ -831,7 +932,7 @@ struct SetupFlowView: View {
     }
 
     private var obstaclesScreen: some View {
-        SetupQuestionPage(title: draft.experience == .experienced ? "What’s getting in the way?" : "What feels hardest about it?", subtitle: "Optional. Choose anything you’d like help tracking.") {
+        SetupQuestionPage(title: "What would you like help with?", subtitle: "Choose any concerns you have or skip this step.") {
             ForEach(SetupObstacle.allCases) { obstacle in
                 SetupOptionRow(title: obstacle.title, icon: .symbol(obstacle.symbol), selected: draft.obstacles.contains(obstacle), multiple: true,
                                identifier: "setup.obstacle.\(obstacle.rawValue)") {
@@ -842,36 +943,23 @@ struct SetupFlowView: View {
     }
 
     private var trustScreen: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                SetupRingArtwork(symbol: "lock.shield")
-                SetupHeading(title: "Thank you for trusting us", subtitle: "Now let’s build your protocol.", centered: true)
-                VStack(spacing: 14) {
-                    trustRow("iphone", "Private by design", "Your protocol stays on this iPhone, with optional cloud backup when you’re signed in. We never sell your data.")
-                    Divider()
-                    trustRow("stethoscope", "A tracker, not a prescriber", "Along keeps your record straight. Dosing and treatment decisions stay with you and your clinician.")
-                }
-                .padding(18).background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                UsageAnalyticsToggle()
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-
-    private func trustRow(_ symbol: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            SetupIconTile(icon: .symbol(symbol), size: 36)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
-                Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+        SetupSummaryPage(
+            symbol: "lock.shield",
+            title: Text("Thank you for\ntrusting us"),
+            subtitle: "You choose what to record and share.",
+            identifier: "setup.privacy",
+            showsUsageChoice: true
+        ) {
+            SetupSummaryRow("iphone", "Your privacy",
+                            "Your journal stays on this iPhone unless you choose to back it up or share it.")
+            Divider()
+            SetupSummaryRow("stethoscope", "Your care",
+                            "Along keeps a record. You and your clinician make treatment decisions.")
         }
     }
 
     private var remindersScreen: some View {
-        SetupQuestionPage(title: "Remind you when a dose is due?", subtitle: "Use the schedule you entered. You can change reminders in Settings.") {
+        SetupQuestionPage(title: "Would you like dose reminders?", subtitle: "Reminders follow your schedule. You can change them in Settings.") {
             ForEach(draft.compounds, id: \.self) { name in
                 let schedule = draft.schedule(for: name)
                 if schedule.kind != .unscheduled {
@@ -907,7 +995,7 @@ struct SetupFlowView: View {
     }
 
     private var planScreen: some View {
-        SetupPlanView(draft: draft, editSchedule: {
+        SetupPlanView(draft: draft, includeReflection: binding(\.includeReflection), editSchedule: {
             previousPlan = draft
             forward = false
             store.setup.step = .frequency
@@ -925,8 +1013,8 @@ struct SetupFlowView: View {
 
     private var paywallScreen: some View {
         SetupScrollPage {
-            SetupHeading(title: "Unlock your protocol", subtitle: "Track the peptides and schedules you choose.")
-            paywallProtocolPreview.padding(.top, 18)
+            SetupHeading(title: "Keep your Daybook", subtitle: draft.weeklyQuestion != nil ? "Your schedule, weekly question and personal history in one place." : "Keep your schedule, notes and progress together.")
+            paywallProtocolPreview.padding(.top, SetupSpacing.section)
             VStack(alignment: .leading, spacing: 12) {
                 benefit("checkmark.circle.fill", "One-tap dose log for \(draft.compounds.isEmpty ? "every peptide" : draft.compounds.prefix(2).joined(separator: " and "))")
                 benefit("bell.badge.fill", draft.remindersRequested == true ? draft.reminderSummary : "Optional reminders for each scheduled dose")
@@ -1193,7 +1281,7 @@ private struct SetupWeightEntrySheet: View {
                     save(value)
                     dismiss()
                 }
-                .padding(.horizontal, 24).padding(.vertical, 10)
+                .padding(.horizontal, SetupSpacing.margin).padding(.vertical, 10)
             }
             .appBackground()
             .navigationTitle(title)
@@ -1249,35 +1337,27 @@ private struct SetupAgeConfirmation: View {
 struct SetupQuestionPage<Content: View>: View {
     var title: String
     var subtitle: String?
-    var centered = true
     @ViewBuilder var content: Content
+
     var body: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    SetupHeading(title: title, subtitle: subtitle).padding(.top, 18)
-                    if centered { Spacer(minLength: 28) } else { Color.clear.frame(height: 32) }
-                    VStack(spacing: 12) { content }
-                    Spacer(minLength: 28)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: 560, minHeight: proxy.size.height)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
+        SetupScrollPage {
+            SetupHeading(title: title, subtitle: subtitle)
+            VStack(spacing: SetupSpacing.row) { content }
+                .padding(.top, SetupSpacing.section)
         }
     }
 }
 
+/// Forms and illustrated pages share the same content column as the header and footer.
 struct SetupScrollPage<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) { content }
-                .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 32)
-                .frame(maxWidth: 560).frame(maxWidth: .infinity)
+                .padding(.horizontal, SetupSpacing.margin)
+                .padding(.top, SetupSpacing.top)
+                .padding(.bottom, 32)
+                .frame(maxWidth: SetupSpacing.maxWidth).frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)

@@ -27,6 +27,12 @@ Measured on iPhone 17 Pro (`402×874`, `1V ≈ 729 pt` visible viewport between 
 | **Create / Edit Sheet** | `0.8V` | `1.3V` | Required fields + sticky Save CTA; optional metadata folded in `DisclosureGroup` |
 | **History / Archive List** | Unbounded | — | Must be date-grouped, lazy (`LazyVStack`/`List`), and `.searchable` |
 
+### Onboarding layout
+
+Use the same 560 pt maximum column for the header, content and pinned action. `SetupSpacing` gives each side 24 pt, starts content 20 pt below the header and leaves 24 pt between the heading and the first control. Keep 12 pt between choices. Questions use leading alignment. On steps with an optional secondary action, place it above Continue so the primary button stays put. The welcome page keeps its route and sign-in links below the primary action.
+
+Use `SetupSummaryPage` for the weight goal, privacy and local journal confirmations. The illustration, centered heading and two-row card share the same alignment. Allow text to wrap and content to scroll at larger sizes. Describe what the tracker saves and what the person can do next without promising a health outcome.
+
 ---
 
 ## 2. Component Selection Taxonomy (Apple HIG + Top Consumer Apps)

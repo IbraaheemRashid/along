@@ -1,8 +1,9 @@
 import Foundation
 
 enum SetupStep: String, Codable, CaseIterable, Identifiable {
-    case welcome, experience, goals, source, showcase, pinMap, birthday, weight, target, commitment
-    case compounds, glpSurvey, frequency, doseTime, obstacles, trust, reminders, referral, ready, building, plan, account, paywall
+    case welcome, birthday, experience, goals, source, motivation, focus, obstacles, showcase, horizon
+    case pinMap, weight, target, commitment, compounds, glpSurvey, frequency, doseTime, firstPage, letter
+    case trust, reminders, referral, ready, building, plan, account, paywall
     var id: String { rawValue }
 
     /// Steps that count towards the progress bar. The welcome, loader, reveal,
@@ -102,16 +103,102 @@ enum DoseFrequency: String, Codable, CaseIterable, Identifiable {
     var symbol: String { switch self { case .daily: "sun.max"; case .fewPerWeek: "calendar"; case .weekly: "calendar.badge.clock"; case .varies: "square.grid.2x2"; case .later: "clock" } }
 }
 
+enum SetupMotivation: String, Codable, CaseIterable {
+    case starting, reset, scattered, appointment
+    var title: String { switch self {
+    case .starting: "I’m starting something new"
+    case .reset: "I want a fresh start"
+    case .scattered: "My notes are all over the place"
+    case .appointment: "I want to feel ready for appointments"
+    } }
+    var symbol: String { switch self {
+    case .starting: "sunrise"; case .reset: "arrow.counterclockwise"
+    case .scattered: "doc.on.doc"; case .appointment: "person.2"
+    } }
+    var introduction: String { switch self {
+    case .starting: "Your first entry can be as simple as how you feel today."
+    case .reset: "Start with today. There’s no backlog to fill in."
+    case .scattered: "Keep doses, notes and check-ins together from here on."
+    case .appointment: "Bring your history to your next visit with a summary you can review first."
+    } }
+}
+
+enum SetupFocus: String, Codable, CaseIterable {
+    case family, evenings, walking, clothes, routine
+    var title: String { switch self {
+    case .family: "Keeping up with my kids"
+    case .evenings: "Having energy after work"
+    case .walking: "Enjoying long walks again"
+    case .clothes: "Feeling comfortable in my clothes"
+    case .routine: "Making time for myself"
+    } }
+    var symbol: String { switch self {
+    case .family: "figure.and.child.holdinghands"; case .evenings: "sun.horizon"
+    case .walking: "figure.walk"; case .clothes: "tshirt"; case .routine: "cup.and.saucer"
+    } }
+    var example: String { switch self {
+    case .family: "We raced to the swings. I was the one who asked to go again."
+    case .evenings: "I said yes to dinner after work. We stayed until closing."
+    case .walking: "I took the long way home. I’d forgotten how lovely it is by the river."
+    case .clothes: "I wore my favourite jeans to lunch and forgot all about them. I just enjoyed lunch."
+    case .routine: "I took my coffee outside and read a chapter before anyone else woke up."
+    } }
+    var question: String { switch self {
+    case .family: "Was there a moment with the kids you want to remember?"
+    case .evenings: "How did you spend your evenings this week?"
+    case .walking: "Was there a walk you especially enjoyed?"
+    case .clothes: "Was there a day you felt comfortable in what you wore?"
+    case .routine: "When did you have a moment to yourself this week?"
+    } }
+    var reminder: String { switch self {
+    case .family: "Remember why you started. You wanted more time playing with the kids."
+    case .evenings: "Remember those evenings you wanted to have for yourself."
+    case .walking: "Remember how much you love a long walk."
+    case .clothes: "You deserve to feel comfortable in your clothes today, too."
+    case .routine: "Making a little time for yourself counts."
+    } }
+}
+
+enum SetupHorizon: String, Codable, CaseIterable {
+    case moments, feelings, history
+    var title: String { switch self {
+    case .moments: "Little moments I might forget"
+    case .feelings: "How I felt from week to week"
+    case .history: "A clear record of my routine"
+    } }
+    var symbol: String { switch self {
+    case .moments: "book"; case .feelings: "heart"; case .history: "calendar"
+    } }
+    var plan: String { switch self {
+    case .moments: "Keep the little moments in Progress → Notes."
+    case .feelings: "Check in on energy, mood and symptoms in Progress."
+    case .history: "Look back at each recorded dose in your calendar."
+    } }
+}
+
+enum FirstPage: String, Codable, CaseIterable {
+    case hopeful, nervous, curious, steady
+    var text: String { switch self {
+    case .hopeful: "I’m hopeful about what’s ahead."
+    case .nervous: "I’m a little nervous about this."
+    case .curious: "I’m curious to see what I notice."
+    case .steady: "I’m taking it one day at a time."
+    } }
+    var symbol: String { switch self {
+    case .hopeful: "sun.max"; case .nervous: "wind"; case .curious: "sparkle.magnifyingglass"; case .steady: "leaf"
+    } }
+}
+
 enum SetupObstacle: String, Codable, CaseIterable, Identifiable {
     case forgetting, schedules, tracking, response, progress
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .forgetting: "Remembering every dose"
-        case .schedules: "Keeping different schedules straight"
-        case .tracking: "Knowing what I took and when"
-        case .response: "Noticing how my body responds"
-        case .progress: "Seeing my progress over time"
+        case .forgetting: "Forgetting a dose"
+        case .schedules: "Mixing up my schedules"
+        case .tracking: "Losing track of what I took"
+        case .response: "Forgetting how I felt"
+        case .progress: "Losing sight of my progress"
         }
     }
     var symbol: String {
@@ -236,14 +323,6 @@ struct Peptide: Identifiable, Hashable {
         "Dulaglutide": ["Trulicity"],
     ]
 
-    static func isGLP1(_ name: String) -> Bool {
-        let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if category(for: key).hasPrefix("GLP-1") { return true }
-        return searchAliases.contains { generic, brands in
-            category(for: generic).hasPrefix("GLP-1") && brands.contains { $0.caseInsensitiveCompare(key) == .orderedSame }
-        }
-    }
-
     /// The brand name that brought up a result, when the peptide's own name and
     /// category don't contain the search. Lets the picker explain the match.
     static func matchedAlias(for name: String, query: String) -> String? {
@@ -323,6 +402,13 @@ struct SetupDraft: Codable, Equatable {
     var quickSetup = false
     var experience: PeptideExperience?
     var goals: Set<SetupGoal> = []
+    var motivation: SetupMotivation?
+    var focus: SetupFocus?
+    var horizon: SetupHorizon?
+    var includeReflection = false
+    var firstPage: FirstPage?
+    var letter = ""
+    var remindAtMilestones = false
     var heardFrom: HeardFrom?
     /// New setups store only the adult confirmation. Keep dates from earlier journals readable.
     var birthDate: Date?
@@ -365,6 +451,13 @@ struct SetupDraft: Codable, Equatable {
         } else {
             goals = try c.decodeIfPresent(Set<SetupGoal>.self, forKey: .goals) ?? []
         }
+        motivation = try c.decodeIfPresent(SetupMotivation.self, forKey: .motivation)
+        focus = try c.decodeIfPresent(SetupFocus.self, forKey: .focus)
+        horizon = try c.decodeIfPresent(SetupHorizon.self, forKey: .horizon)
+        includeReflection = try c.decodeIfPresent(Bool.self, forKey: .includeReflection) ?? false
+        firstPage = try c.decodeIfPresent(FirstPage.self, forKey: .firstPage)
+        letter = try c.decodeIfPresent(String.self, forKey: .letter) ?? ""
+        remindAtMilestones = try c.decodeIfPresent(Bool.self, forKey: .remindAtMilestones) ?? false
         heardFrom = try c.decodeIfPresent(HeardFrom.self, forKey: .heardFrom)
         birthDate = try c.decodeIfPresent(Date.self, forKey: .birthDate)
         confirmedAdult = try c.decodeIfPresent(Bool.self, forKey: .confirmedAdult) ?? false
@@ -392,6 +485,13 @@ struct SetupDraft: Codable, Equatable {
         if quickSetup { try c.encode(true, forKey: .quickSetup) }
         try c.encodeIfPresent(experience, forKey: .experience)
         try c.encode(goals.map(\.rawValue).sorted(), forKey: .goals)
+        try c.encodeIfPresent(motivation, forKey: .motivation)
+        try c.encodeIfPresent(focus, forKey: .focus)
+        try c.encodeIfPresent(horizon, forKey: .horizon)
+        if includeReflection { try c.encode(true, forKey: .includeReflection) }
+        try c.encodeIfPresent(firstPage, forKey: .firstPage)
+        if !letter.isEmpty { try c.encode(letter, forKey: .letter) }
+        if remindAtMilestones { try c.encode(true, forKey: .remindAtMilestones) }
         try c.encodeIfPresent(heardFrom, forKey: .heardFrom)
         try c.encodeIfPresent(birthDate, forKey: .birthDate)
         if confirmedAdult { try c.encode(true, forKey: .confirmedAdult) }
@@ -415,6 +515,7 @@ struct SetupDraft: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case step, quickSetup, experience, goals, heardFrom, birthDate, confirmedAdult, usesMetric, weightKg, targetKg, hasChosenTarget
+        case motivation, focus, horizon, includeReflection, firstPage, letter, remindAtMilestones
         case sharedWeekdays, peptideSchedules, lastInjections
         case compounds, frequency, doseHour, doseMinute, obstacles, remindersRequested, referralCode, plan, accountEmail
     }
@@ -423,28 +524,39 @@ struct SetupDraft: Codable, Equatable {
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) }
 
-    enum GLPSurvey {
-        case currentUse, weightGoal
+    var showsGoalCalendar: Bool { !quickSetup && tracksWeightGoal && hasChosenTarget }
 
-        // KFF Health Tracking Poll, November 2025. Weight loss was the primary
-        // reason for 30% and one of both reasons for 32% of ever-users.
-        var percent: Int { self == .weightGoal ? 30 + 32 : 12 }
+    var weeklyQuestion: String? {
+        guard !quickSetup && includeReflection else { return nil }
+        return focus?.question
     }
 
-    var glpSurvey: GLPSurvey? {
-        guard compounds.contains(where: Peptide.isGLP1) else { return nil }
-        return !quickSetup && tracksWeightGoal && hasChosenTarget && targetChange <= -0.5 ? .weightGoal : .currentUse
+    var letterIdeas: [String] {
+        [focus?.reminder ?? "You can always start again from today.",
+         "One difficult week doesn’t erase how far you’ve come.",
+         "Talk to yourself the way you’d talk to a friend."]
+    }
+
+    mutating func setLetter(_ value: String) {
+        letter = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if letter.isEmpty { remindAtMilestones = false }
+    }
+
+    mutating func clearGuidedAnswers() {
+        motivation = nil; focus = nil; horizon = nil; includeReflection = false
+        firstPage = nil; setLetter("")
+        obstacles = []; goals = []; experience = nil; hasChosenTarget = false
     }
 
     /// Screens no longer shown in onboarding. The cases stay so a saved draft
     /// that stopped on one of them decodes cleanly and moves to the next screen.
-    static let retiredSteps: Set<SetupStep> = [.pinMap, .referral, .ready, .building]
+    static let retiredSteps: Set<SetupStep> = [.source, .pinMap, .glpSurvey, .referral, .ready, .building]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 
     private var route: [SetupStep] {
         if quickSetup {
-            return [.welcome, .birthday, .compounds, .glpSurvey, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
+            return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
         }
         return Self.shownSteps
     }
@@ -453,7 +565,7 @@ struct SetupDraft: Codable, Equatable {
         route.filter { candidate in
             switch candidate {
             case .weight, .target: tracksWeightGoal
-            case .glpSurvey: glpSurvey != nil
+            case .commitment: showsGoalCalendar || focus != nil
             case .frequency: !compounds.isEmpty
             case .doseTime: asksForSchedule
             // True only with a peptide and a schedule to list, so Reminders is
@@ -633,6 +745,9 @@ struct SetupDraft: Codable, Equatable {
         var draft = SetupDraft()
         draft.step = step
         draft.confirmedAdult = true
+        draft.motivation = .reset; draft.focus = .family; draft.horizon = .moments
+        draft.includeReflection = true; draft.firstPage = .hopeful
+        draft.setLetter(draft.letterIdeas[0]); draft.remindAtMilestones = true
         draft.experience = .starting; draft.goals = [.weightLoss, .recovery]; draft.heardFrom = .tiktok
         draft.usesMetric = true; draft.weightKg = 88.4; draft.targetKg = 80; draft.hasChosenTarget = true
         draft.compounds = ["Tirzepatide", "BPC-157"]; draft.frequency = .fewPerWeek; draft.obstacles = [.forgetting, .schedules]
@@ -642,7 +757,8 @@ struct SetupDraft: Codable, Equatable {
     #endif
 
     var isValid: Bool {
-        (birthDate?.timeIntervalSinceReferenceDate.isFinite ?? true)
+        JournalValidation.text(letter, limit: 300) && letter.utf8.count <= 1200
+            && (birthDate?.timeIntervalSinceReferenceDate.isFinite ?? true)
             && Self.weightRange.contains(weightKg) && Self.weightRange.contains(targetKg)
             && compounds.count <= Self.compoundLimit && compounds.allSatisfy(Self.validCompound)
             && Set(compounds.map { $0.lowercased() }).count == compounds.count

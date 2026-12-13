@@ -86,6 +86,12 @@ final class AlongUITests: XCTestCase {
                 let action = app.buttons[identifier]
                 if action.exists && action.isHittable { bottom = min(bottom, action.frame.minY - 16) }
             }
+            // At the largest text sizes, the pinned membership disclosure
+            // occupies several lines above the purchase button.
+            if app.buttons["setup.subscribe"].exists {
+                let disclosure = app.staticTexts["No free trial · Cancel anytime in App Store settings"]
+                if disclosure.exists { bottom = min(bottom, disclosure.frame.minY - 16) }
+            }
             if centerInScroll && element.exists && element.isHittable && element.frame.midY > top && element.frame.midY < bottom { return }
             let height = max(80, bottom - top)
             let above = element.exists && element.frame.midY < top
@@ -139,13 +145,18 @@ final class AlongUITests: XCTestCase {
     /// Answers whatever the current screen asks, then continues.
     private func answerAndContinue(_ step: String) {
         switch step {
-        case "welcome": tap("setup.guided"); return
+        case "welcome": tap("setup.continue"); return
         case "birthday": confirmBirthday(); return
         case "experience": selectIfPresent("setup.experience.planning")
         case "goals":
             selectIfPresent("setup.goal.weightLoss")
             selectIfPresent("setup.goal.recovery")
-        case "source": selectIfPresent("setup.source.tiktok")
+        case "motivation": selectIfPresent("setup.motivation.reset")
+        case "focus": selectIfPresent("setup.focus.family")
+        case "showcase": tap("setup.example.try")
+        case "horizon": selectIfPresent("setup.horizon.moments")
+        case "firstPage": selectIfPresent("setup.firstPage.hopeful")
+        case "letter": selectIfPresent("setup.letter.0")
         case "compounds": selectIfPresent("setup.compound.BPC-157")
         case "frequency": selectIfPresent("setup.frequency.fewPerWeek")
         case "doseTime":
@@ -157,11 +168,11 @@ final class AlongUITests: XCTestCase {
         if step == "reminders" { tap("setup.reminders.skip") } else { tap("setup.continue") }
     }
 
-    private let setupOrder = ["welcome", "experience", "goals", "source", "showcase", "birthday", "weight", "target",
-                              "commitment", "compounds", "frequency", "doseTime", "obstacles", "trust", "reminders"]
+    private let setupOrder = ["welcome", "birthday", "experience", "goals", "motivation", "focus", "obstacles",
+                              "showcase", "horizon", "weight", "target", "commitment", "compounds", "frequency",
+                              "doseTime", "firstPage", "letter", "trust", "reminders"]
 
-    /// Walks the guided route from welcome through the loader and plan reveal to the paywall.
-    /// The account gate sits between the plan and the paywall.
+    /// Follow guided setup from the welcome screen to the membership offer.
     private func advanceThroughSetup(until last: String = "paywall") {
         for step in setupOrder {
             if step == last { assertSetupStep(step); return }
@@ -489,9 +500,28 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("welcome")
     }
 
+    func testSetupConfirmationLayoutStaysAligned() {
+        var baseline: (heading: CGRect, action: CGRect)?
+        for (step, identifier) in [("commitment", "setup.goal-calendar"), ("trust", "setup.privacy")] {
+            launchSandbox(arguments: ["--setup-step", step])
+            assertSetupStep(step)
+            let heading = element(identifier)
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            let action = app.buttons["setup.continue"]
+            capture("setup-alignment-" + step)
+            if let baseline {
+                XCTAssertEqual(heading.frame.minY, baseline.heading.minY, accuracy: 1)
+                XCTAssertEqual(heading.frame.midX, baseline.heading.midX, accuracy: 1)
+                XCTAssertEqual(action.frame, baseline.action)
+            } else {
+                baseline = (heading.frame, action.frame)
+            }
+            app.terminate()
+        }
+    }
+
     func testEverySetupScreenHasReviewScreenshots() {
-        var screens = setupOrder + ["plan", "account", "paywall"]
-        screens.insert("glpSurvey", at: screens.firstIndex(of: "frequency")!)
+        let screens = setupOrder + ["plan", "account", "paywall"]
         for (index, step) in screens.enumerated() {
             if index > 0 { app.terminate() }
             launchSandbox(arguments: ["--setup-step", step])
@@ -554,7 +584,7 @@ final class AlongUITests: XCTestCase {
 
     func testBirthdayRequiresAnAdultAndExplicitConfirmation() {
         launchSandbox()
-        tap("setup.continue")
+        tap("setup.quick")
         assertSetupStep("birthday")
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
         chooseBirthday(age: 17)
@@ -582,29 +612,66 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("compounds")
     }
 
-    func testQuickSetupShowsGLPUseWithoutAssumingWeightLoss() {
-        launchSandbox()
+    func testChosenTargetShowsCalendarAndOffersReflectionOnPlan() {
+        launchSandbox(arguments: ["--setup-step", "target"])
         tap("setup.continue")
-        assertSetupStep("birthday")
-        confirmBirthday()
+        assertSetupStep("commitment")
+        XCTAssertTrue(element("setup.goal-calendar").label.contains("80"))
+        XCTAssertEqual(app.buttons["setup.continue"].label, "Continue")
+        tap("setup.continue")
         assertSetupStep("compounds")
-        tap("setup.compound.Semaglutide")
+        app.terminate()
+        launchSandbox(arguments: ["--setup-step", "plan"])
+        let option = app.switches["setup.plan.reflection"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        let control = option.descendants(matching: .switch).firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertEqual(control.value as? String, "1")
+        control.tap()
+        let off = NSPredicate(format: "value == %@", "0")
+        expectation(for: off, evaluatedWith: control)
+        waitForExpectations(timeout: 5)
         tap("setup.continue")
-        assertSetupStep("glpSurvey")
-        XCTAssertTrue(element("setup.survey.stat").label.contains("12%"))
-        capture("setup-glp-use")
+        assertSetupStep("account")
         tap("setup.back")
-        assertSetupStep("compounds")
-        tap("setup.compound.Semaglutide")
-        tap("setup.continue")
         assertSetupStep("plan")
+        XCTAssertEqual(option.value as? String, "0")
+    }
+
+    func testSkippingTargetRetainsPersonalMoment() {
+        launchSandbox(arguments: ["--setup-step", "target"])
+        tap("setup.target.skip")
+        assertSetupStep("commitment")
+        tap("setup.continue")
+        assertSetupStep("compounds")
+    }
+
+    func testPersonalMomentAndLetterAreOptional() {
+        launchSandbox(arguments: ["--setup-step", "target"])
+        tap("setup.target.skip")
+        assertSetupStep("commitment")
+        tap("setup.question.skip")
+        assertSetupStep("compounds")
+        app.terminate()
+        launchSandbox(arguments: ["--setup-step", "letter"])
+        tap("setup.letter.write")
+        XCTAssertTrue(element("letter.editor").waitForExistence(timeout: 5))
+        tap("letter.save")
+        tap("setup.letter.skip")
+        assertSetupStep("trust")
+        tap("setup.back")
+        assertSetupStep("letter")
+        XCTAssertFalse(app.buttons["setup.letter.remind"].exists)
+        XCTAssertEqual(app.buttons["setup.continue"].label, "Skip for now")
+        tap("setup.continue")
+        assertSetupStep("trust")
     }
 
     func testQuickSetupReviewsAWeeklyScheduleBeforeAccount() {
         launchSandbox()
         assertSetupStep("welcome")
         capture("setup-quick-welcome")
-        tap("setup.continue")
+        tap("setup.quick")
         assertSetupStep("birthday")
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
         capture("setup-quick-age")
@@ -651,7 +718,7 @@ final class AlongUITests: XCTestCase {
 
     func testQuickSetupCanDeferAddingAPeptide() {
         launchSandbox(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "--dark-review"])
-        tap("setup.continue")
+        tap("setup.quick")
         assertSetupStep("birthday")
         confirmBirthday()
         assertSetupStep("compounds")
@@ -691,7 +758,11 @@ final class AlongUITests: XCTestCase {
         let note = element("dose.note")
         reveal(note)
         note.tap()
-        note.typeText("Walkthrough record")
+        let editor = app.textFields["dose.note"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 4))
+        reveal(editor, centerInScroll: true)
+        editor.tap()
+        editor.typeText("Walkthrough record")
         tap("dose.save")
         XCTAssertTrue(entry.label.contains("Walkthrough record"))
         capture("progress-edited-history")
@@ -707,16 +778,16 @@ final class AlongUITests: XCTestCase {
 
     func testSetupWithoutWeightGoalSkipsWeightScreens() {
         launchSandbox()
-        for step in ["welcome", "experience"] { assertSetupStep(step); answerAndContinue(step) }
+        for step in ["welcome", "birthday", "experience"] { assertSetupStep(step); answerAndContinue(step) }
         assertSetupStep("goals")
         // Goals start empty. Pick a non-weight goal and leave weight loss unselected.
         XCTAssertFalse(app.buttons["setup.goal.weightLoss"].isSelected, "No goal is preselected")
         selectIfPresent("setup.goal.skin")
         tap("setup.continue")
-        for step in ["source", "showcase", "birthday"] { assertSetupStep(step); answerAndContinue(step) }
+        for step in ["motivation", "focus", "obstacles", "showcase", "horizon"] { assertSetupStep(step); answerAndContinue(step) }
         assertSetupStep("commitment")
         tap("setup.back")
-        assertSetupStep("birthday")
+        assertSetupStep("horizon")
     }
 
     func testLocalStoreKitCheckoutAndRelaunch() throws {
@@ -948,26 +1019,21 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(custom.waitForExistence(timeout: 5) && custom.isSelected, "A custom peptide can be added from search")
         capture("setup-compounds-custom")
         tap("setup.continue")
-        assertSetupStep("glpSurvey")
-        XCTAssertTrue(element("setup.survey.stat").label.contains("62%"))
-        XCTAssertTrue(element("setup.survey.source").exists)
-        tap("setup.continue")
         assertSetupStep("frequency")
     }
 
     func testIncompleteSetupResumesAtSavedStep() {
         launchSandbox()
-        advanceThroughSetup(until: "birthday")
+        advanceThroughSetup(until: "showcase")
         app.terminate()
         launchSandbox(reset: false)
-        assertSetupStep("birthday")
-        tap("setup.back")
         assertSetupStep("showcase")
         tap("setup.back")
-        assertSetupStep("source")
-        XCTAssertTrue(app.buttons["setup.source.tiktok"].isSelected, "Answers survive a relaunch")
-        tap("setup.continue")
-        assertSetupStep("showcase")
+        assertSetupStep("obstacles")
+        XCTAssertTrue(app.buttons["setup.obstacle.forgetting"].isSelected)
+        tap("setup.back")
+        assertSetupStep("focus")
+        XCTAssertTrue(app.buttons["setup.focus.family"].isSelected, "Answers survive a relaunch")
     }
 
     func testSampleJourneyCheckInAndPersistence() throws {

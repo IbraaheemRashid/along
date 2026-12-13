@@ -716,6 +716,7 @@ struct NoteEditorSheet: View {
     }
 
     var mode: Mode
+    var prompt: String? = nil
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -740,9 +741,10 @@ struct NoteEditorSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let prompt { Text(prompt).font(.headline).foregroundStyle(Daybook.ink) }
                     ZStack(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text("What do you want to remember?").foregroundStyle(SetupTheme.muted)
+                            Text(prompt == nil ? "What do you want to remember?" : "Write your reflection…").foregroundStyle(SetupTheme.muted)
                                 .padding(.horizontal, 5).padding(.vertical, 8).accessibilityHidden(true)
                         }
                         TextEditor(text: $text)

@@ -26,13 +26,32 @@ extension View {
     func setupTitleFont() -> some View { modifier(SetupTitleFont()) }
 }
 
+enum SetupSpacing {
+    static let margin: CGFloat = 24
+    static let maxWidth: CGFloat = 560
+    static let top: CGFloat = 20
+    static let section: CGFloat = 24
+    static let row: CGFloat = 12
+}
+
 struct SetupHeading: View {
-    var title: String
-    var subtitle: String?
-    var centered = false
+    let title: Text
+    let subtitle: String?
+    let centered: Bool
+
+    init(title: String, subtitle: String? = nil, centered: Bool = false) {
+        self.init(title: Text(title), subtitle: subtitle, centered: centered)
+    }
+
+    init(title: Text, subtitle: String?, centered: Bool) {
+        self.title = title
+        self.subtitle = subtitle
+        self.centered = centered
+    }
+
     var body: some View {
         VStack(alignment: centered ? .center : .leading, spacing: 10) {
-            Text(title).setupTitleFont().foregroundStyle(SetupTheme.ink)
+            title.setupTitleFont().foregroundStyle(SetupTheme.ink)
                 .multilineTextAlignment(centered ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -112,33 +131,6 @@ struct SetupOptionRow: View {
                 if selected { Circle().fill(Daybook.cobalt); Circle().fill(Daybook.onCobalt).frame(width: 8, height: 8) }
             }.frame(width: 23, height: 23)
         }
-    }
-}
-
-/// Compact tile for long, low-stakes lists so they fit without scrolling.
-struct SetupGridOption: View {
-    var title: String
-    var symbol: String
-    var selected: Bool
-    var identifier: String
-    var action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                SetupIconTile(icon: .symbol(symbol), size: 36)
-                Text(title).font(.system(.subheadline, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-            .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(selected ? Daybook.cobalt : SetupTheme.border, lineWidth: selected ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(SetupPressStyle())
-        .sensoryFeedback(.selection, trigger: selected)
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

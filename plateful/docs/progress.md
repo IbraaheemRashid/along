@@ -2,6 +2,16 @@
 
 Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
 
+## Guided onboarding review, 13 December 2026
+
+Guided setup now has up to 22 screens. Quick setup has up to nine. The welcome screen explains the membership requirement. The larger animated phone sits above the new welcome headline. A replayable example week leaves the journal unchanged. The calendar and privacy shield use the original ring artwork. An everyday goal can become a weekly question in Progress. People with a weight target can opt in on the plan preview. People who skip the target can opt in on the reflection screen. The person can choose a first entry for Notes and keep a separate letter to open later. The letter stays out of shared reports and notifications. Full backups include it. A link from earned medals is opt-in. The old survey and attribution screens are retired, and saved drafts can still be opened.
+
+The repository checks and Debug simulator build passed, including AlongWidgetExtension. Walked through Guided and Quick on iPhone 17 Pro with isolated sample data and inspected the plan previews, membership screen and handoff to Progress. Nine targeted Xcode UI tests passed across the walkthroughs and reruns. These tests covered the full walkthrough and relaunch, draft resume, skipping weight or its target, skipping the question and letter, plan previews, Quick setup with and without a schedule, and dark mode at the largest text size.
+
+The final layout pass aligned onboarding headings, margins, answer spacing and primary controls. Weight goal, privacy and local storage confirmations use one illustrated template. Inspected all 22 guided screens with sample answers on iPhone 17 Pro. The repository checks and Debug simulator build passed. Five UI tests passed on the final build. They covered heading and button alignment, goal selection and reflection preferences, skipping both optional writing steps, the full paywall walkthrough including relaunch, and dark mode at the largest accessibility text size.
+
+This was a local design preview. Live sign-in, account backup, StoreKit purchases and restoration still need a configured build and test accounts. No purchase or deployment was made.
+
 ## Peptide search requests and syringe prototype, 30 November 2026
 
 Dev Lab → Syringe prototype opens a fictional U-100 vial for typing, unit changes and dragging. Leaving it discards the inputs. Both peptide searches can save a missing catalogue name on this device. Adding a custom peptide stays a separate action.

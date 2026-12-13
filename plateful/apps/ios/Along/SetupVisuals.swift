@@ -159,180 +159,280 @@ struct SetupPhoneDemo: View {
     }
 }
 
-/// Seven-day strip with doses checking off in sequence.
-struct SetupWeekCard: View {
-    var pattern: [Bool]
-    var animated: Bool
-    var title = "This week"
-    var footnote: String? = "Next dose · Tomorrow, 8:00 AM"
-    var planned = false
-    /// Marks sample content so it never reads as a real record.
-    var badge: String? = nil
-    @State private var revealed = 0
-    private let days = ["M", "T", "W", "T", "F", "S", "S"]
+/// A small entrance for the page that responds to a choice. Never holds up Continue.
+struct DaybookReveal<Content: View>: View {
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    @State private var shown = false
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
-        SetupCard {
-            HStack {
-                Text(title).font(.headline).foregroundStyle(SetupTheme.ink)
-                if let badge {
-                    Text(badge)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Daybook.cobalt)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Daybook.sage, in: Capsule())
+        content()
+            .opacity(shown || reduceMotion ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 12)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.975)
+            .animation(reduceMotion ? nil : .spring(duration: 0.43, bounce: 0.14), value: shown)
+            .onAppear { shown = true }
+    }
+}
+
+struct SetupMomentView: View {
+    let focus: SetupFocus
+    let weight: Bool
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    @State private var stamped = false
+    var body: some View {
+        SetupScrollPage {
+            SetupHeading(title: weight ? "The scale would’ve missed this." : "A moment worth remembering.")
+            DaybookReveal {
+                SetupCard {
+                    AppSectionTitle(title: "Example entry")
+                    Text(weight ? "Weight unchanged this week" : "A page from an ordinary week")
+                        .font(.subheadline).foregroundStyle(Daybook.muted).padding(.top, 18)
+                    Divider().padding(.vertical, 14)
+                    Text(focus.example).font(.title3.weight(.semibold)).lineSpacing(3)
+                        .foregroundStyle(Daybook.ink).fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                let count = pattern.filter { $0 }.count
-                Text(planned ? "\(count) dose \(count == 1 ? "day" : "days")" : "\(min(revealed, count)) of \(count) logged")
-                    .font(.footnote.weight(.medium)).foregroundStyle(SetupTheme.muted).contentTransition(.numericText())
-            }
-            HStack(spacing: 0) {
-                ForEach(0..<7, id: \.self) { index in
-                    VStack(spacing: 10) {
-                        Text(days[index]).font(.caption.weight(.medium)).foregroundStyle(SetupTheme.muted)
-                        dot(index)
-                    }.frame(maxWidth: .infinity)
+                .overlay(alignment: .topTrailing) {
+                    DaybookArt(motif: .book, size: 88)
+                        .rotationEffect(.degrees(stamped || reduceMotion ? 5 : -9))
+                        .offset(y: -36)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.54, bounce: 0.3), value: stamped)
                 }
-            }.padding(.top, 18)
-            if let footnote {
-                Divider().padding(.vertical, 16)
-                Label(footnote, systemImage: "bell").font(.subheadline).foregroundStyle(SetupTheme.ink)
-            }
+            }.padding(.top, 44)
+            VStack(alignment: .leading, spacing: 10) {
+                AppSectionTitle(title: "Your weekly question")
+                Text(focus.question).font(.headline).foregroundStyle(Daybook.ink)
+                Text("Add this to Progress to reflect on your week whenever you’re ready.")
+                    .font(.subheadline).foregroundStyle(Daybook.muted)
+            }.padding(.top, SetupSpacing.section)
         }
-        .accessibilityElement(children: .combine)
-        .task {
-            let total = pattern.filter { $0 }.count
-            guard animated else { revealed = total; return }
+        .onAppear { stamped = true }
+    }
+}
+
+/// A self-contained sample. Replaying the checkmarks never writes to the journal.
+struct SetupWeekCard: View {
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var revealed = 0
+    @State private var replay = 0
+    private let days = ["M", "T", "W", "T", "F", "S", "S"]
+    private let sampleDays = [0, 1, 3, 4, 6]
+
+    var body: some View {
+        Button { replay += 1 } label: {
+            SetupCard {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
+                    Text("This week").font(.headline)
+                    Text("Example").font(.caption2.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(Daybook.sage, in: Capsule())
+                    if !typeSize.isAccessibilitySize { Spacer() }
+                    Text("\(revealed) of \(sampleDays.count) logged")
+                        .font(.footnote.weight(.medium)).foregroundStyle(SetupTheme.muted)
+                        .contentTransition(.numericText())
+                }
+                HStack(spacing: 0) {
+                    ForEach(days.indices, id: \.self) { index in
+                        VStack(spacing: 10) {
+                            Text(days[index]).font(.caption.weight(.medium)).foregroundStyle(SetupTheme.muted)
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            mark(index)
+                        }.frame(maxWidth: .infinity)
+                    }
+                }.padding(.top, 18)
+                Divider().padding(.vertical, 16)
+                Label("Next · BPC-157, tomorrow at 8:00", systemImage: "bell").font(.subheadline)
+            }.foregroundStyle(SetupTheme.ink)
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier("setup.example.try")
+        .accessibilityLabel("Example week. Five of five logged. Next example, BPC-157 tomorrow at eight.")
+        .accessibilityHint("Replay the example")
+        .sensoryFeedback(.selection, trigger: replay)
+        .task(id: replay) {
+            guard !reduceMotion else { revealed = sampleDays.count; return }
             revealed = 0
-            try? await Task.sleep(for: .seconds(0.4))
-            for count in 1...max(1, total) {
-                try? await Task.sleep(for: .seconds(0.28))
+            for count in 1...sampleDays.count {
+                do { try await Task.sleep(for: .seconds(count == 1 ? 0.45 : 0.25)) }
+                catch { return }
                 withAnimation(DaybookMotion.out(0.22)) { revealed = count }
             }
         }
     }
 
-    @ViewBuilder private func dot(_ index: Int) -> some View {
-        let order = pattern.prefix(index + 1).filter { $0 }.count
-        let done = pattern[index] && order <= revealed
+    private func mark(_ index: Int) -> some View {
         ZStack {
-            if pattern[index] {
-                Circle().strokeBorder(done || planned ? SetupTheme.ink : SetupTheme.border, lineWidth: 1.5)
-                if planned {
-                    Image(systemName: "syringe.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                } else if done {
+            if let order = sampleDays.firstIndex(of: index) {
+                Circle().strokeBorder(SetupTheme.border, lineWidth: 1.5)
+                if order < revealed {
                     Circle().fill(SetupTheme.ink)
-                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(SetupTheme.inverseInk).transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(SetupTheme.surface).transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             } else {
                 Circle().fill(SetupTheme.border).frame(width: 6, height: 6)
             }
-        }.frame(width: 32, height: 32)
+        }.frame(maxWidth: 32, maxHeight: 32).aspectRatio(1, contentMode: .fit)
     }
 }
 
-/// KFF measured self-reported use and reasons for use, never treatment outcomes.
-struct SetupGLPSurveyView: View {
-    let survey: SetupDraft.GLPSurvey
-    @Environment(\.alongReducedMotion) private var reduceMotion
-    @State private var appeared = false
-    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 76
-
-    private var weightGoal: Bool { survey == .weightGoal }
-    private var statement: String {
-        weightGoal
-            ? "of U.S. adults who had used a GLP-1 said losing weight was one of their reasons."
-            : "of U.S. adults said they were taking a GLP-1 medication at the time of the survey."
-    }
+/// Keep the illustration, heading and detail card aligned across confirmation steps.
+struct SetupSummaryPage<Rows: View>: View {
+    let symbol: String
+    let title: Text
+    let subtitle: String
+    let identifier: String
+    var showsUsageChoice = false
+    @ViewBuilder var rows: () -> Rows
 
     var body: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 24)
-                    Text(weightGoal ? "Why people take GLP-1s" : "GLP-1 use in the U.S.")
-                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    dots.padding(.vertical, 28)
-                    VStack(spacing: 8) {
-                        Text("\(survey.percent)%")
-                            .font(.system(size: min(figureSize, 108), weight: .bold))
-                            .foregroundStyle(Daybook.cobalt)
-                        Text(statement).font(.title3.weight(.medium))
-                    }
+        SetupScrollPage {
+            VStack(spacing: SetupSpacing.section) {
+                SetupRingArtwork(symbol: symbol)
+                SetupHeading(title: title, subtitle: subtitle, centered: true)
                     .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("setup.survey.stat")
-                    Link(destination: URL(string: "https://www.kff.org/public-opinion/kff-health-tracking-poll-prescription-drug-costs-views-on-trump-administration-actions-and-glp-1-use/")!) {
-                        Label {
-                            Text("KFF Health Tracking Poll · Nov 2025")
-                        } icon: {
-                            Image(systemName: "arrow.up.right.square")
-                        }
-                        .font(.footnote.weight(.medium))
-                        .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("setup.survey.source")
-                    Spacer(minLength: 26)
-                    Text(weightGoal
-                         ? "In Along, you can see your weight trend alongside your dose history and check-ins."
-                         : "Keep your dose history and how you feel in one place, ready for your next appointment.")
-                        .font(.body).foregroundStyle(SetupTheme.muted)
-                        .padding(.bottom, 24)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(SetupTheme.ink)
-                .padding(.horizontal, 26)
-                .frame(maxWidth: 500, minHeight: proxy.size.height)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
-    }
-
-    private var dots: some View {
-        VStack(spacing: 6) {
-            ForEach(0..<5, id: \.self) { row in
-                HStack(spacing: 6) {
-                    ForEach(0..<20, id: \.self) { column in
-                        let index = row * 20 + column
-                        Circle()
-                            .fill(index < survey.percent && (reduceMotion || appeared) ? Daybook.cobalt : Daybook.muted.opacity(0.2))
-                            .aspectRatio(1, contentMode: .fit)
-                            .animation(reduceMotion ? nil : DaybookMotion.out(0.2).delay(Double(index) * 0.005), value: appeared)
-                    }
-                }
+                    .accessibilityIdentifier(identifier)
+                VStack(alignment: .leading, spacing: 14) { rows() }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                if showsUsageChoice { UsageAnalyticsToggle() }
             }
         }
-        .frame(maxWidth: 314)
-        .accessibilityHidden(true)
-        .onAppear { appeared = true }
     }
 }
 
-struct SetupRingArtwork: View {
-    var symbol: String
-    @Environment(\.alongReducedMotion) private var reduceMotion
-    @State private var appeared = false
+struct SetupSummaryRow: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    init(_ symbol: String, _ title: String, _ detail: String) {
+        self.symbol = symbol
+        self.title = title
+        self.detail = detail
+    }
+
     var body: some View {
-        ZStack {
-            Circle().stroke(AngularGradient(colors: [Color(red: 0.96, green: 0.84, blue: 0.88), Color(red: 0.84, green: 0.88, blue: 0.97), Color(red: 0.93, green: 0.90, blue: 0.97), Color(red: 0.96, green: 0.84, blue: 0.88)], center: .center), lineWidth: 26)
-            Circle().fill(SetupTheme.surface).padding(13)
-            Image(systemName: symbol).font(.system(size: 64, weight: .thin)).foregroundStyle(SetupTheme.ink)
-                .scaleEffect(reduceMotion || appeared ? 1 : 0.96).opacity(appeared ? 1 : 0)
+        HStack(alignment: .top, spacing: SetupSpacing.row) {
+            SetupIconTile(icon: .symbol(symbol), size: 36).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(SetupTheme.ink)
+                Text(detail).font(.footnote).foregroundStyle(SetupTheme.muted)
+            }.fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 190, height: 190)
-        .accessibilityHidden(true)
-        .onAppear {
-            if reduceMotion { appeared = true }
-            else { withAnimation(DaybookMotion.out(0.32).delay(0.08)) { appeared = true } }
+        .frame(minHeight: 56, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct SetupRingArtwork: View {
+    let symbol: String
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var appeared = false
+
+    var body: some View {
+        let size: CGFloat = typeSize.isAccessibilitySize ? 116 : 184
+        let pink = Color(red: 0.96, green: 0.84, blue: 0.88)
+        let blue = Color(red: 0.84, green: 0.88, blue: 0.97)
+        let lilac = Color(red: 0.93, green: 0.90, blue: 0.97)
+        Circle()
+            .fill(SetupTheme.surface)
+            .overlay {
+                Circle().strokeBorder(
+                    AngularGradient(colors: [pink, blue, lilac, pink], center: .center),
+                    lineWidth: size * 0.12
+                )
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.30, weight: .thin))
+                    .foregroundStyle(SetupTheme.ink)
+                    .scaleEffect(reduceMotion || appeared ? 1 : 0.96)
+                    .opacity(reduceMotion || appeared ? 1 : 0)
+                    .animation(reduceMotion ? nil : DaybookMotion.out(0.32).delay(0.08), value: appeared)
+            }
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+            .onAppear { appeared = true }
+    }
+}
+
+struct FutureLetterEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var text: String
+    @State var remind: Bool
+    let save: (String, Bool) -> Bool
+    @State private var confirmRemoval = false
+    @State private var failed = false
+    var allowRemoval = false
+    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func commit(_ value: String) {
+        if save(value, !value.isEmpty && remind) { dismiss() } else { failed = true }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Dear future me,").font(.title2.bold())
+                    TextField("What would you like to remember?", text: $text, axis: .vertical)
+                        .lineLimit(4...10).font(.body).padding(16).daybookCard(radius: 18)
+                        .accessibilityIdentifier("letter.editor")
+                    Text("\(text.count) / 300").font(.caption.monospacedDigit()).foregroundStyle(Daybook.muted)
+                    Toggle("Show a link on medals I earn", isOn: $remind)
+                        .accessibilityIdentifier("letter.remind")
+                    Text("Your letter stays out of shared reports and notifications. Full journal backups include it.")
+                        .font(.footnote).foregroundStyle(Daybook.muted)
+                    if allowRemoval {
+                        Button("Delete letter", role: .destructive) { confirmRemoval = true }
+                            .frame(minHeight: 44).accessibilityIdentifier("letter.delete")
+                    }
+                    if failed { Text("Couldn’t save the letter. Please try again.").foregroundStyle(.red) }
+                }.padding(22).foregroundStyle(Daybook.ink)
+            }
+            .appBackground().navigationTitle("A letter to yourself").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { commit(trimmed) }
+                        .disabled(!JournalValidation.text(trimmed, limit: 300, required: true) || trimmed.utf8.count > 1200)
+                        .accessibilityIdentifier("letter.save")
+                }
+            }
+            .confirmationDialog("Delete this letter?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+                Button("Delete letter", role: .destructive) { commit("") }
+            }
+        }.alongSheet()
+    }
+}
+
+struct FutureLetterButton: View {
+    @Environment(JournalStore.self) private var store
+    @State private var reading = false
+    var body: some View {
+        if let profile = store.journal.setupProfile, !profile.letter.isEmpty {
+            Button { reading = true } label: {
+                Label("Open my letter", systemImage: "envelope").font(.subheadline.bold())
+                    .foregroundStyle(Daybook.cobalt).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("progress.letter")
+            .sheet(isPresented: $reading) {
+                FutureLetterEditor(text: profile.letter, remind: profile.remindAtMilestones, save: { text, remind in
+                    store.updateJournal { journal in
+                        journal.setupProfile?.setLetter(text)
+                        journal.setupProfile?.remindAtMilestones = remind
+                    }
+                }, allowRemoval: true)
+            }
         }
     }
 }
 
-/// The payoff: the person's own answers arranged as a celebratory Daybook protocol.
 struct SetupPlanView<Referral: View>: View {
     var draft: SetupDraft
+    @Binding var includeReflection: Bool
     var editSchedule: () -> Void
     @ViewBuilder var referral: Referral
     private enum Preview { case today, progress, vault }
@@ -341,29 +441,25 @@ struct SetupPlanView<Referral: View>: View {
 
     var body: some View {
         SetupScrollPage {
-            VStack(spacing: 12) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(Daybook.cobalt)
-                    .frame(width: 52, height: 52)
-                    .background(Daybook.sage, in: Circle())
-                    .overlay(Circle().strokeBorder(Daybook.edge, lineWidth: 0.7))
-                    .accessibilityHidden(true)
-                Text("Your Daybook protocol is ready")
-                    .setupTitleFont()
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Daybook.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Text(goalSubtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(Daybook.muted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: SetupSpacing.row) {
+                DaybookReveal { DaybookArt(motif: .stamp, size: 72) }
+                SetupHeading(title: "Your plan is ready", subtitle: goalSubtitle, centered: true)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
 
+            if let question = draft.showsGoalCalendar ? draft.focus?.question : draft.weeklyQuestion {
+                DaybookReveal {
+                    VStack(alignment: .leading, spacing: 8) {
+                        AppSectionTitle(title: "Your weekly question", trailing: draft.showsGoalCalendar ? nil : "In Progress")
+                        Text(question).font(.headline).foregroundStyle(Daybook.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if draft.showsGoalCalendar {
+                            Toggle("Add to Progress", isOn: $includeReflection)
+                                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                                .accessibilityIdentifier("setup.plan.reflection")
+                        }
+                    }.padding(16).daybookCard(fill: Daybook.sage, raised: false)
+                }.padding(.top, 18)
+            }
             VStack(alignment: .leading, spacing: 12) {
                 AppSectionTitle(title: "Preview your Daybook")
                 AppSegmentedPicker(options: [(Preview.today, "Today", "setup.preview.today"),
@@ -378,9 +474,15 @@ struct SetupPlanView<Referral: View>: View {
             }
             .padding(.top, 18)
 
+            if draft.firstPage != nil || !draft.letter.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if draft.firstPage != nil { Label("First entry ready for Notes", systemImage: "book.closed") }
+                    if !draft.letter.isEmpty { Label("Personal note ready in Progress", systemImage: "envelope") }
+                }.font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink).padding(.top, 16)
+            }
             if !draft.obstacles.isEmpty {
                 SetupCard {
-                    Text("Built around what gets in your way").font(.headline).foregroundStyle(SetupTheme.ink)
+                    Text("What you wanted help with").font(.headline).foregroundStyle(SetupTheme.ink)
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(SetupObstacle.allCases.filter(draft.obstacles.contains)) { obstacle in
                             HStack(alignment: .top, spacing: 10) {
@@ -575,10 +677,8 @@ struct SetupPlanView<Referral: View>: View {
     }
 
     private var goalSubtitle: String {
-        if let goal = draft.primaryGoal {
-            return "\(goal.ambition) starts with a calm, steady routine."
-        }
-        return "A calm, steady routine starts with your first entry."
+        if let horizon = draft.horizon { return horizon.plan }
+        return draft.compounds.isEmpty ? "Your Daybook is ready for your first entry." : summary
     }
 
     private var summary: String {
@@ -593,8 +693,8 @@ struct SetupPlanView<Referral: View>: View {
         switch obstacle {
         case .forgetting: draft.remindersRequested == true ? draft.reminderSummary : "Reminders, whenever you turn them on"
         case .schedules: "Each peptide on its own schedule"
-        case .tracking: "A one-tap log: peptide, amount and time"
-        case .response: "A quick note with any dose"
+        case .tracking: "A one-tap log with the time you recorded"
+        case .response: "Check-ins for mood, energy and symptoms"
         case .progress: draft.tracksWeightGoal ? "Your weight trend alongside every dose" : "A full history you can look back on"
         }
     }
