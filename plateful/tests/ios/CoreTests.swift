@@ -580,6 +580,21 @@ import Foundation
         expect(!setup.canContinue(at: .birthday, now: now) && !setup.isAdult(now: now), "Under-18s cannot continue")
         setup.birthDate = calendar.date(byAdding: .year, value: -30, to: now)!
         expect(setup.canContinue(at: .birthday, now: now), "Adults can continue")
+        do {
+            var draft = SetupDraft()
+            let eighteen = Calendar.current.date(byAdding: .year, value: -18, to: now)!
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: eighteen)!
+            expect(SetupDraft.adultAge(for: tomorrow, now: now) == nil, "One day before turning 18 is too early")
+            expect(!draft.confirmAge(18, birthday: tomorrow, now: now), "An incorrect age cannot bypass eligibility")
+            expect(!draft.confirmAge(17, birthday: eighteen, now: now) && !draft.confirmedAdult, "A stale confirmation must be repeated")
+            expect(SetupDraft.adultAge(for: eighteen, now: now) == 18, "Eligible on the 18th birthday")
+            expect(draft.confirmAge(18, birthday: eighteen, now: now), "The confirmed age matches the selected date")
+            let restored = try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(draft))
+            expect(restored.canContinue(at: .birthday) && restored.birthDate == nil, "Only eligibility survives a relaunch")
+            draft.birthDate = tomorrow
+            expect(!draft.isAdult(now: now), "A legacy underage date takes precedence over any saved confirmation")
+            expect(draft.confirmAge(18, birthday: eighteen, now: now) && draft.birthDate == nil, "Correcting a legacy date retains only eligibility")
+        }
         setup.toggleCompound("BPC-157"); setup.toggleCompound("bpc-157")
         expect(setup.compounds.isEmpty, "Compound toggles are case-insensitive")
         setup.toggleCompound("BPC-157"); setup.toggleCompound("TB-500"); setup.toggleCompound("GHK-Cu")

@@ -66,7 +66,7 @@ extension SetupStep {
         case .source: "Where did you hear about us"
         case .showcase: "Know what you took"
         case .pinMap: "Pin site body map"
-        case .birthday: "Date of birth"
+        case .birthday: "Birthday and age confirmation"
         case .weight: "Current weight (weight goals only)"
         case .target: "Goal weight (weight goals only)"
         case .commitment: "Consistency"

@@ -490,14 +490,29 @@ struct SetupDraft: Codable, Equatable {
 
     // MARK: Derived values
 
-    func age(now: Date = .now) -> Int? {
-        guard let birthDate, birthDate <= now else { return nil }
-        return Calendar.current.dateComponents([.year], from: birthDate, to: now).year
+    static func age(for birthday: Date, now: Date = .now, calendar: Calendar = .current) -> Int? {
+        let day = calendar.startOfDay(for: birthday)
+        let today = calendar.startOfDay(for: now)
+        guard day <= today else { return nil }
+        return calendar.dateComponents([.year], from: day, to: today).year
+    }
+
+    static func adultAge(for birthday: Date, now: Date = .now) -> Int? {
+        guard let years = age(for: birthday, now: now), (18...110).contains(years) else { return nil }
+        return years
     }
 
     func isAdult(now: Date = .now) -> Bool {
-        guard birthDate != nil else { return confirmedAdult }
-        return (18...110).contains(age(now: now) ?? 0)
+        guard let birthDate else { return confirmedAdult }
+        return Self.adultAge(for: birthDate, now: now) != nil
+    }
+
+    /// Only the explicit confirmation survives setup. Recheck on tap, including across midnight.
+    mutating func confirmAge(_ years: Int, birthday: Date, now: Date = .now) -> Bool {
+        guard Self.adultAge(for: birthday, now: now) == years else { return false }
+        birthDate = nil
+        confirmedAdult = true
+        return true
     }
 
     var weightUnit: WeightUnit { usesMetric ? .kg : .lb }

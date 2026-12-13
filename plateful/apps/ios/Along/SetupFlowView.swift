@@ -22,6 +22,9 @@ struct SetupFlowView: View {
     @State private var accountEmail = ""
     @State private var accountPassword = ""
     @State private var showPassword = false
+    // Never write the picker value to the resumable setup draft.
+    @State private var birthday: Date?
+    @State private var ageToConfirm: Int?
     @State private var typingWeight: WeightTarget?
     /// Rebuilds the ruler after a stepper or typed change so it shows the new value.
     @State private var rulerRevision = 0
@@ -54,6 +57,16 @@ struct SetupFlowView: View {
         .tint(Daybook.cobalt)
         .sheet(isPresented: $showBackup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
         .sheet(isPresented: $showLocalData) { LocalDataView() }
+        .sheet(isPresented: Binding(get: { ageToConfirm != nil }, set: { if !$0 { ageToConfirm = nil } })) {
+            if let years = ageToConfirm {
+                SetupAgeConfirmation(years: years, cancel: { ageToConfirm = nil }) {
+                    ageToConfirm = nil
+                    guard step == .birthday, let birthday,
+                          store.setup.confirmAge(years, birthday: birthday) else { return }
+                    advance()
+                }
+            }
+        }
         .sheet(item: $typingWeight) { target in
             SetupWeightEntrySheet(title: target.title, unit: draft.weightUnit,
                                   current: draft.weightUnit.display(draft[keyPath: target.path])) { value in
@@ -167,11 +180,8 @@ struct SetupFlowView: View {
         case .welcome:
             return FooterAction(title: "Set up my tracker") { startSetup(quick: true) }
         case .birthday:
-            if draft.birthDate != nil { return FooterAction(title: "Confirm date of birth", enabled: draft.isAdult(), action: advance) }
-            return FooterAction(title: "I’m 18 or older") {
-                store.setup.confirmedAdult = true
-                advance()
-            }
+            let age = birthday.flatMap { SetupDraft.adultAge(for: $0) }
+            return FooterAction(title: "Continue", enabled: age != nil) { ageToConfirm = age }
         case .source: return FooterAction(title: draft.heardFrom == nil ? "Skip" : "Continue", action: advance)
         case .obstacles: return FooterAction(title: draft.obstacles.isEmpty ? "Skip" : "Continue", action: advance)
         case .commitment: return FooterAction(title: "Continue", action: advance)
@@ -510,29 +520,32 @@ struct SetupFlowView: View {
         }
     }
 
-    @ViewBuilder private var birthdayScreen: some View {
-        if let savedBirthday = draft.birthDate {
-            legacyBirthdayPicker(savedBirthday)
-        } else {
-            SetupQuestionPage(title: "Are you 18 or older?", subtitle: "Along is for adults. Confirm your age to set up your tracker.") {
-                SetupIconTile(icon: .symbol("person.crop.circle"), size: 64)
-            }
-        }
-    }
-
-    private func legacyBirthdayPicker(_ savedBirthday: Date) -> some View {
-        SetupQuestionPage(title: "When were you born?", subtitle: "Along is for adults aged 18 and over.") {
-            DatePicker("Date of birth", selection: Binding(get: { draft.birthDate ?? savedBirthday }, set: { store.setup.birthDate = $0 }), in: Self.birthRange, displayedComponents: .date)
+    private var birthdayScreen: some View {
+        SetupScrollPage {
+            SetupHeading(title: "When’s your birthday?", subtitle: "Along is for adults 18 and older. We use your birthday to check your age, then discard it.")
+                .padding(.top, 16)
+            Text("Birthday").font(.subheadline).foregroundStyle(SetupTheme.muted)
+                .padding(.top, 24).padding(.bottom, 8)
+            Text(birthday?.formatted(date: .long, time: .omitted) ?? "")
+                .font(.body).foregroundStyle(SetupTheme.ink)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .background(SetupTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(SetupTheme.border))
+                .accessibilityIdentifier("setup.birthday.value")
+            let range = Self.birthRange
+            DatePicker("Birthday", selection: Binding(get: { birthday ?? range.upperBound }, set: { birthday = $0 }),
+                       in: range, displayedComponents: .date)
                 .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
                 .accessibilityIdentifier("setup.birthday")
-            Group {
-                if let age = draft.age(), draft.isAdult() {
-                    Text("You’re \(age)").foregroundStyle(SetupTheme.muted)
-                } else {
-                    Text("You need to be 18 or older to use Along.").foregroundStyle(SetupTheme.highlight)
-                }
-            }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).contentTransition(.numericText())
+            if let birthday, SetupDraft.adultAge(for: birthday) == nil {
+                Text("You need to be 18 or older to use Along.")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(SetupTheme.ink)
+                    .accessibilityIdentifier("setup.birthday.ineligible")
+            }
         }
+        .onAppear { if birthday == nil { birthday = draft.birthDate } }
+        .onDisappear { birthday = nil }
     }
 
     private static var birthRange: ClosedRange<Date> {
@@ -1188,6 +1201,42 @@ private struct SetupWeightEntrySheet: View {
         }
         .alongSheet(detents: [.medium, .large])
         .onAppear { focused = true }
+    }
+}
+
+private struct SetupAgeConfirmation: View {
+    let years: Int
+    let cancel: () -> Void
+    let confirm: () -> Void
+    @State private var height: CGFloat = 296
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Button(action: cancel) {
+                    Image(systemName: "xmark").font(.subheadline.bold())
+                        .frame(width: 36, height: 36).background(Daybook.sage, in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Circle())
+                }
+                .foregroundStyle(SetupTheme.ink)
+                .accessibilityLabel("Close").accessibilityIdentifier("setup.age.close")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                Text("Are you \(years) years old?")
+                    .font(.title2.bold()).foregroundStyle(SetupTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("setup.age.question")
+                Text("Please confirm your age to continue using Along.")
+                    .font(.body).foregroundStyle(SetupTheme.muted)
+                    .padding(.bottom, 12)
+                SetupPrimaryButton(title: "Yes, I confirm", identifier: "setup.age.confirm", action: confirm)
+                SetupTextButton(title: "No, I entered the wrong birthday", identifier: "setup.age.edit", action: cancel)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .alongSheet(detents: [.height(height)])
     }
 }
 

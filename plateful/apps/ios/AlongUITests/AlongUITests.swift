@@ -122,11 +122,25 @@ final class AlongUITests: XCTestCase {
         }
     }
 
-    /// Answers whatever the current screen asks, then continues. Wheels, rulers
-    /// and the date picker keep their valid defaults.
+    private func chooseBirthday(age: Int) {
+        let year = app.pickerWheels.element(boundBy: 2)
+        XCTAssertTrue(year.waitForExistence(timeout: 5))
+        reveal(year)
+        year.adjust(toPickerWheelValue: String(Calendar.current.component(.year, from: Date()) - age))
+    }
+
+    private func confirmBirthday() {
+        chooseBirthday(age: 30)
+        tap("setup.continue")
+        XCTAssertTrue(app.buttons["setup.age.confirm"].waitForExistence(timeout: 5))
+        tap("setup.age.confirm")
+    }
+
+    /// Answers whatever the current screen asks, then continues.
     private func answerAndContinue(_ step: String) {
         switch step {
         case "welcome": tap("setup.guided"); return
+        case "birthday": confirmBirthday(); return
         case "experience": selectIfPresent("setup.experience.planning")
         case "goals": selectIfPresent("setup.goal.recovery")
         case "source": selectIfPresent("setup.source.tiktok")
@@ -534,15 +548,45 @@ final class AlongUITests: XCTestCase {
         }
     }
 
+    func testBirthdayRequiresAnAdultAndExplicitConfirmation() {
+        launchSandbox()
+        tap("setup.continue")
+        assertSetupStep("birthday")
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
+        chooseBirthday(age: 17)
+        XCTAssertTrue(element("setup.birthday.ineligible").waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
+        chooseBirthday(age: 30)
+        capture("birthday-selected")
+        tap("setup.continue")
+        XCTAssertTrue(element("setup.age.question").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("setup.age.question").label.contains("30"))
+        capture("birthday-confirm")
+        tap("setup.age.edit")
+        assertSetupStep("birthday")
+        XCTAssertTrue(app.buttons["setup.continue"].isEnabled)
+        chooseBirthday(age: 31)
+        tap("setup.continue")
+        XCTAssertTrue(element("setup.age.question").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("setup.age.question").label.contains("31"))
+        tap("setup.age.close")
+        app.terminate()
+        launchSandbox(reset: false)
+        assertSetupStep("birthday")
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled, "Unconfirmed birthdays must not persist")
+        confirmBirthday()
+        assertSetupStep("compounds")
+    }
+
     func testQuickSetupReviewsAWeeklyScheduleBeforeAccount() {
         launchSandbox()
         assertSetupStep("welcome")
         capture("setup-quick-welcome")
         tap("setup.continue")
         assertSetupStep("birthday")
-        XCTAssertEqual(app.buttons["setup.continue"].label, "I’m 18 or older")
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
         capture("setup-quick-age")
-        tap("setup.continue")
+        confirmBirthday()
         assertSetupStep("compounds")
         tap("setup.compound.BPC-157")
         capture("setup-quick-compounds")
@@ -587,7 +631,7 @@ final class AlongUITests: XCTestCase {
         launchSandbox(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "--dark-review"])
         tap("setup.continue")
         assertSetupStep("birthday")
-        tap("setup.continue")
+        confirmBirthday()
         assertSetupStep("compounds")
         XCTAssertEqual(app.buttons["setup.continue"].label, "Add a peptide later")
         tap("setup.continue")
