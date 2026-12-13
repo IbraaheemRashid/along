@@ -2,6 +2,12 @@
 
 Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
 
+## Returning accounts, 13 December 2026
+
+People can sign in from Welcome, the account step, Profile and the membership screen in a configured build. Returning email sign-in keeps its inputs separate from account creation at checkout. Local builds offer backup restore without collecting a password.
+
+The repository checks and Debug simulator build passed. All three targeted iPhone 17 Pro UI tests passed. They covered the account step, access to backup restore from Welcome and Profile, and password recovery and email sign-in with a disposable Auth emulator account without unlocking paid access. Live accounts still need the private GoogleService-Info.plist and a regenerated Xcode project. Apple and Google sign-in and live sync were not exercised.
+
 ## Guided onboarding review, 13 December 2026
 
 Guided setup now has up to 22 screens. Quick setup has up to nine. The welcome screen explains the membership requirement. The larger animated phone sits above the new welcome headline. A replayable example week leaves the journal unchanged. The calendar and privacy shield use the original ring artwork. An everyday goal can become a weekly question in Progress. People with a weight target can opt in on the plan preview. People who skip the target can opt in on the reflection screen. The person can choose a first entry for Notes and keep a separate letter to open later. The letter stays out of shared reports and notifications. Full backups include it. A link from earned medals is opt-in. The old survey and attribution screens are retired, and saved drafts can still be opened.

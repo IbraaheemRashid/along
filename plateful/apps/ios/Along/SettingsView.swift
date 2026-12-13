@@ -169,8 +169,10 @@ struct SettingsView: View {
                 .buttonStyle(SetupPressStyle())
                 .accessibilityIdentifier("settings.account")
                 SettingsDivider()
-            } else if auth.isConfigured {
-                SettingsRow(title: "Sign in", detail: "Back up your protocol across devices", symbol: "person.crop.circle") {
+            } else {
+                SettingsRow(title: auth.isConfigured ? "Sign in" : "Sign in or restore",
+                            detail: auth.isConfigured ? "Open your Along account" : "Restore a journal from a backup file",
+                            symbol: "person.crop.circle") {
                     showSignIn = true
                 }
                 .accessibilityIdentifier("settings.sign-in")

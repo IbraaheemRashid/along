@@ -327,7 +327,7 @@ struct SetupSummaryRow: View {
     }
 }
 
-private struct SetupRingArtwork: View {
+struct SetupRingArtwork: View {
     let symbol: String
     @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize

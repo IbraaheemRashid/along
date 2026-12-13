@@ -985,6 +985,23 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("paywall")
     }
 
+    func testSignInFromAccountStepAndProfile() {
+        launchSandbox(arguments: ["--setup-step", "account"])
+        assertSetupStep("account")
+        tap("setup.sign-in")
+        XCTAssertTrue(element("setup.sign-in.unavailable").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.secureTextFields["setup.sign-in.password.field"].exists)
+        tap("setup.sign-in.close")
+        assertSetupStep("account")
+        app.terminate()
+        launchSandbox(arguments: ["--setup-complete"])
+        openSettings()
+        tap("settings.sign-in")
+        XCTAssertTrue(element("setup.sign-in.unavailable").waitForExistence(timeout: 5))
+        tap("setup.restore-backup")
+        XCTAssertTrue(app.navigationBars["Backup & restore"].waitForExistence(timeout: 5))
+    }
+
     func testWelcomeSignInSheetExplainsAccountsAndOffersRestore() {
         launchSandbox()
         assertSetupStep("welcome")

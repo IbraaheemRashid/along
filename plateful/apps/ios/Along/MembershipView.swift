@@ -68,6 +68,8 @@ struct MembershipLegalLinks: View {
 }
 
 struct MembershipView: View {
+    @Environment(AuthStore.self) private var auth
+    @State private var showSignIn = false
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(JournalStore.self) private var store
     @Environment(BillingStore.self) private var billing
@@ -98,6 +100,13 @@ struct MembershipView: View {
                         MembershipDisclosure(plan: plan)
                     }
                     BillingAvailabilityView()
+                    if !canClose && auth.isConfigured && !auth.isSignedIn {
+                        SetupTextButton(title: "Sign in to an existing account", identifier: "membership.sign-in") {
+                            showSignIn = true
+                        }
+                        .disabled(billing.isBusy)
+                        .sheet(isPresented: $showSignIn) { SetupSignInSheet(restoreBackup: nil) }
+                    }
                     VStack(spacing: 4) {
                         Button(billing.isBusy ? "Please wait…" : "Restore purchases") { Task { await billing.restore() } }
                             .font(.subheadline.weight(.medium))

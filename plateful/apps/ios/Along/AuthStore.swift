@@ -213,13 +213,17 @@ struct AlongUser: Equatable {
             message = "Your email and password from setup are needed to create the account. Go back one step and enter them again."
             return nil
         }
-        return await submitEmailSignIn(allowAccountCreation: true)
+        return await authenticate(email: emailDraft, password: passwordDraft, allowAccountCreation: true)
     }
 
-    @discardableResult func submitEmailSignIn(allowAccountCreation: Bool = false) async -> String? {
+    /// An existing-account attempt must never replace the credentials staged for checkout.
+    func signInWithEmail(_ email: String, password: String) async -> String? {
+        await authenticate(email: email, password: password, allowAccountCreation: false)
+    }
+
+    private func authenticate(email address: String, password: String, allowAccountCreation: Bool) async -> String? {
         guard !isBusy else { return nil }
-        let email = emailDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let password = passwordDraft
+        let email = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isConfigured else {
             message = "Add GoogleService-Info.plist from Firebase to enable accounts."
             return nil

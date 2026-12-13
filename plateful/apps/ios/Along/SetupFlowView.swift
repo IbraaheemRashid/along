@@ -15,6 +15,7 @@ struct SetupFlowView: View {
     @State private var showBackup = false
     @State private var showLocalData = false
     @State private var showSignIn = false
+    @State private var restoreAfterSignIn = false
     @State private var requestingReminders = false
     @State private var reminderError: String?
     @State private var completingPurchase = false
@@ -74,16 +75,20 @@ struct SetupFlowView: View {
                 setWeight(value, at: target.path)
             }
         }
-        .sheet(isPresented: $showSignIn) {
-            SetupSignInSheet(
-                restoreBackup: {
-                    showSignIn = false
-                    Task { try? await Task.sleep(for: .seconds(0.4)); showBackup = true }
-                },
-                onSignedIn: {
-                    showSignIn = false
-                }
-            )
+        .sheet(isPresented: $showSignIn, onDismiss: {
+            guard restoreAfterSignIn else { return }
+            restoreAfterSignIn = false
+            showBackup = true
+        }) {
+            let source = store
+            let submitted = draft
+            SetupSignInSheet(restoreBackup: {
+                restoreAfterSignIn = true
+                showSignIn = false
+            }, onSignedIn: {
+                guard submitted.step == .account, let id = auth.user?.id else { return }
+                Task { await finishAccountSignIn(id: id, submitted: submitted, source: source) }
+            })
         }
         .onChange(of: billing.isEntitled) { _, entitled in
             if entitled && step == .paywall {
@@ -228,6 +233,17 @@ struct SetupFlowView: View {
         store.setup.accountEmail = trimmed
     }
 
+    private var signInLink: some View {
+        Button { showSignIn = true } label: {
+            Text("\(Text("Already have an account? ").foregroundStyle(SetupTheme.muted))\(Text("Sign in").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("setup.sign-in")
+        .disabled(auth.isBusy)
+    }
+
     @ViewBuilder private var footerAccessory: some View {
         switch step {
         case .welcome:
@@ -238,14 +254,13 @@ struct SetupFlowView: View {
             if auth.isSignedIn {
                 SignedInSetupActions()
             } else {
-                Button { showSignIn = true } label: {
-                    Text("\(Text("Already have an account? ").foregroundStyle(SetupTheme.muted))\(Text("Sign in").fontWeight(.semibold).foregroundStyle(SetupTheme.ink))")
-                        .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
-                }.accessibilityIdentifier("setup.sign-in")
+                signInLink
             }
             if store.hasPersonalRecords {
                 SetupTextButton(title: "Your data & reminders", identifier: "setup.local-data") { showLocalData = true }
             }
+        case .account where !auth.isSignedIn:
+            signInLink
         case .target:
             SetupTextButton(title: "Track without a target", identifier: "setup.target.skip") {
                 goForward(keepTarget: false)
@@ -383,13 +398,13 @@ struct SetupFlowView: View {
                 SetupSummaryPage(
                     symbol: "book.closed",
                     title: Text("Keep your journal\non this iPhone"),
-                    subtitle: "Sign-in is unavailable in this build.",
+                    subtitle: "This build saves your journal locally.",
                     identifier: "setup.local-journal"
                 ) {
-                    SetupSummaryRow("iphone", "Local storage", "Your journal is saved on this iPhone.")
+                    SetupSummaryRow("iphone", "On this iPhone", "You can continue without creating an account.")
                     Divider()
-                    SetupSummaryRow("arrow.up.doc", "Moving to a new phone?",
-                                    "Export a backup from Settings and restore it on your new phone.")
+                    SetupSummaryRow("arrow.up.doc", "Have a backup?",
+                                    "Open Sign in to restore a journal from a backup file.")
                 }
             }
         case .paywall: paywallScreen
@@ -399,14 +414,14 @@ struct SetupFlowView: View {
     private var accountScreen: some View {
         SetupScrollPage {
             SetupHeading(
-                title: billing.isEntitled ? "Connect your journal" : "Save your protocol",
-                subtitle: billing.isEntitled ? "Your membership is active. Confirm your account to open your journal." : "Use your account to keep a backup and open your journal on another device."
+                title: auth.isSignedIn ? "Your account" : billing.isEntitled ? "Connect your journal" : "Create your account",
+                subtitle: auth.isSignedIn ? "Your journal is linked to this account." : billing.isEntitled ? "Your membership is active. Confirm your account to open your journal." : "Use your account to back up your journal and open it on another device."
             )
             VStack(spacing: 12) {
-                AlongFormField(text: $accountEmail, kind: .email, placeholder: "Email", identifier: "setup.account.email") {
-                    fieldFocused = false
-                }
                 if !auth.isSignedIn {
+                    AlongFormField(text: $accountEmail, kind: .email, placeholder: "Email", identifier: "setup.account.email") {
+                        fieldFocused = false
+                    }
                     HStack(spacing: 4) {
                         SetupPasswordField(text: $accountPassword, revealed: showPassword, placeholder: "Password") {
                             let action = accountAction
@@ -1145,7 +1160,12 @@ struct SetupFlowView: View {
     private func continueWithProvider(_ signIn: () async -> String?) async {
         let source = store
         let submitted = source.setup
-        guard let id = await signIn(), let user = auth.user, user.id == id else { return }
+        guard let id = await signIn() else { return }
+        await finishAccountSignIn(id: id, submitted: submitted, source: source)
+    }
+
+    private func finishAccountSignIn(id: String, submitted: SetupDraft, source: JournalStore) async {
+        guard let user = auth.user, user.id == id else { return }
         let destination: JournalStore
         if let profiles = auth.journals {
             guard let selected = await profiles.continueSetup(submitted, from: source, userID: user.id) else { return }

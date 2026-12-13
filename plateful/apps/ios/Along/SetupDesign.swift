@@ -535,10 +535,17 @@ struct SetupSignInSheet: View {
             ScrollView {
                 VStack(spacing: 12) {
                     if !auth.isConfigured {
-                        Text(restoreBackup == nil ? "Account sign-in is unavailable in this build." : "This build keeps journals on this iPhone. You can restore an exported Along backup here.")
-                            .multilineTextAlignment(.center)
+                        SetupRingArtwork(symbol: "person.crop.circle")
+                            .padding(.bottom, 12)
+                        SetupHeading(title: "Sign-in is unavailable", subtitle: restoreBackup == nil
+                                     ? "Accounts aren’t connected in this build. You can still open your journal on this iPhone."
+                                     : "Accounts aren’t connected in this build. If you have an Along backup, you can restore it on this iPhone.",
+                                     centered: true)
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("setup.sign-in.unavailable")
                     } else {
+                        SetupHeading(title: "Welcome back", subtitle: "Sign in to open your Along journal.", centered: true)
+                            .padding(.bottom, 12)
                         Button {
                             Task {
                                 if let id = await auth.signInWithApple(), auth.user?.id == id { onSignedIn?(); dismiss() }
@@ -577,7 +584,7 @@ struct SetupSignInSheet: View {
                                     .frame(maxWidth: .infinity, minHeight: 48)
                                     .background(Daybook.cobalt, in: Capsule())
                             }
-                            .disabled(auth.isBusy)
+                            .disabled(auth.isBusy || !SetupDraft.validEmail(email.trimmingCharacters(in: .whitespacesAndNewlines)) || password.count < 6)
                             .accessibilityIdentifier("setup.sign-in.email.submit")
                             Button("Forgot password?") {
                                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -606,7 +613,6 @@ struct SetupSignInSheet: View {
             }
         }
         .background(Daybook.paper)
-        .ignoresSafeArea(.keyboard)
         .alongKeyboardDismiss()
         .presentationDetents([.large])
         .presentationCornerRadius(32)
@@ -619,9 +625,9 @@ struct SetupSignInSheet: View {
 
     private func submitEmail() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        auth.stageOnboardingCredentials(email: email, password: password)
-        Task {
-            if let id = await auth.submitEmailSignIn(), auth.user?.id == id { onSignedIn?(); dismiss() }
+        guard auth.isConfigured, !auth.isBusy else { return }
+        Task { [email, password] in
+            if let id = await auth.signInWithEmail(email, password: password), auth.user?.id == id { onSignedIn?(); dismiss() }
         }
     }
 
