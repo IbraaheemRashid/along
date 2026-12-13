@@ -142,7 +142,9 @@ final class AlongUITests: XCTestCase {
         case "welcome": tap("setup.guided"); return
         case "birthday": confirmBirthday(); return
         case "experience": selectIfPresent("setup.experience.planning")
-        case "goals": selectIfPresent("setup.goal.recovery")
+        case "goals":
+            selectIfPresent("setup.goal.weightLoss")
+            selectIfPresent("setup.goal.recovery")
         case "source": selectIfPresent("setup.source.tiktok")
         case "compounds": selectIfPresent("setup.compound.BPC-157")
         case "frequency": selectIfPresent("setup.frequency.fewPerWeek")
@@ -488,7 +490,9 @@ final class AlongUITests: XCTestCase {
     }
 
     func testEverySetupScreenHasReviewScreenshots() {
-        for (index, step) in (setupOrder + ["plan", "account", "paywall"]).enumerated() {
+        var screens = setupOrder + ["plan", "account", "paywall"]
+        screens.insert("glpSurvey", at: screens.firstIndex(of: "frequency")!)
+        for (index, step) in screens.enumerated() {
             if index > 0 { app.terminate() }
             launchSandbox(arguments: ["--setup-step", step])
             assertSetupStep(step)
@@ -576,6 +580,24 @@ final class AlongUITests: XCTestCase {
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled, "Unconfirmed birthdays must not persist")
         confirmBirthday()
         assertSetupStep("compounds")
+    }
+
+    func testQuickSetupShowsGLPUseWithoutAssumingWeightLoss() {
+        launchSandbox()
+        tap("setup.continue")
+        assertSetupStep("birthday")
+        confirmBirthday()
+        assertSetupStep("compounds")
+        tap("setup.compound.Semaglutide")
+        tap("setup.continue")
+        assertSetupStep("glpSurvey")
+        XCTAssertTrue(element("setup.survey.stat").label.contains("12%"))
+        capture("setup-glp-use")
+        tap("setup.back")
+        assertSetupStep("compounds")
+        tap("setup.compound.Semaglutide")
+        tap("setup.continue")
+        assertSetupStep("plan")
     }
 
     func testQuickSetupReviewsAWeeklyScheduleBeforeAccount() {
@@ -925,6 +947,10 @@ final class AlongUITests: XCTestCase {
         let custom = app.buttons["setup.compound.My blend"]
         XCTAssertTrue(custom.waitForExistence(timeout: 5) && custom.isSelected, "A custom peptide can be added from search")
         capture("setup-compounds-custom")
+        tap("setup.continue")
+        assertSetupStep("glpSurvey")
+        XCTAssertTrue(element("setup.survey.stat").label.contains("62%"))
+        XCTAssertTrue(element("setup.survey.source").exists)
         tap("setup.continue")
         assertSetupStep("frequency")
     }

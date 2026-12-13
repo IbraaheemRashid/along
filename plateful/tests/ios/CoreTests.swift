@@ -508,6 +508,31 @@ import Foundation
                && setup.step(after: .account) == .paywall, "Retired steps are skipped and plan advances cleanly to account then paywall")
         expect(setup.step(after: .referral) == .plan, "A draft saved on a retired screen moves forward")
         do {
+            var survey = SetupDraft()
+            survey.compounds = ["BPC-157", "Custom GLP-1 blend"]
+            expect(survey.glpSurvey == nil && survey.step(after: .compounds) == .frequency, "Unrelated or unknown entries skip GLP-1 survey context")
+            survey.toggleCompound("Tirzepatide")
+            expect(survey.step(after: .compounds) == .glpSurvey && survey.step(before: .frequency) == .glpSurvey, "GLP-1 context follows the picker in both directions")
+            expect(survey.glpSurvey == .currentUse && survey.glpSurvey?.percent == 12, "No weight goal is inferred from a GLP-1")
+            survey.goals = [.weightLoss]
+            survey.weightKg = 80
+            survey.targetKg = 75
+            expect(survey.glpSurvey == .currentUse, "A default target cannot choose the weight statistic")
+            survey.hasChosenTarget = true
+            expect(survey.glpSurvey == .weightGoal && survey.glpSurvey?.percent == 62, "The weight figure combines both KFF groups who cited weight loss")
+            survey.targetKg = 80
+            expect(survey.glpSurvey == .currentUse, "Maintenance avoids weight-loss framing")
+            survey.targetKg = 75
+            survey.quickSetup = true
+            survey.compounds = ["ozempic"]
+            expect(survey.glpSurvey == .currentUse && survey.steps.contains(.glpSurvey), "Quick setup recognises exact brand names and ignores earlier guided answers")
+            survey.step = .glpSurvey
+            let restored = try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(survey))
+            expect(restored.step == .glpSurvey && restored.step(after: .glpSurvey) == .frequency, "The survey resumes and continues to schedule setup")
+            survey.compounds = []
+            expect(!survey.steps.contains(.glpSurvey) && survey.step(after: .glpSurvey) == .plan, "Removing a selection skips the survey and empty schedule")
+        }
+        do {
             var quick = SetupDraft()
             quick.quickSetup = true
             expect(quick.steps == [.welcome, .birthday, .compounds, .plan, .account, .paywall], "A new journal with no peptides has no schedule, reminder or history questions")

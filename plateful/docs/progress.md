@@ -392,3 +392,11 @@ Verification on iPhone 17 Pro simulator, iOS 26.3
 - The date stays in the current view. After confirmation, the draft stores only adult eligibility. Cancelling the sheet returns to the selected date. Leaving the step clears the selection. Older drafts with a saved birthday can still be opened and the date is removed on confirmation.
 - The full check script passed, including 350 core checks. Debug builds for Along and the widget passed. On the iPhone 17 Pro simulator with iOS 26.3, verified underage blocking, correcting a date and continuing after confirmation. No changes to account configuration, billing or production services.
 - Four targeted Xcode UI tests passed across both routes, including date correction, relaunch without confirmation, weekly scheduling, and dark mode at the largest accessibility text size.
+
+## GLP-1 context in setup, 13 December 2026
+
+- Quick and guided setup show one survey result between choosing a recognised GLP-1 and entering its schedule. Removing the last GLP-1 removes the step. The 100-dot graphic respects Reduce Motion, and the percentage and explanation form one VoiceOver element.
+- The [November 2025 KFF Health Tracking Poll](https://www.kff.org/public-opinion/kff-health-tracking-poll-prescription-drug-costs-views-on-trump-administration-actions-and-glp-1-use/) found that 12% of U.S. adults reported current use. In guided setup with a confirmed lower weight goal, the screen instead describes the reasons for use among U.S. adults who had ever used a GLP-1. The displayed 62% combines 30% primarily for weight loss and 32% for both weight loss and a chronic condition. These are self-reported survey responses. The app makes no treatment prediction.
+- [PeptidePal’s public gallery](https://screensdesign.com/apps/peptidepal-peptide-tracker/) describes its statistic sequence in frames 14–16. The previews are blurred, so its precise wording and journal attribution could not be checked.
+- Debug builds of Along, the widget and UI test bundle succeeded. Both iPhone simulators were in use by other sessions. Live visual verification and execution of the new UI tests remain open. No changes to account configuration or deployment.
+- The full check script passed, including 359 domain checks and the project compliance checks.

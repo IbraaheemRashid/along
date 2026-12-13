@@ -2,7 +2,7 @@ import Foundation
 
 enum SetupStep: String, Codable, CaseIterable, Identifiable {
     case welcome, experience, goals, source, showcase, pinMap, birthday, weight, target, commitment
-    case compounds, frequency, doseTime, obstacles, trust, reminders, referral, ready, building, plan, account, paywall
+    case compounds, glpSurvey, frequency, doseTime, obstacles, trust, reminders, referral, ready, building, plan, account, paywall
     var id: String { rawValue }
 
     /// Steps that count towards the progress bar. The welcome, loader, reveal,
@@ -236,6 +236,14 @@ struct Peptide: Identifiable, Hashable {
         "Dulaglutide": ["Trulicity"],
     ]
 
+    static func isGLP1(_ name: String) -> Bool {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if category(for: key).hasPrefix("GLP-1") { return true }
+        return searchAliases.contains { generic, brands in
+            category(for: generic).hasPrefix("GLP-1") && brands.contains { $0.caseInsensitiveCompare(key) == .orderedSame }
+        }
+    }
+
     /// The brand name that brought up a result, when the peptide's own name and
     /// category don't contain the search. Lets the picker explain the match.
     static func matchedAlias(for name: String, query: String) -> String? {
@@ -415,6 +423,19 @@ struct SetupDraft: Codable, Equatable {
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) }
 
+    enum GLPSurvey {
+        case currentUse, weightGoal
+
+        // KFF Health Tracking Poll, November 2025. Weight loss was the primary
+        // reason for 30% and one of both reasons for 32% of ever-users.
+        var percent: Int { self == .weightGoal ? 30 + 32 : 12 }
+    }
+
+    var glpSurvey: GLPSurvey? {
+        guard compounds.contains(where: Peptide.isGLP1) else { return nil }
+        return !quickSetup && tracksWeightGoal && hasChosenTarget && targetChange <= -0.5 ? .weightGoal : .currentUse
+    }
+
     /// Screens no longer shown in onboarding. The cases stay so a saved draft
     /// that stopped on one of them decodes cleanly and moves to the next screen.
     static let retiredSteps: Set<SetupStep> = [.pinMap, .referral, .ready, .building]
@@ -423,7 +444,7 @@ struct SetupDraft: Codable, Equatable {
 
     private var route: [SetupStep] {
         if quickSetup {
-            return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
+            return [.welcome, .birthday, .compounds, .glpSurvey, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
         }
         return Self.shownSteps
     }
@@ -432,6 +453,7 @@ struct SetupDraft: Codable, Equatable {
         route.filter { candidate in
             switch candidate {
             case .weight, .target: tracksWeightGoal
+            case .glpSurvey: glpSurvey != nil
             case .frequency: !compounds.isEmpty
             case .doseTime: asksForSchedule
             // True only with a peptide and a schedule to list, so Reminders is

@@ -232,6 +232,84 @@ struct SetupWeekCard: View {
     }
 }
 
+/// KFF measured self-reported use and reasons for use, never treatment outcomes.
+struct SetupGLPSurveyView: View {
+    let survey: SetupDraft.GLPSurvey
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    @State private var appeared = false
+    @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 76
+
+    private var weightGoal: Bool { survey == .weightGoal }
+    private var statement: String {
+        weightGoal
+            ? "of U.S. adults who had used a GLP-1 said losing weight was one of their reasons."
+            : "of U.S. adults said they were taking a GLP-1 medication at the time of the survey."
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 24)
+                    Text(weightGoal ? "Why people take GLP-1s" : "GLP-1 use in the U.S.")
+                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    dots.padding(.vertical, 28)
+                    VStack(spacing: 8) {
+                        Text("\(survey.percent)%")
+                            .font(.system(size: min(figureSize, 108), weight: .bold))
+                            .foregroundStyle(Daybook.cobalt)
+                        Text(statement).font(.title3.weight(.medium))
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("setup.survey.stat")
+                    Link(destination: URL(string: "https://www.kff.org/public-opinion/kff-health-tracking-poll-prescription-drug-costs-views-on-trump-administration-actions-and-glp-1-use/")!) {
+                        Label {
+                            Text("KFF Health Tracking Poll · Nov 2025")
+                        } icon: {
+                            Image(systemName: "arrow.up.right.square")
+                        }
+                        .font(.footnote.weight(.medium))
+                        .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("setup.survey.source")
+                    Spacer(minLength: 26)
+                    Text(weightGoal
+                         ? "In Along, you can see your weight trend alongside your dose history and check-ins."
+                         : "Keep your dose history and how you feel in one place, ready for your next appointment.")
+                        .font(.body).foregroundStyle(SetupTheme.muted)
+                        .padding(.bottom, 24)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(SetupTheme.ink)
+                .padding(.horizontal, 26)
+                .frame(maxWidth: 500, minHeight: proxy.size.height)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var dots: some View {
+        VStack(spacing: 6) {
+            ForEach(0..<5, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(0..<20, id: \.self) { column in
+                        let index = row * 20 + column
+                        Circle()
+                            .fill(index < survey.percent && (reduceMotion || appeared) ? Daybook.cobalt : Daybook.muted.opacity(0.2))
+                            .aspectRatio(1, contentMode: .fit)
+                            .animation(reduceMotion ? nil : DaybookMotion.out(0.2).delay(Double(index) * 0.005), value: appeared)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 314)
+        .accessibilityHidden(true)
+        .onAppear { appeared = true }
+    }
+}
+
 struct SetupRingArtwork: View {
     var symbol: String
     @Environment(\.alongReducedMotion) private var reduceMotion

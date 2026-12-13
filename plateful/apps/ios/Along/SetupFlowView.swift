@@ -330,6 +330,8 @@ struct SetupFlowView: View {
         case .target: targetScreen
         case .commitment: commitmentScreen
         case .compounds: compoundsScreen
+        case .glpSurvey:
+            if let survey = draft.glpSurvey { SetupGLPSurveyView(survey: survey) }
         case .frequency: frequencyScreen
         case .doseTime: doseTimeScreen
         case .obstacles: obstaclesScreen

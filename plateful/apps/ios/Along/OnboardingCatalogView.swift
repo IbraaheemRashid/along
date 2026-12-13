@@ -71,6 +71,7 @@ extension SetupStep {
         case .target: "Goal weight (weight goals only)"
         case .commitment: "Consistency"
         case .compounds: "Peptide picker"
+        case .glpSurvey: "GLP-1 survey"
         case .frequency: "Dose frequency"
         case .doseTime: "Usual dose time"
         case .obstacles: "What gets in the way"
