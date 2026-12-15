@@ -2,6 +2,18 @@ import SwiftUI
 import Observation
 import CryptoKit
 
+/// Shape of a first-run spotlight cutout. Radii match `DaybookChrome` / `daybookCard`.
+enum TutorialChrome: Equatable {
+    case continuous(CGFloat)
+    case capsule
+}
+
+/// Measured tutorial target — global frame plus the chrome that produced it.
+struct TutorialSpot: Equatable {
+    var frame: CGRect
+    var chrome: TutorialChrome
+}
+
 private struct OnboardingArchive: Codable {
     var version = 1
     var draft = OnboardingDraft()
@@ -47,7 +59,7 @@ private struct OnboardingArchive: Codable {
     var homeTodayRequest = 0
     /// Incremented whenever a `.taken` dose log is saved. Not saved.
     var lastTakenLogEvent = 0
-    /// Live SwiftUI-global tutorial targets keyed by `AppTutorialStep.rawValue`. Not saved.
+    /// Live SwiftUI-global tutorial targets keyed by tutorial step raw value. Not saved.
     var tutorialSpots: [Int: TutorialSpot] = [:]
     var toast: String?
     var error: String?

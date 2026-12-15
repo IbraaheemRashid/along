@@ -196,21 +196,24 @@ struct RootView: View {
             } else if store.journal.hasOnboarded && (billing.isEntitled || previewAccess) {
                 VStack(spacing: 0) {
                     if previewAccess || store.journal.hasSampleData {
+                        let tutorialDimmed = store.journal.hasCompletedAppTutorial != true && tutorialStep != nil
                         HStack(spacing: 8) {
                             if !typeSize.isAccessibilitySize {
-                                Image(systemName: "book.closed.fill").foregroundStyle(Daybook.cobalt)
+                                Image(systemName: "book.closed.fill")
+                                    .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.cobalt)
                                     .accessibilityHidden(true)
                                 Text("Along").font(.system(.subheadline, weight: .bold)).tracking(-0.2)
                                 Spacer(minLength: 4)
                             }
                             Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")
-                                .font(.caption.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.cobalt)
                                 .padding(.horizontal, 10).padding(.vertical, 3)
-                                .background(Daybook.sage, in: Capsule())
+                                .background(tutorialDimmed ? Daybook.paper : Daybook.sage, in: Capsule())
                                 .accessibilityIdentifier("journal.preview")
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(Daybook.ink)
+                        .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.ink)
                         .padding(.horizontal, 20).padding(.vertical, 6)
                         .background(Daybook.paper)
                     }
@@ -221,16 +224,20 @@ struct RootView: View {
                         ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(2)
                         VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(3)
                     }
-                    .environment(\.appTutorialStep, tutorialStep)
-                    .overlay {
-                        if store.journal.hasCompletedAppTutorial != true, let tutorialStep {
-                            AppTutorialOverlay(step: tutorialStep, onNext: advanceTutorial, onSkip: finishTutorial)
-                        }
+                }
+                // Overlay the whole shell (preview banner + tabs). ignoresSafeArea
+                // so Along / Local preview above Vault and Today is dimmed too;
+                // hole math uses the overlay’s own global frame so it stays aligned.
+                .environment(\.appTutorialStep, tutorialStep)
+                .overlay {
+                    if store.journal.hasCompletedAppTutorial != true, let tutorialStep {
+                        AppTutorialOverlay(step: tutorialStep, onNext: advanceTutorial, onSkip: finishTutorial)
+                            .ignoresSafeArea()
                     }
-                    .onAppear(perform: startTutorialIfNeeded)
-                    .onChange(of: store.journal.hasOnboarded) { _, onboarded in
-                        if onboarded { startTutorialIfNeeded() }
-                    }
+                }
+                .onAppear(perform: startTutorialIfNeeded)
+                .onChange(of: store.journal.hasOnboarded) { _, onboarded in
+                    if onboarded { startTutorialIfNeeded() }
                 }
                 .tint(Daybook.cobalt)
                 .sheet(item: $reminderSheet) { DoseSheet(mode: $0) }

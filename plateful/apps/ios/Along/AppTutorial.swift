@@ -31,12 +31,7 @@ enum AppTutorialStep: Int, CaseIterable, Identifiable {
     }
 }
 
-/// Shape of a tutorial spotlight cutout. Must match the `daybookCard` / capsule
-/// chrome on the view being highlighted so the outline reads as the same edge.
-enum TutorialChrome: Equatable {
-    case continuous(CGFloat)
-    case capsule
-
+extension TutorialChrome {
     static let card = TutorialChrome.continuous(DaybookChrome.card)
     static let doseRow = TutorialChrome.continuous(DaybookChrome.doseRow)
     static let search = TutorialChrome.continuous(DaybookChrome.search)
@@ -66,13 +61,6 @@ enum TutorialChrome: Equatable {
     }
 }
 
-/// Measured target for one tutorial step — global frame plus the chrome that
-/// produced it, so the overlay never invents a different corner radius.
-struct TutorialSpot: Equatable {
-    var frame: CGRect
-    var chrome: TutorialChrome
-}
-
 /// Active first-run step, set by the root shell so targets know when to publish.
 private struct AppTutorialStepKey: EnvironmentKey {
     static let defaultValue: AppTutorialStep? = nil
@@ -99,38 +87,42 @@ private struct TutorialSpotModifier: ViewModifier {
     var chrome: TutorialChrome
     var active: Bool
     @Environment(JournalStore.self) private var store
-    @Environment(\.appTutorialStep) private var current
 
     private var isTracking: Bool {
-        // Track whenever this tab is selected and the tutorial isn't finished —
-        // don't wait for `appTutorialStep`, so the frame is ready when the
-        // overlay appears.
+        // Publish whenever this tab is selected and the tutorial isn't finished
+        // so the frame is ready as soon as the overlay appears.
         active
             && store.journal.hasCompletedAppTutorial != true
             && store.selectedTab == step.tab
     }
 
     func body(content: Content) -> some View {
-        content.background {
-            if isTracking {
+        // Anchor the measure to the painted chrome bounds (not a background
+        // GeometryReader, which can report a different rect than daybookCard).
+        content
+            .overlay {
                 GeometryReader { geo in
-                    let frame = geo.frame(in: .global)
                     Color.clear
-                        .onAppear { record(frame) }
-                        .onChange(of: frame) { _, updated in record(updated) }
-                        .onChange(of: chrome) { _, _ in record(frame) }
-                        .onChange(of: current) { _, _ in record(frame) }
+                        .allowsHitTesting(false)
+                        .onAppear { publish(geo) }
+                        .onChange(of: geo.frame(in: .global)) { _, _ in publish(geo) }
+                        .onChange(of: isTracking) { _, tracking in
+                            if tracking {
+                                publish(geo)
+                            } else {
+                                store.tutorialSpots.removeValue(forKey: step.rawValue)
+                            }
+                        }
                 }
             }
-        }
-        .onChange(of: isTracking) { _, tracking in
-            if !tracking {
+            .onDisappear {
                 store.tutorialSpots.removeValue(forKey: step.rawValue)
             }
-        }
     }
 
-    private func record(_ frame: CGRect) {
+    private func publish(_ geo: GeometryProxy) {
+        guard isTracking else { return }
+        let frame = geo.frame(in: .global)
         guard frame.width > 1, frame.height > 1,
               frame.origin.x.isFinite, frame.origin.y.isFinite else { return }
         let spot = TutorialSpot(frame: frame, chrome: chrome)
@@ -180,8 +172,9 @@ struct AppTutorialOverlay: View {
                         .allowsHitTesting(false)
                 }
 
+                // Same 20pt content inset as Daybook scroll columns so the
+                // callout lines up with dose / lot cards instead of floating off-axis.
                 callout
-                    .frame(maxWidth: min(420, max(0, geo.size.width - 40)), alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
                         GeometryReader { calloutGeo in
@@ -192,24 +185,22 @@ struct AppTutorialOverlay: View {
                                 }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .offset(y: calloutTop)
                     .allowsHitTesting(true)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        // Do not ignoreSafeArea — that expands the overlay without shifting
-        // stored global frames and produces vertical mismatch.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tutorial.overlay")
         .animation(reduceMotion ? nil : DaybookMotion.inOut(0.24), value: step)
         .animation(reduceMotion ? nil : DaybookMotion.inOut(0.18), value: store.tutorialSpots[step.rawValue])
     }
 
-    /// Convert a global spot into this overlay’s local coordinates. Missing or
-    /// degenerate frames yield `nil` so we never draw a wrong hole. Exact bounds —
-    /// no outset padding — so the cutout matches `daybookCard` chrome.
+    /// Convert a global spot into this overlay’s local coordinates using the
+    /// overlay’s own global origin (works with or without ignoresSafeArea).
+    /// Exact bounds — no outset — so the cutout matches `daybookCard` chrome.
     private func resolvedSpot(in geo: GeometryProxy) -> TutorialSpot? {
         guard let spot = store.tutorialSpots[step.rawValue],
               spot.frame.width > 1, spot.frame.height > 1,
@@ -217,15 +208,19 @@ struct AppTutorialOverlay: View {
             return nil
         }
         let container = geo.frame(in: .global)
-        let local = CGRect(
-            x: spot.frame.minX - container.minX,
-            y: spot.frame.minY - container.minY,
-            width: spot.frame.width,
-            height: spot.frame.height
-        )
-        let bounds = CGRect(origin: .zero, size: geo.size).insetBy(dx: 4, dy: 4)
+        // Prefer a pure origin delta — do not rescale; size stays the measured chrome.
+        var local = spot.frame.offsetBy(dx: -container.minX, dy: -container.minY)
+        // Guard against sub-pixel drift from display scale.
+        local.origin.x = local.origin.x.rounded(.toNearestOrAwayFromZero)
+        local.origin.y = local.origin.y.rounded(.toNearestOrAwayFromZero)
+        local.size.width = local.size.width.rounded(.toNearestOrAwayFromZero)
+        local.size.height = local.size.height.rounded(.toNearestOrAwayFromZero)
+        let bounds = CGRect(origin: .zero, size: geo.size)
         let clipped = local.intersection(bounds)
         guard !clipped.isNull, clipped.width > 10, clipped.height > 10 else { return nil }
+        // Reject badly clipped frames (e.g. mid tab-switch) instead of drawing a sliver.
+        guard clipped.width >= spot.frame.width * 0.85,
+              clipped.height >= spot.frame.height * 0.85 else { return nil }
         return TutorialSpot(frame: clipped, chrome: spot.chrome)
     }
 
