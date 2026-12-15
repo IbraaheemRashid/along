@@ -1121,7 +1121,8 @@ final class AlongUITests: XCTestCase {
         let showWeightToggle = app.switches["settings.hideWeight"]
         XCTAssertTrue(showWeightToggle.waitForExistence(timeout: 5))
         reveal(showWeightToggle)
-        if (showWeightToggle.value as? String) == "1" {
+        // Affirmative “Weight in Progress” — ensure it is on before logging.
+        if (showWeightToggle.value as? String) != "1" {
             showWeightToggle.tap()
         }
         closeSettings()

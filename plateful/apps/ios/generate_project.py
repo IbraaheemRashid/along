@@ -269,4 +269,12 @@ reference = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentif
 )
 extra = " + GoogleService-Info.plist" if google_plist.exists() else " (no GoogleService-Info.plist yet)"
 widget_extra = f" + AlongWidgetExtension ({len(widget_files)} Swift files)" if has_widget else ""
-print(f"Generated {project} ({len(files)} Swift files{widget_extra}{extra})")
+secrets_extra = " + Secrets.xcconfig (Release)" if has_secrets_xcconfig else ""
+print(f"Generated {project} ({len(files)} Swift files{widget_extra}{extra}{secrets_extra})")
+if not has_secrets_xcconfig:
+    print(
+        "WARNING: Along/Secrets.xcconfig is missing. Release/TestFlight archives will leave "
+        "ALONG_BILLING_*, ALONG_SUPERWALL_PUBLIC_KEY, and ALONG_*_URL empty (purchases disabled). "
+        "Copy Along/Secrets.example.xcconfig → Along/Secrets.xcconfig and fill production values "
+        "(never commit Secrets.xcconfig)."
+    )
