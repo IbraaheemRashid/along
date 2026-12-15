@@ -362,11 +362,14 @@ import Foundation
         store.error = nil
         let linkedID = lotVials[0].id
         extra.vialID = linkedID
-        expect(!store.saveDose(extra), "Cannot link an unmixed vial")
+        expect(store.journal.linkableVials(for: peptide, on: today).contains { $0.id == linkedID }, "Sealed stock already on hand can be linked")
+        expect(store.saveDose(extra) && store.journal.protocolLogs.last?.vialID == linkedID, "Can link a sealed vial")
+        let sealedStock = store.journal.vault
+        expect(store.journal.vault == sealedStock, "Linking a sealed vial never changes amounts")
         store.error = nil
         expect(store.mixVial(linkedID, bacWaterAddedML: 2, mixedKey: today, discardByKey: tomorrow), "Mix retains lot")
         expect(store.vial(linkedID)?.details?.lot == "L-1", "Batch fields are normalized")
-        expect(!store.journal.linkableVials(for: peptide, on: yesterday).contains { $0.id == linkedID }, "Dates before mixing excluded")
+        expect(!store.journal.linkableVials(for: peptide, on: yesterday).contains { $0.id == linkedID }, "Dates before the vial was added are excluded")
         var wrong = peptide
         wrong.id = UUID(); wrong.name = "Other"
         expect(store.journal.linkableVials(for: wrong, on: today).isEmpty, "Different peptide excluded")

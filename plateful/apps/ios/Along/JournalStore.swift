@@ -483,6 +483,9 @@ private struct OnboardingArchive: Codable {
                 error = "Your last injection couldn’t be saved. Check its date and available history space."
                 return nil
             }
+            if !journal.hasOnboarded {
+                candidate.adoptSetupVials(from: setup, addedKey: today, now: now)
+            }
         }
         guard setup.tracksWeightGoal, setup.steps.contains(.weight) else { return candidate }
         candidate.showWeight = true
@@ -501,9 +504,11 @@ private struct OnboardingArchive: Codable {
         guard persist(candidate) else { return false }
         journal = candidate
         setup.lastInjections.removeAll()
+        setup.setupVials.removeAll()
         setup.firstPage = nil
         setup.setLetter("")
         _ = saveSetup()
+        selectedTab = 3
         return true
     }
     /// Temporary unlock while StoreKit / Superwall aren’t wired. Still a local
@@ -518,9 +523,11 @@ private struct OnboardingArchive: Codable {
         guard persist(candidate) else { return false }
         journal = candidate
         setup.lastInjections.removeAll()
+        setup.setupVials.removeAll()
         setup.firstPage = nil
         setup.setLetter("")
         _ = saveSetup()
+        selectedTab = 3
         return true
         #else
         error = "Design preview access is only available in a development build. No subscription has been activated."

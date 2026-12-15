@@ -167,6 +167,7 @@ struct RootView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.alongReducedMotion) private var reduceMotion
     @State private var reminderSheet: DoseSheet.Mode?
+    @State private var tutorialStep: AppTutorialStep?
     var showsDevTools = true
     var syncsWidget = true
     private var shouldSyncWidget: Bool { syncsWidget && showsDevTools }
@@ -219,6 +220,15 @@ struct RootView: View {
                             .tabItem { Label("Protocol", systemImage: "list.bullet.rectangle.portrait") }.tag(1)
                         ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(2)
                         VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(3)
+                    }
+                    .overlay {
+                        if store.journal.hasCompletedAppTutorial != true, let tutorialStep {
+                            AppTutorialOverlay(step: tutorialStep, onNext: advanceTutorial, onSkip: finishTutorial)
+                        }
+                    }
+                    .onAppear(perform: startTutorialIfNeeded)
+                    .onChange(of: store.journal.hasOnboarded) { _, onboarded in
+                        if onboarded { startTutorialIfNeeded() }
                     }
                 }
                 .tint(Daybook.cobalt)
@@ -342,6 +352,30 @@ struct RootView: View {
                 }
                 Button("Close", role: .cancel) { store.error = nil }
             } message: { Text(store.error ?? "") }
+    }
+
+    private func startTutorialIfNeeded() {
+        guard store.journal.hasOnboarded, store.journal.hasCompletedAppTutorial != true, tutorialStep == nil else { return }
+        tutorialStep = .shelf
+        store.selectedTab = AppTutorialStep.shelf.tab
+    }
+
+    private func advanceTutorial() {
+        guard let current = tutorialStep else { return }
+        let all = AppTutorialStep.allCases
+        guard let index = all.firstIndex(of: current), index + 1 < all.count else {
+            finishTutorial()
+            return
+        }
+        let next = all[index + 1]
+        tutorialStep = next
+        store.selectedTab = next.tab
+    }
+
+    private func finishTutorial() {
+        tutorialStep = nil
+        store.tutorialFrames.removeAll()
+        _ = store.completeAppTutorial()
     }
 
 }

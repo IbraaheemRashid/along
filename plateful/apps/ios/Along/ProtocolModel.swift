@@ -860,6 +860,25 @@ extension Journal {
         return true
     }
 
+    /// Places each labeled setup vial on the shelf. Amounts and lots are exactly
+    /// what the person typed. Logging never changes these records.
+    mutating func adoptSetupVials(from setup: SetupDraft, addedKey: String, now: Date = .now) {
+        var vials = vault
+        for name in setup.compounds {
+            guard let draft = setup.setupVials[name], draft.hasLabel, let amount = draft.labelAmount,
+                  let peptide = protocolPeptides.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }),
+                  !vials.contains(where: { !$0.isSample && $0.peptideName.caseInsensitiveCompare(name) == .orderedSame })
+            else { continue }
+            let lot = draft.lot.trimmingCharacters(in: .whitespacesAndNewlines)
+            let details = lot.isEmpty ? nil : VaultDetails(lot: lot).normalized
+            let vial = VaultVial(peptideID: peptide.id, peptideName: peptide.name, color: peptide.color,
+                                labelAmount: amount, labelUnit: draft.labelUnit, addedKey: addedKey, details: details)
+            guard vial.isValid(now: now), vials.count < VaultVial.limit else { continue }
+            vials.append(vial)
+        }
+        vaultVials = vials
+    }
+
     /// Adds setup peptides not already tracked, matching names case-insensitively,
     /// so finishing setup twice never duplicates a protocol.
     mutating func adoptSetupPeptides(_ incoming: [TrackedPeptide]) {

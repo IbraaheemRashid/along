@@ -71,6 +71,7 @@ extension SetupStep {
         case .target: "Goal weight (weight goals only)"
         case .commitment: "Goal or weekly question"
         case .compounds: "Peptide picker"
+        case .shelf: "First vial on the shelf"
         case .glpSurvey: "Retired survey"
         case .motivation: "Why now"
         case .focus: "What matters to you"

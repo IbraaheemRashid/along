@@ -1,49 +1,47 @@
 import SwiftUI
 
-/// First-run coach marks after onboarding. Snappy, not a feature dump.
+/// First-run coach marks after onboarding. Starts on the shelf — the lot wedge —
+/// then shows where an entry is written and how the week fills in.
 enum AppTutorialStep: Int, CaseIterable, Identifiable {
-    case today, logDose, progress, settings
+    case shelf, entry, week
     var id: Int { rawValue }
 
     var title: String {
         switch self {
-        case .today: "Your day lives here"
-        case .logDose: "Log each dose in one tap"
-        case .progress: "See the pattern over time"
-        case .settings: "Protocol & account"
+        case .shelf: "Your vials live here"
+        case .entry: "Log which lot you used"
+        case .week: "Find a lot in Progress"
         }
     }
 
     var message: String {
         switch self {
-        case .today: "Today shows what’s due. Switch days on the strip or tap any dose to record amount, time and an optional pin site."
-        case .logDose: "Tap Log dose on a row to mark it taken, or use + Extra dose for an unscheduled entry. Sites help you review rotation later."
-        case .progress: "Switch between History, Weight, Sites and Notes. Everything builds from what you log — nothing is guessed."
-        case .settings: "Open the Protocol tab to edit peptides and schedules, or manage reminders and account sync from Settings."
+        case .shelf: "This is the shelf. Each lot stays distinct, even when the peptide name is the same."
+        case .entry: "When you log a dose, pick the vial it came from. One lot links in one tap; more than one opens the sheet."
+        case .week: "Search History by lot or peptide to answer which vial and which day in one place."
         }
     }
 
     var tab: Int {
         switch self {
-        case .today, .logDose: 0
-        case .progress: 1
-        case .settings: 3
+        case .shelf: 3
+        case .entry: 0
+        case .week: 2
         }
     }
 
     func spotlightCornerRadius(emptyProtocol: Bool) -> CGFloat {
         switch self {
-        case .today: 22
-        case .logDose: emptyProtocol ? 22 : 28
-        case .progress: 24
-        case .settings: 24
+        case .shelf: 22
+        case .entry: emptyProtocol ? 22 : 28
+        case .week: 24
         }
     }
 
     func spotlightOutset(emptyProtocol: Bool) -> CGFloat {
         switch self {
-        case .logDose where !emptyProtocol: 6
-        case .progress: 6
+        case .entry where !emptyProtocol: 6
+        case .week: 6
         default: 8
         }
     }
@@ -94,13 +92,20 @@ struct AppTutorialOverlay: View {
     @Environment(\.alongReducedMotion) private var reduceMotion
 
     private var emptyProtocol: Bool { store.journal.protocolPeptides.isEmpty }
+    private var emptyVault: Bool { store.journal.vault.isEmpty }
     private var displayTitle: String {
-        step == .logDose && emptyProtocol ? "Add your first peptide" : step.title
+        if step == .shelf && emptyVault { return "Add your first vial" }
+        if step == .entry && emptyProtocol { return "Add your first peptide" }
+        return step.title
     }
     private var displayMessage: String {
-        step == .logDose && emptyProtocol
-            ? "Tap Add a peptide to enter what you’re tracking. Once added, use Log dose or + Extra dose to record each entry."
-            : step.message
+        if step == .shelf && emptyVault {
+            return "Tap Add to put a vial on the shelf with its label amount and lot. Everything else hangs off that record."
+        }
+        if step == .entry && emptyProtocol {
+            return "Tap Add a peptide to enter what you’re tracking. Once added, use Log dose and choose which vial it came from."
+        }
+        return step.message
     }
     private var spotlightCornerRadius: CGFloat {
         step.spotlightCornerRadius(emptyProtocol: emptyProtocol)
@@ -181,8 +186,8 @@ struct AppTutorialOverlay: View {
                 .buttonStyle(SetupPressStyle())
                 .accessibilityIdentifier("tutorial.skip")
                 Spacer()
-                Button(step == .settings ? "Done" : "Next") {
-                    if step == .settings {
+                Button(step == .week ? "Done" : "Next") {
+                    if step == .week {
                         store.selectedTab = 0
                     }
                     onNext()

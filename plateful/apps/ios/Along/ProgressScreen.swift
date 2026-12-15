@@ -104,6 +104,7 @@ struct ProgressScreen: View {
     private var header: some View {
         HStack(spacing: 8) {
             DaybookTitle(title: "Progress", motif: .chart, titleID: "progress.title", showMotif: false)
+                .tutorialTarget(.week)
             NavigationLink {
                 MedalCollectionView()
             } label: {
@@ -179,7 +180,7 @@ struct ProgressScreen: View {
 
     private var askBar: some View {
         VStack(alignment: .leading, spacing: 8) {
-            DaybookSearchField(placeholder: "Search or ask your log", text: $query, identifier: "progress.ask.field", focus: $asking)
+            DaybookSearchField(placeholder: "Search lot, peptide, site, or ask", text: $query, identifier: "progress.ask.field", focus: $asking)
             if asking && query.isEmpty {
                 SetupFlowLayout(spacing: 8) {
                     quickAsk("Last dose", .lastLogged)
@@ -1068,7 +1069,7 @@ private struct DoseHistoryView: View {
         .navigationTitle("Dose history")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search peptide, site, or note")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search peptide, lot, site, or note")
         .onAppear {
             guard !loaded else { return }
             loaded = true

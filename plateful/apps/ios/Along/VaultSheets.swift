@@ -158,26 +158,42 @@ private struct VaultDetailsFields: View {
     @State private var selectedCurrency: String?
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(spacing: 0) {
-                field("Lot or batch", $details.lot, id: "lot")
-                field("Source", $details.source, id: "source")
-                field("Storage location", $details.location, id: "location")
-                field("COA reference", $details.certificate, id: "certificate")
-                priceField
-                Text("Certificate of analysis references are saved as text. Along doesn’t verify them.")
-                    .font(.footnote).foregroundStyle(Daybook.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+        VStack(spacing: 10) {
+            // Lot is the wedge: keep it on the card, not inside a disclosure.
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Lot or batch").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
+                TextField("Printed on the vial", text: $details.lot)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityIdentifier("vault.details.lot")
+                Text("Two vials with the same name stay distinct when their lots differ.")
+                    .font(.caption).foregroundStyle(Daybook.muted)
             }
-        } label: {
-            Label("Lot, source & cost", systemImage: "tag")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
-                .frame(minHeight: 44)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .daybookCard(radius: 18)
+
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(spacing: 0) {
+                    field("Source", $details.source, id: "source")
+                    field("Storage location", $details.location, id: "location")
+                    field("COA reference", $details.certificate, id: "certificate")
+                    priceField
+                    Text("Certificate of analysis references are saved as text. Along doesn’t verify them.")
+                        .font(.footnote).foregroundStyle(Daybook.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+                }
+            } label: {
+                Label("Source, storage & cost", systemImage: "tag")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
+                    .frame(minHeight: 44)
+            }
+            .tint(Daybook.cobalt)
+            .padding(.horizontal, 18).padding(.vertical, 6)
+            .daybookCard(radius: 18)
+            .accessibilityIdentifier("vault.details")
         }
-        .tint(Daybook.cobalt)
-        .padding(.horizontal, 18).padding(.vertical, 6)
-        .daybookCard(radius: 18)
-        .accessibilityIdentifier("vault.details")
         if !details.isValid {
             Text(details.validPrice ? "Use up to \(VaultDetails.limit) characters on one line per field." : "Use a price from 0 to 999999.99 with up to two decimal places.")
                 .font(.footnote).foregroundStyle(Daybook.ink)

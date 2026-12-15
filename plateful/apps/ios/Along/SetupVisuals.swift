@@ -657,19 +657,28 @@ struct SetupPlanView<Referral: View>: View {
 
     private var vaultPreview: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AppSectionTitle(title: "Manual inventory")
+            AppSectionTitle(title: "Your shelf")
             if let name = draft.compounds.first {
+                let vial = draft.setupVials[name]
                 HStack(spacing: 12) {
                     PeptideBadge(name: name, color: .default(for: Peptide.category(for: name)))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(name).font(.headline)
-                        Text("Ready for your first vial").font(.footnote).foregroundStyle(Daybook.muted)
+                        if let amount = vial?.labelAmount, vial?.hasLabel == true {
+                            let lot = vial?.lot.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            Text(lot.isEmpty
+                                 ? "\(amount.formatted(.number.precision(.fractionLength(0...2)))) \((vial?.labelUnit ?? .mg).title) label · sealed"
+                                 : "Lot \(lot) · \(amount.formatted(.number.precision(.fractionLength(0...2)))) \((vial?.labelUnit ?? .mg).title)")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                        } else {
+                            Text("Ready for your first vial").font(.footnote).foregroundStyle(Daybook.muted)
+                        }
                     }
                 }
             } else {
                 Label("Your vials and BAC water", systemImage: "archivebox").font(.headline)
             }
-            Text("Save lot numbers, locations and discard dates. Logging a dose leaves your stock unchanged.")
+            Text("Lots stay distinct on the shelf. Logging a dose only records which vial it came from.")
                 .font(.footnote).foregroundStyle(Daybook.muted)
         }
         .foregroundStyle(Daybook.ink)

@@ -30,6 +30,7 @@ struct SetupFlowView: View {
     @State private var typingWeight: WeightTarget?
     /// Rebuilds the ruler after a stepper or typed change so it shows the new value.
     @State private var rulerRevision = 0
+    @State private var shelfAmountText: [String: String] = [:]
     @FocusState private var fieldFocused: Bool
 
     private var draft: SetupDraft { store.setup }
@@ -198,6 +199,8 @@ struct SetupFlowView: View {
         case .firstPage: return FooterAction(title: draft.firstPage == nil ? "Skip" : "Keep this entry", action: advance)
         case .letter: return FooterAction(title: draft.letter.isEmpty ? "Skip for now" : "Keep my note", action: advance)
         case .compounds: return FooterAction(title: draft.compounds.isEmpty ? "Add a peptide later" : "Continue", action: advance)
+        case .shelf: return FooterAction(title: draft.setupVials.values.contains(where: \.hasLabel) ? "Continue" : "Skip for now",
+                                         enabled: draft.canContinue(at: .shelf), action: advance)
         case .reminders: return FooterAction(title: requestingReminders ? "Please wait…" : "Turn on reminders", symbol: "bell.fill", enabled: !requestingReminders, action: { saveReminderChoice(enabled: true) })
         case .referral:
             return FooterAction(title: draft.referralCode.isEmpty ? "Skip" : "Continue", enabled: draft.canContinue(at: .referral), action: advance)
@@ -403,6 +406,7 @@ struct SetupFlowView: View {
             if draft.showsGoalCalendar { goalCalendar }
             else if let focus = draft.focus { SetupMomentView(focus: focus, weight: draft.tracksWeightGoal) }
         case .compounds: compoundsScreen
+        case .shelf: shelfScreen
         case .frequency: frequencyScreen
         case .doseTime: doseTimeScreen
         case .obstacles: obstaclesScreen
@@ -892,6 +896,96 @@ struct SetupFlowView: View {
             }
             SetupFlowLayout(spacing: 8) { content() }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
+    }
+
+    private var shelfScreen: some View {
+        SetupScrollPage {
+            SetupHeading(
+                title: "What’s on the shelf?",
+                subtitle: "Enter the label amount and lot for each peptide you have. Skip any you haven’t received yet."
+            )
+            ForEach(draft.compounds, id: \.self) { name in
+                shelfCard(name)
+            }
+            Text("Along never works out a dose from the label. Linking a dose later only records which vial it came from.")
+                .font(.caption).foregroundStyle(SetupTheme.muted)
+                .padding(.top, 8)
+        }
+    }
+
+    private func shelfCard(_ name: String) -> some View {
+        let vial = draft.setupVials[name] ?? SetupVial()
+        return SetupCard {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(name).font(.headline)
+                HStack(spacing: 10) {
+                    TextField("Label amount", text: shelfAmountBinding(for: name))
+                        .keyboardType(.decimalPad)
+                        .font(.title3.weight(.semibold))
+                        .accessibilityIdentifier("setup.shelf.amount.\(name)")
+                    Menu {
+                        ForEach(DoseUnit.allCases) { unit in
+                            Button(unit.title) { updateSetupVial(name) { $0.labelUnit = unit } }
+                        }
+                    } label: {
+                        Text(vial.labelUnit.title)
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityIdentifier("setup.shelf.unit.\(name)")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Lot or batch").font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.muted)
+                    TextField("Printed on the vial", text: Binding(
+                        get: { draft.setupVials[name]?.lot ?? "" },
+                        set: { value in updateSetupVial(name) { $0.lot = value } }
+                    ))
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityIdentifier("setup.shelf.lot.\(name)")
+                }
+                if vial.hasLabel {
+                    Text(vial.lot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                         ? "Saved as sealed stock. Add a lot so two vials of \(name) stay distinct."
+                         : "Lot \(vial.lot.trimmingCharacters(in: .whitespacesAndNewlines)) · sealed until you mix it in Vault.")
+                        .font(.caption).foregroundStyle(SetupTheme.muted)
+                }
+            }
+        }
+        .padding(.top, SetupSpacing.section)
+        .accessibilityIdentifier("setup.shelf.card.\(name)")
+    }
+
+    private func shelfAmountBinding(for name: String) -> Binding<String> {
+        Binding(
+            get: {
+                if let typed = shelfAmountText[name] { return typed }
+                return draft.setupVials[name]?.labelAmount.map {
+                    $0.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+                } ?? ""
+            },
+            set: { raw in
+                shelfAmountText[name] = raw
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    updateSetupVial(name) { $0.labelAmount = nil }
+                } else if let value = Vault.parse(trimmed) {
+                    updateSetupVial(name) { $0.labelAmount = value }
+                }
+            }
+        )
+    }
+
+    private func updateSetupVial(_ name: String, _ mutate: (inout SetupVial) -> Void) {
+        var vial = store.setup.setupVials[name] ?? SetupVial()
+        mutate(&vial)
+        if vial == SetupVial() {
+            store.setup.setupVials.removeValue(forKey: name)
+        } else {
+            store.setup.setupVials[name] = vial
+        }
     }
 
     private var frequencyScreen: some View {

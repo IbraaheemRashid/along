@@ -140,6 +140,7 @@ struct VaultView: View {
             .accessibilityIdentifier("vault.add")
         }
         .padding(.top, 8)
+        .tutorialTarget(.shelf)
     }
 
     private var emptyState: some View {
@@ -249,9 +250,16 @@ struct VaultView: View {
                     PeptideBadge(name: first.peptideName, color: first.displayColor, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         nameLine(first.peptideName, color: first.displayColor, sample: group.contains(where: \.isSample), dot: false)
-                        Text("\(count) \(count == 1 ? "vial" : "vials") · \(amount) each")
+                        Text(count == 1
+                             ? "\(amount) label · Still sealed · #\(first.shortID)"
+                             : "\(count) vials · \(amount) each")
                             .font(.footnote).foregroundStyle(SetupTheme.muted)
-                        stockCaption(first.details, note: first.note)
+                        if let lot = first.details?.lot, !lot.isEmpty {
+                            Text(count == 1 ? "Lot \(lot)" : "Lot \(lot) · \(count) sealed")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                        }
+                        stockCaption(first.details.map { VaultDetails(source: $0.source, location: $0.location, certificate: $0.certificate, priceMinor: $0.priceMinor, currency: $0.currency) },
+                                     note: first.note)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "pencil").font(.footnote).foregroundStyle(Daybook.cobalt)

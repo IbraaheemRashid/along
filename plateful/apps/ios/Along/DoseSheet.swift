@@ -110,9 +110,9 @@ struct DoseSheet: View {
                     if slot == nil { peptideCard }
                     if slot?.isExtra == false { statusChoice }
                     if status == .taken {
+                        vialPicker
                         amountAndTimeCard
                         siteCard
-                        vialPicker
                     }
                     noteSection
                     if existing != nil {
@@ -394,34 +394,69 @@ struct DoseSheet: View {
             let choices = store.journal.linkableVials(for: peptide, on: entryDay)
             let linked = vialID.flatMap(store.vial)
             if !choices.isEmpty || linked != nil {
-                Menu {
-                    Picker("Vault vial", selection: $vialID) {
-                        Text("No link").tag(UUID?.none)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Which vial?")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Daybook.ink)
+                        Spacer(minLength: 4)
+                        Text("Amounts stay as you entered them")
+                            .font(.caption)
+                            .foregroundStyle(Daybook.muted)
+                    }
+                    SetupFlowLayout(spacing: 8) {
+                        vialChip(title: "Skip", detail: nil, selected: vialID == nil, identifier: "dose.vial.none") {
+                            vialID = nil
+                        }
                         if let linked, !choices.contains(where: { $0.id == linked.id }) {
-                            Text(linked.linkTitle).tag(Optional(linked.id))
+                            vialChip(title: linked.chipTitle, detail: "Saved link", selected: vialID == linked.id,
+                                     identifier: "dose.vial.\(linked.id.uuidString)") {
+                                vialID = linked.id
+                            }
                         }
                         ForEach(choices) { vial in
-                            Text(vial.linkTitle + (vial.state == .finished ? " · Used up" : "")).tag(Optional(vial.id))
+                            vialChip(title: vial.chipTitle,
+                                     detail: vial.state == .finished ? "Used up" : (vial.state == .unmixed ? "Still sealed" : nil),
+                                     selected: vialID == vial.id,
+                                     identifier: "dose.vial.\(vial.id.uuidString)") {
+                                vialID = vial.id
+                            }
                         }
                     }
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "archivebox").foregroundStyle(Daybook.cobalt)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(linked.map { "Vial · \($0.linkTitle)" } ?? "Link a vial")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
-                            Text("Optional · Leaves Vault amounts unchanged")
-                                .font(.caption).foregroundStyle(Daybook.muted)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(Daybook.muted)
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .frame(minHeight: 44).daybookCard(raised: false, radius: 18)
                 }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
                 .accessibilityIdentifier("dose.vial")
+                .onAppear {
+                    if vialID == nil, existing == nil, choices.count == 1 {
+                        vialID = choices[0].id
+                    }
+                }
             }
         }
+    }
+
+    private func vialChip(title: String, detail: String?, selected: Bool, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(selected ? Daybook.onCobalt : Daybook.ink)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(selected ? Daybook.onCobalt.opacity(0.8) : Daybook.muted)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(minHeight: 44, alignment: .leading)
+            .background(selected ? Daybook.cobalt : Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Daybook.edge, lineWidth: selected ? 0 : 0.8))
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
     }
 
     private var siteCard: some View {

@@ -2,7 +2,7 @@ import Foundation
 
 enum SetupStep: String, Codable, CaseIterable, Identifiable {
     case welcome, birthday, experience, goals, source, motivation, focus, obstacles, showcase, horizon
-    case pinMap, weight, target, commitment, compounds, glpSurvey, frequency, doseTime, firstPage, letter
+    case pinMap, weight, target, commitment, compounds, shelf, glpSurvey, frequency, doseTime, firstPage, letter
     case trust, reminders, referral, ready, building, plan, account, paywall
     var id: String { rawValue }
 
@@ -10,6 +10,24 @@ enum SetupStep: String, Codable, CaseIterable, Identifiable {
     /// account gate and paywall sit outside the questionnaire.
     var showsProgress: Bool { ![.welcome, .building, .plan, .account, .paywall].contains(self) }
     var showsBack: Bool { ![.welcome, .building].contains(self) }
+}
+
+/// One vial collected during setup. Amounts and lots are exactly what the person typed.
+struct SetupVial: Codable, Equatable, Hashable {
+    var labelAmount: Double?
+    var labelUnit: DoseUnit = .mg
+    var lot = ""
+    var mixed = false
+
+    var hasLabel: Bool {
+        guard let labelAmount else { return false }
+        return labelAmount.isFinite && labelAmount > 0 && labelAmount <= TrackedPeptide.maximumAmount
+    }
+
+    var isValid: Bool {
+        lot.count <= VaultDetails.limit && lot.rangeOfCharacter(from: .controlCharacters) == nil
+            && (labelAmount == nil || hasLabel)
+    }
 }
 
 enum PeptideExperience: String, Codable, CaseIterable, Identifiable {
@@ -421,8 +439,11 @@ struct SetupDraft: Codable, Equatable {
         didSet {
             peptideSchedules = peptideSchedules.filter { compounds.contains($0.key) }
             lastInjections = lastInjections.filter { compounds.contains($0.key) }
+            setupVials = setupVials.filter { compounds.contains($0.key) }
         }
     }
+    /// First shelf entries keyed by peptide name. Optional; skip leaves the Vault empty.
+    var setupVials: [String: SetupVial] = [:]
     var sharedWeekdays: Set<Int> = []
     var peptideSchedules: [String: DoseSchedule] = [:]
     var lastInjections: [String: SetupInjection] = [:]
@@ -469,6 +490,7 @@ struct SetupDraft: Codable, Equatable {
         sharedWeekdays = try c.decodeIfPresent(Set<Int>.self, forKey: .sharedWeekdays) ?? []
         peptideSchedules = try c.decodeIfPresent([String: DoseSchedule].self, forKey: .peptideSchedules) ?? [:]
         lastInjections = try c.decodeIfPresent([String: SetupInjection].self, forKey: .lastInjections) ?? [:]
+        setupVials = try c.decodeIfPresent([String: SetupVial].self, forKey: .setupVials) ?? [:]
         frequency = try c.decodeIfPresent(DoseFrequency.self, forKey: .frequency)
         doseHour = try c.decodeIfPresent(Int.self, forKey: .doseHour) ?? base.doseHour
         doseMinute = try c.decodeIfPresent(Int.self, forKey: .doseMinute) ?? base.doseMinute
@@ -503,6 +525,7 @@ struct SetupDraft: Codable, Equatable {
         if !sharedWeekdays.isEmpty { try c.encode(sharedWeekdays, forKey: .sharedWeekdays) }
         if !peptideSchedules.isEmpty { try c.encode(peptideSchedules, forKey: .peptideSchedules) }
         if !lastInjections.isEmpty { try c.encode(lastInjections, forKey: .lastInjections) }
+        if !setupVials.isEmpty { try c.encode(setupVials, forKey: .setupVials) }
         try c.encodeIfPresent(frequency, forKey: .frequency)
         try c.encode(doseHour, forKey: .doseHour)
         try c.encode(doseMinute, forKey: .doseMinute)
@@ -516,7 +539,7 @@ struct SetupDraft: Codable, Equatable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case step, quickSetup, experience, goals, heardFrom, birthDate, confirmedAdult, usesMetric, weightKg, targetKg, hasChosenTarget
         case motivation, focus, horizon, includeReflection, firstPage, letter, remindAtMilestones
-        case sharedWeekdays, peptideSchedules, lastInjections
+        case sharedWeekdays, peptideSchedules, lastInjections, setupVials
         case compounds, frequency, doseHour, doseMinute, obstacles, remindersRequested, referralCode, plan, accountEmail
     }
 
@@ -556,7 +579,7 @@ struct SetupDraft: Codable, Equatable {
 
     private var route: [SetupStep] {
         if quickSetup {
-            return [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
+            return [.welcome, .birthday, .compounds, .shelf, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
         }
         return Self.shownSteps
     }
@@ -566,7 +589,7 @@ struct SetupDraft: Codable, Equatable {
             switch candidate {
             case .weight, .target: tracksWeightGoal
             case .commitment: showsGoalCalendar || focus != nil
-            case .frequency: !compounds.isEmpty
+            case .shelf, .frequency: !compounds.isEmpty
             case .doseTime: asksForSchedule
             // True only with a peptide and a schedule to list, so Reminders is
             // never an empty screen, including "different days" left blank.
@@ -611,6 +634,7 @@ struct SetupDraft: Codable, Equatable {
         case .weight: Self.weightRange.contains(weightKg)
         case .target: Self.weightRange.contains(targetKg)
         case .frequency: frequency != nil
+        case .shelf: setupVials.values.allSatisfy(\.isValid)
         case .doseTime:
             if compounds.isEmpty { true }
             else if frequency == .weekly { sharedWeekdays.count == 1 }
@@ -752,6 +776,10 @@ struct SetupDraft: Codable, Equatable {
         draft.usesMetric = true; draft.weightKg = 88.4; draft.targetKg = 80; draft.hasChosenTarget = true
         draft.compounds = ["Tirzepatide", "BPC-157"]; draft.frequency = .fewPerWeek; draft.obstacles = [.forgetting, .schedules]
         draft.sharedWeekdays = [2, 4, 6]
+        draft.setupVials = [
+            "Tirzepatide": SetupVial(labelAmount: 10, labelUnit: .mg, lot: "TZ-104"),
+            "BPC-157": SetupVial(labelAmount: 5, labelUnit: .mg, lot: "BPC-22"),
+        ]
         return draft
     }
     #endif
@@ -766,6 +794,8 @@ struct SetupDraft: Codable, Equatable {
             && peptideSchedules.allSatisfy { compounds.contains($0.key) && $0.value.kind == .weekdays && $0.value.isValid }
             && lastInjections.allSatisfy { compounds.contains($0.key) && DayIdentity.isPlausible($0.value.dayKey, for: $0.value.takenAt) }
             && Set(lastInjections.values.map(\.id)).count == lastInjections.count
+            && setupVials.keys.allSatisfy { compounds.contains($0) }
+            && setupVials.values.allSatisfy(\.isValid)
             && (0...23).contains(doseHour) && (0...59).contains(doseMinute)
             && (referralCode.isEmpty || Self.validReferral(referralCode))
     }

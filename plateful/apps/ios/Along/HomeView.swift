@@ -86,6 +86,7 @@ struct HomeView: View {
             }
         }
         .padding(.top, 8)
+        .tutorialTarget(.entry)
     }
 
     private var dayStripSection: some View {
@@ -318,6 +319,25 @@ struct HomeView: View {
         if current.dayKey != today && status == .taken { sheet = .slot(current); return }
         let moment = current.dayKey == today ? .now : current.time?.date(on: current.dayKey) ?? DayIdentity.date(for: current.dayKey) ?? .now
         let firstTakenDose = status == .taken && !store.journal.protocolLogs.contains { $0.status == .taken }
+        if status == .taken {
+            let lots = store.journal.linkableVials(for: current.peptide, on: current.dayKey)
+            if lots.count > 1 {
+                // Ask which lot before saving.
+                sheet = .slot(current)
+                return
+            }
+            if lots.count == 1, let only = lots.first {
+                let log = DoseLog(peptideID: current.peptide.id, dayKey: current.dayKey, scheduledTime: current.time,
+                                  takenAt: moment, amount: current.peptide.amount, unit: current.peptide.unit, vialID: only.id)
+                if store.saveDose(log) {
+                    if firstTakenDose { analytics.track(.firstLog) }
+                    feedback += 1
+                    store.showToast("\(current.peptide.name) · \(only.chipTitle)")
+                    scheduleReviewPromptIfEligible()
+                }
+                return
+            }
+        }
         if store.logDose(current, status: status, at: moment) {
             if firstTakenDose { analytics.track(.firstLog) }
             feedback += 1

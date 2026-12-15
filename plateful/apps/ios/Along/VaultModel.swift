@@ -100,6 +100,12 @@ struct VaultVial: Codable, Identifiable, Equatable {
         return parts.joined(separator: " · ")
     }
 
+    /// Compact label for the dose sheet chips.
+    var chipTitle: String {
+        if let lot = details?.lot, !lot.isEmpty { return "Lot \(lot)" }
+        return "#\(shortID) · \(labelText)"
+    }
+
     var displayColor: PeptideColor { color ?? .default(for: Peptide.category(for: peptideName)) }
 
     func isValid(now: Date = .now) -> Bool {
@@ -337,11 +343,20 @@ extension Journal {
             && vial.peptideName.caseInsensitiveCompare(peptide.name) == .orderedSame)
     }
 
+    /// Any vial the person could have used that day: sealed stock already on hand,
+    /// mixed vials still open, and finished vials through their finish date.
+    /// Linking never changes amounts.
     func linkableVials(for peptide: TrackedPeptide, on day: String) -> [VaultVial] {
         vault.filter { vial in
-            guard let mixed = vial.mixedKey, mixed <= day, vial.finishedKey.map({ day <= $0 }) ?? true else { return false }
-            return matches(vial, peptide: peptide)
-        }.sorted { ($0.mixedKey ?? "", $0.shortID) > ($1.mixedKey ?? "", $1.shortID) }
+            guard matches(vial, peptide: peptide), vial.addedKey <= day else { return false }
+            if let finished = vial.finishedKey { return day <= finished }
+            if let mixed = vial.mixedKey { return mixed <= day }
+            return vial.state == .unmixed
+        }.sorted {
+            let left = ($0.state == .mixed ? 0 : $0.state == .unmixed ? 1 : 2, $0.mixedKey ?? $0.addedKey, $0.shortID)
+            let right = ($1.state == .mixed ? 0 : $1.state == .unmixed ? 1 : 2, $1.mixedKey ?? $1.addedKey, $1.shortID)
+            return left > right
+        }
     }
 
     var vault: [VaultVial] { vaultVials ?? [] }

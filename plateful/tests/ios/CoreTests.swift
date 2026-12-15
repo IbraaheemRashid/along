@@ -494,11 +494,11 @@ import Foundation
         expect(setup.step(after: .weight) == .commitment, "Leaving a retired or hidden screen moves forward")
         setup.goals.insert(.weightLoss)
         expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
-        expect(!setup.steps.contains(.frequency) && !setup.steps.contains(.reminders), "Guided onboarding skips frequency and reminders when no peptides are selected")
+        expect(!setup.steps.contains(.frequency) && !setup.steps.contains(.reminders) && !setup.steps.contains(.shelf), "Guided onboarding skips shelf, frequency and reminders when no peptides are selected")
         expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .trust, "With no peptides, going back from paywall visits account, plan, then trust")
         setup.toggleCompound("BPC-157")
         setup.frequency = .daily
-        expect(setup.steps.contains(.frequency) && setup.steps.contains(.doseTime) && setup.steps.contains(.reminders), "Selecting a peptide and schedule adds frequency, dose time, and reminders in guided onboarding")
+        expect(setup.steps.contains(.shelf) && setup.steps.contains(.frequency) && setup.steps.contains(.doseTime) && setup.steps.contains(.reminders), "Selecting a peptide and schedule adds shelf, frequency, dose time, and reminders in guided onboarding")
         expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on account, plan, then reminders")
         expect(setup.schedule(for: "BPC-157") == .daily(at: DoseTime(hour: setup.doseHour, minute: setup.doseMinute)), "Guided daily setup uses the chosen dose time")
         setup.frequency = .later
@@ -514,7 +514,7 @@ import Foundation
             guided.confirmedAdult = true
             guided.goals = [.weightLoss]
             guided.compounds = ["Tirzepatide"]
-            expect(guided.step(after: .compounds) == .frequency && guided.step(after: .glpSurvey) == .frequency, "Existing survey drafts skip the retired step")
+            expect(guided.step(after: .compounds) == .shelf && guided.step(after: .shelf) == .frequency && guided.step(after: .glpSurvey) == .frequency, "Shelf sits after compounds; existing survey drafts skip the retired step")
             expect(guided.step(after: .source) == .motivation, "Old attribution drafts resume with motivation")
             expect(guided.weeklyQuestion == nil && !guided.steps.contains(.commitment), "Skipping the personal focus leaves no pretend example")
             guided.hasChosenTarget = true
@@ -555,7 +555,7 @@ import Foundation
         do {
             var quick = SetupDraft()
             quick.quickSetup = true
-            expect(quick.steps == [.welcome, .birthday, .compounds, .plan, .account, .paywall], "A new journal with no peptides has no schedule, reminder or history questions")
+            expect(quick.steps == [.welcome, .birthday, .compounds, .plan, .account, .paywall], "A new journal with no peptides has no shelf, schedule, reminder or history questions")
             expect(!quick.isAdult() && quick.birthDate == nil, "An untouched draft never invents a birthday or adult consent")
             quick.confirmedAdult = true
             quick.step = .compounds
@@ -563,10 +563,10 @@ import Foundation
             quick.toggleCompound("My peptide")
             quick.frequency = .weekly
             quick.sharedWeekdays = [2]
-            expect(quick.steps == [.welcome, .birthday, .compounds, .frequency, .doseTime, .reminders, .plan, .account, .paywall], "A weekly quick setup visits only relevant steps")
+            expect(quick.steps == [.welcome, .birthday, .compounds, .shelf, .frequency, .doseTime, .reminders, .plan, .account, .paywall], "A weekly quick setup visits the shelf and only relevant steps")
             expect(quick.step(after: .reminders) == .plan && quick.step(before: .plan) == .reminders, "Reminders open the plan, and Back returns to reminders")
             quick.frequency = .later
-            expect(!quick.steps.contains(.doseTime) && !quick.steps.contains(.reminders) && !quick.steps.contains(.ready), "Deferring a schedule skips dose time, reminders and a past injection")
+            expect(quick.steps.contains(.shelf) && !quick.steps.contains(.doseTime) && !quick.steps.contains(.reminders) && !quick.steps.contains(.ready), "Deferring a schedule keeps the shelf and skips dose time, reminders and a past injection")
             expect(quick.initialPeptides(startKey: "2026-11-01").allSatisfy { $0.schedule == .unscheduled }, "Deferring clears a previously selected weekly schedule from the resulting protocol")
             quick.step = .plan
             let data = try JSONEncoder().encode(quick)
@@ -677,10 +677,20 @@ import Foundation
         let resumedSetup = JournalStore(directory: setupRoot, arguments: [], clearCredentials: {})
         expect(resumedSetup.setup == setup && !resumedSetup.journal.hasOnboarded, "Incomplete setup resumes at the saved screen")
         resumedSetup.setup.weightKg = 88.4
+        resumedSetup.setup.setupVials = [
+            "BPC-157": SetupVial(labelAmount: 5, labelUnit: .mg, lot: "BPC-22"),
+            "TB-500": SetupVial(labelAmount: 10, labelUnit: .mg, lot: ""),
+        ]
         expect(resumedSetup.finishSetup(now: now, calendar: calendar), "A valid setup completes")
         expect(resumedSetup.journal.hasOnboarded && resumedSetup.journal.setupProfile?.weightKg == 88.4, "Setup answers are saved to the journal")
+        expect(resumedSetup.selectedTab == 3, "Finishing setup lands on the Vault shelf")
+        expect(resumedSetup.journal.vault.count == 2
+               && resumedSetup.journal.vault.contains { $0.peptideName == "BPC-157" && $0.details?.lot == "BPC-22" && $0.state == .unmixed }
+               && resumedSetup.journal.vault.contains { $0.peptideName == "TB-500" && $0.labelAmount == 10 && $0.details == nil },
+               "Labeled setup vials become sealed shelf records with optional lots")
+        expect(resumedSetup.setup.setupVials.isEmpty, "Transient shelf drafts are cleared after handoff")
         expect(resumedSetup.journal.weights.count == 1 && resumedSetup.journal.weights[0].kilograms == 88.4 && resumedSetup.journal.showWeight, "Starting weight becomes the first weight record")
-        expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.weights.count == 1, "Finishing twice never duplicates the starting weight")
+        expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.weights.count == 1 && resumedSetup.journal.vault.count == 2, "Finishing twice never duplicates the starting weight or shelf vials")
         let noWeightGoal = JournalStore(directory: testRoot.appendingPathComponent("skin-setup"), arguments: [], clearCredentials: {})
         noWeightGoal.setup = setup
         noWeightGoal.setup.goals = [.skin]
