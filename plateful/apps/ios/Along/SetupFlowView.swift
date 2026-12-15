@@ -1172,7 +1172,8 @@ struct SetupFlowView: View {
         }
         .task(id: step) {
             guard step == .paywall else { return }
-            if billing.isEntitled && (!auth.isConfigured || auth.isSignedIn) {
+            // Membership already confirmed → open the Daybook without another tap.
+            if billing.isEntitled {
                 await completePaidSetup()
                 return
             }
@@ -1306,22 +1307,23 @@ struct SetupFlowView: View {
         let source = store
         let submitted = source.setup
         var destination = source
-        var userID = auth.user?.id
-        if userID == nil && auth.isConfigured {
-            guard let verified = await auth.ensureSignedInAfterPurchase(email: submitted.accountEmail) else {
-                if auth.journals?.active === source { source.setup.step = .account }
-                return
-            }
-            userID = verified
+
+        // Best-effort account link after purchase — never bounce back to Account
+        // or strand someone on the paywall once membership is confirmed.
+        if auth.user?.id == nil && auth.isConfigured {
+            _ = await auth.ensureSignedInAfterPurchase(email: submitted.accountEmail)
         }
-        if let profiles = auth.journals, let userID {
-            guard let selected = await profiles.continueSetup(submitted, from: source, userID: userID) else { return }
+        if let profiles = auth.journals, let userID = auth.user?.id,
+           let selected = await profiles.continueSetup(submitted, from: source, userID: userID) {
             destination = selected
         }
-        guard auth.journals == nil || auth.journals?.active === destination,
-              !destination.journal.hasOnboarded, destination.setup.step == .paywall else { return }
-        if destination.finishSetup(), destination.journal.isDesignPreview != true, !destination.journal.hasSampleData {
-            analytics.track(.setupCompleted)
+
+        guard !destination.journal.hasOnboarded else { return }
+        destination.setup.step = .paywall
+        if destination.finishSetup() {
+            if destination.journal.isDesignPreview != true, !destination.journal.hasSampleData {
+                analytics.track(.setupCompleted)
+            }
         }
     }
 
