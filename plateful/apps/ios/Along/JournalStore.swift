@@ -47,8 +47,8 @@ private struct OnboardingArchive: Codable {
     var homeTodayRequest = 0
     /// Incremented whenever a `.taken` dose log is saved. Not saved.
     var lastTakenLogEvent = 0
-    /// Live global frames keyed by `AppTutorialStep.rawValue` while the first-run tutorial is active. Not saved.
-    var tutorialFrames: [Int: CGRect] = [:]
+    /// Live SwiftUI-global tutorial targets keyed by `AppTutorialStep.rawValue`. Not saved.
+    var tutorialSpots: [Int: TutorialSpot] = [:]
     var toast: String?
     var error: String?
     static var writeOptions: Data.WritingOptions {
@@ -212,7 +212,8 @@ private struct OnboardingArchive: Codable {
             // peptide in the app. Real onboarding leaves schedules unset.
             let fixtureTime = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
             journal.peptides = journal.protocolPeptides.map { var peptide = $0; peptide.schedule = .daily(at: fixtureTime); return peptide }
-            journal.hasCompletedAppTutorial = true
+            // UI fixtures skip the coach marks; `--show-tutorial` keeps them for visual QA.
+            journal.hasCompletedAppTutorial = !arguments.contains("--show-tutorial")
             persist()
             error = nil
         }

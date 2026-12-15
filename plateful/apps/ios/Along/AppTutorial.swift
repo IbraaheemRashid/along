@@ -29,38 +29,85 @@ enum AppTutorialStep: Int, CaseIterable, Identifiable {
         case .week: 2
         }
     }
+}
 
-    func spotlightCornerRadius(emptyProtocol: Bool) -> CGFloat {
+/// Shape of a tutorial spotlight cutout. Must match the `daybookCard` / capsule
+/// chrome on the view being highlighted so the outline reads as the same edge.
+enum TutorialChrome: Equatable {
+    case continuous(CGFloat)
+    case capsule
+
+    static let card = TutorialChrome.continuous(DaybookChrome.card)
+    static let doseRow = TutorialChrome.continuous(DaybookChrome.doseRow)
+    static let search = TutorialChrome.continuous(DaybookChrome.search)
+    static let addControl = TutorialChrome.capsule
+
+    func path(in rect: CGRect) -> Path {
         switch self {
-        case .shelf: 22
-        case .entry: emptyProtocol ? 22 : 28
-        case .week: 24
+        case .continuous(let radius):
+            return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: rect)
+        case .capsule:
+            return Capsule().path(in: rect)
         }
     }
 
-    func spotlightOutset(emptyProtocol: Bool) -> CGFloat {
+    @ViewBuilder
+    func stroke(in size: CGSize) -> some View {
         switch self {
-        case .entry where !emptyProtocol: 6
-        case .week: 6
-        default: 8
+        case .continuous(let radius):
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.92), lineWidth: 2)
+                .frame(width: size.width, height: size.height)
+        case .capsule:
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.92), lineWidth: 2)
+                .frame(width: size.width, height: size.height)
         }
+    }
+}
+
+/// Measured target for one tutorial step — global frame plus the chrome that
+/// produced it, so the overlay never invents a different corner radius.
+struct TutorialSpot: Equatable {
+    var frame: CGRect
+    var chrome: TutorialChrome
+}
+
+/// Active first-run step, set by the root shell so targets know when to publish.
+private struct AppTutorialStepKey: EnvironmentKey {
+    static let defaultValue: AppTutorialStep? = nil
+}
+
+extension EnvironmentValues {
+    var appTutorialStep: AppTutorialStep? {
+        get { self[AppTutorialStepKey.self] }
+        set { self[AppTutorialStepKey.self] = newValue }
     }
 }
 
 extension View {
-    /// Reports a view's live global frame while the first-run tutorial is active so
-    /// the spotlight cutout locks pixel-accurately onto the real control.
-    func tutorialTarget(_ step: AppTutorialStep) -> some View {
-        modifier(TutorialTargetModifier(step: step))
+    /// Publishes this view’s live global frame and chrome while the matching
+    /// tutorial step is active. PreferenceKeys do not reliably cross `TabView`,
+    /// so frames go through `JournalStore` and convert via the overlay’s global frame.
+    func tutorialSpot(_ step: AppTutorialStep, chrome: TutorialChrome, active: Bool = true) -> some View {
+        modifier(TutorialSpotModifier(step: step, chrome: chrome, active: active))
     }
 }
 
-private struct TutorialTargetModifier: ViewModifier {
+private struct TutorialSpotModifier: ViewModifier {
     var step: AppTutorialStep
+    var chrome: TutorialChrome
+    var active: Bool
     @Environment(JournalStore.self) private var store
+    @Environment(\.appTutorialStep) private var current
 
     private var isTracking: Bool {
-        store.journal.hasCompletedAppTutorial != true
+        // Track whenever this tab is selected and the tutorial isn't finished —
+        // don't wait for `appTutorialStep`, so the frame is ready when the
+        // overlay appears.
+        active
+            && store.journal.hasCompletedAppTutorial != true
+            && store.selectedTab == step.tab
     }
 
     func body(content: Content) -> some View {
@@ -71,15 +118,24 @@ private struct TutorialTargetModifier: ViewModifier {
                     Color.clear
                         .onAppear { record(frame) }
                         .onChange(of: frame) { _, updated in record(updated) }
+                        .onChange(of: chrome) { _, _ in record(frame) }
+                        .onChange(of: current) { _, _ in record(frame) }
                 }
+            }
+        }
+        .onChange(of: isTracking) { _, tracking in
+            if !tracking {
+                store.tutorialSpots.removeValue(forKey: step.rawValue)
             }
         }
     }
 
     private func record(_ frame: CGRect) {
-        guard frame.width > 1, frame.height > 1 else { return }
-        if store.tutorialFrames[step.rawValue] != frame {
-            store.tutorialFrames[step.rawValue] = frame
+        guard frame.width > 1, frame.height > 1,
+              frame.origin.x.isFinite, frame.origin.y.isFinite else { return }
+        let spot = TutorialSpot(frame: frame, chrome: chrome)
+        if store.tutorialSpots[step.rawValue] != spot {
+            store.tutorialSpots[step.rawValue] = spot
         }
     }
 }
@@ -90,6 +146,7 @@ struct AppTutorialOverlay: View {
     var onSkip: () -> Void
     @Environment(JournalStore.self) private var store
     @Environment(\.alongReducedMotion) private var reduceMotion
+    @State private var calloutHeight: CGFloat = 220
 
     private var emptyProtocol: Bool { store.journal.protocolPeptides.isEmpty }
     private var emptyVault: Bool { store.journal.vault.isEmpty }
@@ -107,60 +164,101 @@ struct AppTutorialOverlay: View {
         }
         return step.message
     }
-    private var spotlightCornerRadius: CGFloat {
-        step.spotlightCornerRadius(emptyProtocol: emptyProtocol)
-    }
 
     var body: some View {
         GeometryReader { geo in
-            let container = geo.frame(in: .global)
-            let rawHole: CGRect? = store.tutorialFrames[step.rawValue].map { globalRect in
-                let outset = step.spotlightOutset(emptyProtocol: emptyProtocol)
-                return globalRect
-                    .offsetBy(dx: -container.minX, dy: -container.minY)
-                    .insetBy(dx: -outset, dy: -outset)
-                    .intersection(CGRect(origin: .zero, size: geo.size).insetBy(dx: 4, dy: 4))
-            }
-            let hole = (rawHole?.isNull == false && (rawHole?.width ?? 0) > 10 && (rawHole?.height ?? 0) > 10) ? rawHole : nil
-            let placeCalloutBelow = hole.map { $0.midY <= geo.size.height * 0.52 } ?? true
+            let spot = resolvedSpot(in: geo)
+            let calloutTop = calloutTopY(hole: spot?.frame, in: geo)
 
             ZStack(alignment: .topLeading) {
-                SpotlightMask(hole: hole, cornerRadius: spotlightCornerRadius)
+                SpotlightMask(frame: spot?.frame, chrome: spot?.chrome)
                     .allowsHitTesting(true)
 
-                if let hole {
-                    RoundedRectangle(cornerRadius: spotlightCornerRadius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.92), lineWidth: 2)
-                        .frame(width: hole.width, height: hole.height)
-                        .position(x: hole.midX, y: hole.midY)
+                if let spot {
+                    spot.chrome.stroke(in: spot.frame.size)
+                        .position(x: spot.frame.midX, y: spot.frame.midY)
                         .allowsHitTesting(false)
                 }
 
-                VStack(spacing: 0) {
-                    if let hole, placeCalloutBelow {
-                        Spacer()
-                            .frame(height: min(max(hole.maxY + 20, geo.safeAreaInsets.top + 24), geo.size.height - 260))
-                        callout
-                        Spacer(minLength: 24)
-                    } else if let hole {
-                        Spacer(minLength: geo.safeAreaInsets.top + 24)
-                        callout
-                        Spacer()
-                            .frame(height: max(geo.size.height - hole.minY + 20, geo.safeAreaInsets.bottom + 24))
-                    } else {
-                        Spacer()
-                        callout
-                        Spacer()
+                callout
+                    .frame(maxWidth: min(420, max(0, geo.size.width - 40)), alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        GeometryReader { calloutGeo in
+                            Color.clear
+                                .onAppear { calloutHeight = calloutGeo.size.height }
+                                .onChange(of: calloutGeo.size) { _, size in
+                                    calloutHeight = size.height
+                                }
+                        }
                     }
-                }
-                .padding(.horizontal, 20)
-                .frame(width: geo.size.width, height: geo.size.height)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.horizontal, 20)
+                    .offset(y: calloutTop)
+                    .allowsHitTesting(true)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .ignoresSafeArea()
+        // Do not ignoreSafeArea — that expands the overlay without shifting
+        // stored global frames and produces vertical mismatch.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tutorial.overlay")
         .animation(reduceMotion ? nil : DaybookMotion.inOut(0.24), value: step)
+        .animation(reduceMotion ? nil : DaybookMotion.inOut(0.18), value: store.tutorialSpots[step.rawValue])
+    }
+
+    /// Convert a global spot into this overlay’s local coordinates. Missing or
+    /// degenerate frames yield `nil` so we never draw a wrong hole. Exact bounds —
+    /// no outset padding — so the cutout matches `daybookCard` chrome.
+    private func resolvedSpot(in geo: GeometryProxy) -> TutorialSpot? {
+        guard let spot = store.tutorialSpots[step.rawValue],
+              spot.frame.width > 1, spot.frame.height > 1,
+              spot.frame.origin.x.isFinite, spot.frame.origin.y.isFinite else {
+            return nil
+        }
+        let container = geo.frame(in: .global)
+        let local = CGRect(
+            x: spot.frame.minX - container.minX,
+            y: spot.frame.minY - container.minY,
+            width: spot.frame.width,
+            height: spot.frame.height
+        )
+        let bounds = CGRect(origin: .zero, size: geo.size).insetBy(dx: 4, dy: 4)
+        let clipped = local.intersection(bounds)
+        guard !clipped.isNull, clipped.width > 10, clipped.height > 10 else { return nil }
+        return TutorialSpot(frame: clipped, chrome: spot.chrome)
+    }
+
+    /// Keep the callout fully on-screen and clear of the highlighted chrome.
+    private func calloutTopY(hole: CGRect?, in geo: GeometryProxy) -> CGFloat {
+        let safeTop = max(geo.safeAreaInsets.top, 0) + 16
+        let safeBottom = max(geo.safeAreaInsets.bottom, 0) + 16
+        let height = max(calloutHeight, 1)
+        let maxTop = max(safeTop, geo.size.height - safeBottom - height)
+
+        guard let hole else {
+            let centered = (geo.size.height - height) / 2
+            return min(max(centered, safeTop), maxTop)
+        }
+
+        let gap: CGFloat = 24
+        let belowTop = hole.maxY + gap
+        let aboveTop = hole.minY - gap - height
+        let fitsBelow = belowTop + height <= geo.size.height - safeBottom
+        let fitsAbove = aboveTop >= safeTop
+
+        if fitsBelow {
+            return min(belowTop, maxTop)
+        }
+        if fitsAbove {
+            return max(aboveTop, safeTop)
+        }
+        let spaceBelow = geo.size.height - safeBottom - hole.maxY
+        let spaceAbove = hole.minY - safeTop
+        if spaceBelow >= spaceAbove {
+            return min(max(belowTop, safeTop), maxTop)
+        }
+        return min(max(aboveTop, safeTop), maxTop)
     }
 
     private var callout: some View {
@@ -171,10 +269,13 @@ struct AppTutorialOverlay: View {
             Text(displayTitle)
                 .font(.title3.weight(.bold))
                 .foregroundStyle(Daybook.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
             Text(displayMessage)
                 .font(.subheadline)
                 .foregroundStyle(Daybook.muted)
                 .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
             HStack(spacing: 12) {
                 Button("Skip") {
                     store.selectedTab = 0
@@ -185,7 +286,7 @@ struct AppTutorialOverlay: View {
                 .frame(minHeight: 44)
                 .buttonStyle(SetupPressStyle())
                 .accessibilityIdentifier("tutorial.skip")
-                Spacer()
+                Spacer(minLength: 8)
                 Button(step == .week ? "Done" : "Next") {
                     if step == .week {
                         store.selectedTab = 0
@@ -202,22 +303,22 @@ struct AppTutorialOverlay: View {
             }
         }
         .padding(22)
-        .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: Daybook.shade.opacity(0.22), radius: 16, y: 8)
     }
 }
 
-/// Dims the screen with a soft cut-out around the highlighted region.
+/// Dims the screen with a soft cut-out that follows the target’s real chrome.
 private struct SpotlightMask: View {
-    var hole: CGRect?
-    var cornerRadius: CGFloat = 22
+    var frame: CGRect?
+    var chrome: TutorialChrome?
 
     var body: some View {
         Canvas { context, size in
             var path = Path(CGRect(origin: .zero, size: size))
-            if let hole {
-                path.addPath(Path(roundedRect: hole, cornerRadius: cornerRadius))
+            if let frame, let chrome {
+                path.addPath(chrome.path(in: frame))
             }
             context.fill(path, with: .color(.black.opacity(0.58)), style: FillStyle(eoFill: true))
         }

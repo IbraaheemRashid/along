@@ -221,6 +221,7 @@ struct RootView: View {
                         ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(2)
                         VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(3)
                     }
+                    .environment(\.appTutorialStep, tutorialStep)
                     .overlay {
                         if store.journal.hasCompletedAppTutorial != true, let tutorialStep {
                             AppTutorialOverlay(step: tutorialStep, onNext: advanceTutorial, onSkip: finishTutorial)
@@ -356,8 +357,10 @@ struct RootView: View {
 
     private func startTutorialIfNeeded() {
         guard store.journal.hasOnboarded, store.journal.hasCompletedAppTutorial != true, tutorialStep == nil else { return }
-        tutorialStep = .shelf
+        // Switch to the shelf tab before the overlay starts measuring that target.
         store.selectedTab = AppTutorialStep.shelf.tab
+        store.tutorialSpots.removeAll()
+        tutorialStep = .shelf
     }
 
     private func advanceTutorial() {
@@ -368,13 +371,18 @@ struct RootView: View {
             return
         }
         let next = all[index + 1]
-        tutorialStep = next
+        // Tab first so the next target can appear; hole stays nil until its frame resolves.
         store.selectedTab = next.tab
+        if next == .week {
+            store.progressSegmentRequest = "history"
+        }
+        store.tutorialSpots.removeValue(forKey: next.rawValue)
+        tutorialStep = next
     }
 
     private func finishTutorial() {
         tutorialStep = nil
-        store.tutorialFrames.removeAll()
+        store.tutorialSpots.removeAll()
         _ = store.completeAppTutorial()
     }
 

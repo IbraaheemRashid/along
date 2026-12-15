@@ -38,8 +38,21 @@ enum DaybookMotion {
     static let toast = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)
 }
 
+/// Corner radii shared by `daybookCard` surfaces and the first-run spotlight so
+/// the cutout outline matches the chrome it highlights — no guessed padding.
+enum DaybookChrome {
+    /// Default journal card (`AppCard`, vault list cards).
+    static let card: CGFloat = 22
+    /// Dose rows and other compact action cards.
+    static let doseRow: CGFloat = 20
+    /// Soft secondary cards (used-up rows, filter chips).
+    static let soft: CGFloat = 18
+    /// Search fields and inline controls.
+    static let search: CGFloat = 16
+}
+
 extension View {
-    func daybookCard(fill: Color = Daybook.surface, raised: Bool = true, radius: CGFloat = 22) -> some View {
+    func daybookCard(fill: Color = Daybook.surface, raised: Bool = true, radius: CGFloat = DaybookChrome.card) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(fill, in: shape)
             .overlay(shape.strokeBorder(Daybook.edge, lineWidth: 0.6))

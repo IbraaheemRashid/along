@@ -86,7 +86,6 @@ struct HomeView: View {
             }
         }
         .padding(.top, 8)
-        .tutorialTarget(.entry)
     }
 
     private var dayStripSection: some View {
@@ -164,7 +163,7 @@ struct HomeView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("today.summary")
 
-                    ForEach(slots) { slot in
+                    ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
                         DoseRow(
                             slot: slot,
                             isToday: isToday,
@@ -175,6 +174,7 @@ struct HomeView: View {
                             skip: { record(slot, as: .skipped) },
                             undo: { if let log = slot.log { store.removeDose(log.id) } }
                         )
+                        .tutorialSpot(.entry, chrome: .doseRow, active: index == 0)
                     }
                 }
 
@@ -254,7 +254,7 @@ struct HomeView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: DaybookChrome.doseRow)
     }
 
     private func nextDose(_ slot: DoseSlot, at moment: Date) -> some View {
@@ -305,6 +305,7 @@ struct HomeView: View {
                 SetupPrimaryButton(title: "Add your first peptide", symbol: "plus", identifier: "today.add-peptide") { addPeptide = .add }
             }
         }
+        .tutorialSpot(.entry, chrome: .card)
     }
 
     private func lastSite(before slot: DoseSlot, in records: [DoseLog]) -> String? {
@@ -495,7 +496,7 @@ private struct DoseRow: View {
         }
         .padding(.horizontal, 15)
         .padding(.vertical, 14)
-        .daybookCard(fill: cardFill, raised: slot.log == nil && !isFuture, radius: 20)
+        .daybookCard(fill: cardFill, raised: slot.log == nil && !isFuture, radius: DaybookChrome.doseRow)
         .animation(reduceMotion ? nil : DaybookMotion.out(0.18), value: slot.log?.status)
         .contextMenu {
             if !isFuture, slot.log == nil, !slot.isExtra {
@@ -671,3 +672,4 @@ struct DayStrip: View {
         .accessibilityIdentifier("today.day.\(key)")
     }
 }
+

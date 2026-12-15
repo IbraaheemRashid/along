@@ -138,9 +138,9 @@ struct VaultView: View {
             .buttonStyle(SetupPressStyle())
             .accessibilityLabel("Add to Vault")
             .accessibilityIdentifier("vault.add")
+            .tutorialSpot(.shelf, chrome: .addControl, active: isEmpty)
         }
         .padding(.top, 8)
-        .tutorialTarget(.shelf)
     }
 
     private var emptyState: some View {
@@ -168,17 +168,20 @@ struct VaultView: View {
         if !mixedVials.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 AppSectionTitle(title: "Mixed, in use", trailing: "\(mixedVials.count)")
-                ForEach(mixedVials) { vial in mixedCard(vial) }
+                ForEach(Array(mixedVials.enumerated()), id: \.element.id) { index, vial in
+                    mixedCard(vial)
+                        .tutorialSpot(.shelf, chrome: .card, active: unmixedGroups.isEmpty && index == 0)
+                }
             }
         }
         if !unmixedGroups.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 AppSectionTitle(title: "Not mixed yet", trailing: unmixedCount == 1 ? "1 vial" : "\(unmixedCount) vials")
-                listCard {
-                    ForEach(Array(unmixedGroups.enumerated()), id: \.element[0].id) { index, group in
-                        if index > 0 { Divider().overlay(SetupTheme.border) }
-                        unmixedRow(group, first: index == 0)
-                    }
+                // One card per sealed lot so the shelf spotlight can match the same
+                // daybook chrome outline the person sees — not a row inside a list.
+                ForEach(Array(unmixedGroups.enumerated()), id: \.element[0].id) { index, group in
+                    sealedLotCard(group, first: index == 0)
+                        .tutorialSpot(.shelf, chrome: .card, active: index == 0)
                 }
             }
         }
@@ -238,6 +241,14 @@ struct VaultView: View {
         if !vial.note.isEmpty { parts.append("note: \(vial.note)") }
         if vial.isSample { parts.append("sample") }
         return parts.joined(separator: ", ")
+    }
+
+    /// Sealed lot as its own daybook card so shelf coach marks share the card outline.
+    private func sealedLotCard(_ group: [VaultVial], first isFirstRow: Bool) -> some View {
+        unmixedRow(group, first: isFirstRow)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 4)
+            .daybookCard()
     }
 
     private func unmixedRow(_ group: [VaultVial], first isFirstRow: Bool) -> some View {
@@ -499,7 +510,7 @@ struct VaultView: View {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(SetupTheme.muted)
             }
             .padding(.horizontal, 18).frame(minHeight: 52)
-            .daybookCard(raised: false, radius: 18)
+            .daybookCard(raised: false, radius: DaybookChrome.soft)
         }
         .buttonStyle(SetupPressStyle())
         .accessibilityIdentifier(identifier)
