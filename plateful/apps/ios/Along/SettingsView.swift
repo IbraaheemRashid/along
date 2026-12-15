@@ -1,3 +1,4 @@
+import HealthKit
 import SwiftUI
 
 /// Apple Health-style monogram button that opens the Profile & Settings sheet from Today.
@@ -64,8 +65,11 @@ struct SettingsView: View {
                     profileSummaryCard
                     account
                     preferences
+                    membership
                     data
-                    help
+                    support
+                    legal
+                    dangerZone
                     disclaimer
                 }
                 .padding(.horizontal, 20)
@@ -116,7 +120,7 @@ struct SettingsView: View {
             if let email = auth.user?.email, email != displayName {
                 return email
             }
-            return "\(activePeptides) \(activePeptides == 1 ? "peptide" : "peptides") tracked · \(takenCount) \(takenCount == 1 ? "dose" : "doses") logged"
+            return "\(activePeptides) active · \(takenCount) logged"
         }()
 
         return AppCard(padding: 16) {
@@ -157,45 +161,31 @@ struct SettingsView: View {
     }
 
     private var account: some View {
-        SettingsGroup(title: "Account & Membership") {
+        SettingsGroup(title: "Account") {
             if let user = auth.user {
                 NavigationLink {
                     AccountDetailView()
                 } label: {
-                    SettingsRowLabel(title: user.email ?? user.displayName ?? "Signed in",
-                                     detail: cloudSync.conflict != nil ? "Choose which journal to keep" : cloudSyncDetail(cloudSync, auth),
-                                     symbol: "person.crop.circle.fill")
+                    SettingsRowLabel(
+                        title: user.email ?? user.displayName ?? "Signed in",
+                        detail: cloudSync.conflict != nil ? "Choose which journal to keep" : cloudSyncDetail(cloudSync, auth),
+                        symbol: "person.crop.circle.fill"
+                    )
                 }
                 .buttonStyle(SetupPressStyle())
                 .accessibilityIdentifier("settings.account")
-                SettingsDivider()
             } else {
-                SettingsRow(title: "Sign in",
-                            detail: auth.isConfigured ? "Open your Along account" : "Unavailable in this build",
-                            symbol: "person.crop.circle", showsChevron: auth.isConfigured) {
+                SettingsRow(
+                    title: "Sign in",
+                    detail: auth.isConfigured ? "Cloud backup and restore" : "Unavailable in this build",
+                    symbol: "person.crop.circle",
+                    showsChevron: auth.isConfigured
+                ) {
                     showSignIn = true
                 }
                 .disabled(!auth.isConfigured)
                 .accessibilityIdentifier("settings.sign-in")
-                SettingsDivider()
             }
-            SettingsRow(
-                title: "Along membership",
-                detail: billing.isEntitled ? "Active on this Apple ID" : "Yearly or monthly · no free trial",
-                symbol: "creditcard"
-            ) { showPaywall = true }
-                .accessibilityIdentifier("settings.membership")
-            SettingsDivider()
-            SettingsRow(
-                title: billing.isBusy ? "Restoring…" : "Restore purchases",
-                detail: billing.notice,
-                symbol: "arrow.clockwise",
-                showsChevron: false
-            ) {
-                Task { await billing.restore() }
-            }
-            .disabled(billing.isBusy)
-            .accessibilityIdentifier("settings.restore")
         }
     }
 
@@ -211,29 +201,17 @@ struct SettingsView: View {
 
             SettingsDivider()
 
-            Toggle(isOn: Binding(
-                get: { !store.journal.showWeight },
-                set: { hidden in store.updateJournal { $0.setWeightHidden(hidden) } }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Hide weight tracking").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
-                    Text("Remove weight from Progress and keep your records.").font(.caption).foregroundStyle(SetupTheme.muted)
-                }
-            }
-            .tint(Daybook.cobalt)
-            .frame(minHeight: 52)
-            .accessibilityIdentifier("settings.hideWeight")
-
-            SettingsDivider()
-
             let unitLayout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                 : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
             unitLayout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Weight unit").font(.system(.body, weight: .medium)).foregroundStyle(SetupTheme.ink)
+                    Text("Weight unit")
+                        .font(.system(.body, weight: .medium))
+                        .foregroundStyle(SetupTheme.ink)
                     Text(store.journal.weightUnit == .kg ? "Kilograms" : "Pounds")
-                        .font(.caption).foregroundStyle(SetupTheme.muted)
+                        .font(.caption)
+                        .foregroundStyle(SetupTheme.muted)
                 }
                 if !typeSize.isAccessibilitySize {
                     Spacer(minLength: 8)
@@ -251,59 +229,100 @@ struct SettingsView: View {
             .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
             .frame(minHeight: 52)
             .accessibilityIdentifier("settings.weightUnit")
+
+            SettingsDivider()
+
+            Toggle(isOn: Binding(
+                get: { store.journal.showWeight },
+                set: { shown in store.updateJournal { $0.setWeightHidden(!shown) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Weight in Progress")
+                        .font(.system(.body, weight: .medium))
+                        .foregroundStyle(SetupTheme.ink)
+                    Text(store.journal.showWeight ? "Shown on Progress" : "Hidden · records kept")
+                        .font(.caption)
+                        .foregroundStyle(SetupTheme.muted)
+                }
+            }
+            .tint(Daybook.cobalt)
+            .frame(minHeight: 52)
+            .accessibilityIdentifier("settings.hideWeight")
+
+            SettingsDivider()
+
+            NavigationLink { AppleWeightImportView() } label: {
+                SettingsRowLabel(title: "Apple Health", detail: appleHealthDetail, symbol: "heart")
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityIdentifier("settings.appleHealth")
+        }
+    }
+
+    private var membership: some View {
+        SettingsGroup(title: "Membership") {
+            SettingsRow(
+                title: "Along membership",
+                detail: billing.isEntitled ? "Active on this Apple ID" : "Yearly or monthly · no free trial",
+                symbol: "creditcard"
+            ) { showPaywall = true }
+                .accessibilityIdentifier("settings.membership")
+            SettingsDivider()
+            SettingsRow(
+                title: billing.isBusy ? "Restoring…" : "Restore purchases",
+                detail: billing.notice ?? "For this Apple ID",
+                symbol: "arrow.clockwise",
+                showsChevron: false
+            ) {
+                Task { await billing.restore() }
+            }
+            .disabled(billing.isBusy)
+            .accessibilityIdentifier("settings.restore")
         }
     }
 
     private var data: some View {
-        SettingsGroup(title: "Your data") {
-            NavigationLink {
-                PrivacyView(isPushed: true)
-            } label: {
-                SettingsRowLabel(title: "Privacy & your data", symbol: "lock")
-            }
-            .buttonStyle(SetupPressStyle())
-            SettingsDivider()
+        SettingsGroup(title: "Data") {
             NavigationLink {
                 JournalBackupView(journal: { store.journal }, replace: store.restoreJournal, isPushed: true)
             } label: {
-                SettingsRowLabel(title: "Backup & restore", detail: "JSON archive for moving phones", symbol: "externaldrive")
+                SettingsRowLabel(title: "Backup & restore", detail: "JSON for moving phones", symbol: "externaldrive")
             }
             .buttonStyle(SetupPressStyle())
             .accessibilityIdentifier("settings.backup")
             SettingsDivider()
-            NavigationLink { TrackerImportView() } label: {
-                SettingsRowLabel(title: "Import from a tracker", detail: "Review a CSV before adding records", symbol: "square.and.arrow.down")
-            }
-            .accessibilityIdentifier("settings.import")
-            SettingsDivider()
-            NavigationLink { TrackerExportView() } label: {
-                SettingsRowLabel(title: "Reports & spreadsheets", detail: "Share a PDF or CSV", symbol: "doc.text")
-            }
-            .accessibilityIdentifier("settings.reports")
-            SettingsDivider()
-            NavigationLink { AppleWeightImportView() } label: {
-                SettingsRowLabel(title: "Apple Health", detail: "Import weigh-ins", symbol: "heart")
-            }
-            .accessibilityIdentifier("settings.appleHealth")
-            SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
-                SettingsRowLabel(title: "Export readable summary", detail: "Plain text for your records", symbol: "square.and.arrow.up")
+                SettingsRowLabel(title: "Export journal", detail: "Plain-text summary", symbol: "square.and.arrow.up")
             }
             .buttonStyle(SetupPressStyle())
-            SettingsDivider()
-            SettingsRow(title: store.accountID == nil ? "Delete on-device journal" : "Delete this account’s local data", symbol: "trash", destructive: true) {
-                confirmDelete = true
-            }
+            .accessibilityIdentifier("settings.export")
         }
     }
 
-    private var help: some View {
-        SettingsGroup(title: "Help & Legal") {
-            SettingsRow(title: "Ask & help", detail: "Look up your records or how Along works", symbol: "questionmark.bubble") {
+    private var support: some View {
+        SettingsGroup(title: "Support") {
+            SettingsRow(title: "Ask Along", detail: "Help with your records", symbol: "questionmark.bubble") {
                 showHelp = true
             }
             .accessibilityIdentifier("settings.help")
             SettingsDivider()
+            NavigationLink {
+                PrivacyView(isPushed: true)
+            } label: {
+                SettingsRowLabel(title: "Privacy & your data", detail: "What Along stores", symbol: "lock")
+            }
+            .buttonStyle(SetupPressStyle())
+            SettingsDivider()
+            SettingsInfoRow(
+                title: "Version",
+                detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—",
+                symbol: "info.circle"
+            )
+        }
+    }
+
+    private var legal: some View {
+        SettingsGroup(title: "Legal") {
             if let legal = AppLegalLinks.load() ?? billing.configuration.value.map({
                 AppLegalLinks(termsURL: $0.termsURL, privacyURL: $0.privacyURL, eulaURL: $0.eulaURL)
             }) {
@@ -331,19 +350,38 @@ struct SettingsView: View {
                 }
                 .buttonStyle(SetupPressStyle())
             }
-            SettingsDivider()
-            SettingsInfoRow(
-                title: "Version",
-                detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—",
-                symbol: "info.circle"
-            )
+        }
+    }
+
+    private var dangerZone: some View {
+        SettingsGroup {
+            SettingsRow(
+                title: store.accountID == nil ? "Delete on-device journal" : "Delete this account’s local data",
+                detail: "Removes data on this iPhone",
+                symbol: "trash",
+                destructive: true
+            ) {
+                confirmDelete = true
+            }
+            .accessibilityIdentifier("settings.delete")
         }
     }
 
     private var disclaimer: some View {
-        Text("Along is a peptide protocol tracker for adults. It never recommends peptides, doses or schedules, and it is not medical advice. Records stay on this iPhone, with optional cloud backup when you’re signed in.")
+        Text("Along tracks peptide protocols for adults. It never recommends peptides, doses or schedules, and it is not medical advice.")
             .font(.caption)
             .foregroundStyle(SetupTheme.muted)
+            .padding(.horizontal, 4)
+    }
+
+    private var appleHealthDetail: String {
+        if store.journal.hasSampleData || store.journal.isDesignPreview == true {
+            return "Unavailable in preview"
+        }
+        if !HKHealthStore.isHealthDataAvailable() {
+            return "Unavailable on this device"
+        }
+        return "Import weigh-ins"
     }
 
     private func deleteLocalData() {
@@ -433,15 +471,17 @@ struct AccountBackupChoice: View {
 }
 
 private struct SettingsGroup<Content: View>: View {
-    var title: String
+    var title: String? = nil
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title.uppercased())
-                .font(.system(size: 11, weight: .bold))
-                .tracking(1.1)
-                .foregroundStyle(SetupTheme.muted)
-                .padding(.leading, 4)
+            if let title, !title.isEmpty {
+                Text(title.uppercased())
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(SetupTheme.muted)
+                    .padding(.leading, 4)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 content
             }
