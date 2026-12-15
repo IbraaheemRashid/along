@@ -154,9 +154,7 @@ final class AlongUITests: XCTestCase {
         case "motivation": selectIfPresent("setup.motivation.reset")
         case "focus": selectIfPresent("setup.focus.family")
         case "showcase": tap("setup.example.try")
-        case "horizon": selectIfPresent("setup.horizon.moments")
-        case "firstPage": selectIfPresent("setup.firstPage.hopeful")
-        case "letter": selectIfPresent("setup.letter.0")
+        case "horizon": selectIfPresent("setup.horizon.history")
         case "compounds": selectIfPresent("setup.compound.BPC-157")
         case "frequency": selectIfPresent("setup.frequency.fewPerWeek")
         case "doseTime":
@@ -170,7 +168,7 @@ final class AlongUITests: XCTestCase {
 
     private let setupOrder = ["welcome", "birthday", "experience", "goals", "motivation", "focus", "obstacles",
                               "showcase", "horizon", "weight", "target", "commitment", "compounds", "frequency",
-                              "doseTime", "firstPage", "letter", "trust", "reminders"]
+                              "doseTime", "trust", "reminders"]
 
     /// Follow guided setup from the welcome screen to the membership offer.
     private func advanceThroughSetup(until last: String = "paywall") {
@@ -638,33 +636,17 @@ final class AlongUITests: XCTestCase {
         XCTAssertEqual(option.value as? String, "0")
     }
 
-    func testSkippingTargetRetainsPersonalMoment() {
+    func testSkippingTargetSkipsGoalCalendar() {
         launchSandbox(arguments: ["--setup-step", "target"])
         tap("setup.target.skip")
-        assertSetupStep("commitment")
-        tap("setup.continue")
         assertSetupStep("compounds")
     }
 
-    func testPersonalMomentAndLetterAreOptional() {
-        launchSandbox(arguments: ["--setup-step", "target"])
-        tap("setup.target.skip")
-        assertSetupStep("commitment")
-        tap("setup.question.skip")
-        assertSetupStep("compounds")
-        app.terminate()
+    func testRetiredNotesStepsAdvanceToTrust() {
         launchSandbox(arguments: ["--setup-step", "letter"])
-        tap("setup.letter.write")
-        XCTAssertTrue(element("letter.editor").waitForExistence(timeout: 5))
-        tap("letter.save")
-        tap("setup.letter.skip")
         assertSetupStep("trust")
         tap("setup.back")
-        assertSetupStep("letter")
-        XCTAssertFalse(app.buttons["setup.letter.remind"].exists)
-        XCTAssertEqual(app.buttons["setup.continue"].label, "Skip for now")
-        tap("setup.continue")
-        assertSetupStep("trust")
+        assertSetupStep("doseTime")
     }
 
     func testQuickSetupReviewsAWeeklyScheduleBeforeAccount() {
@@ -785,7 +767,7 @@ final class AlongUITests: XCTestCase {
         selectIfPresent("setup.goal.skin")
         tap("setup.continue")
         for step in ["motivation", "focus", "obstacles", "showcase", "horizon"] { assertSetupStep(step); answerAndContinue(step) }
-        assertSetupStep("commitment")
+        assertSetupStep("compounds")
         tap("setup.back")
         assertSetupStep("horizon")
     }

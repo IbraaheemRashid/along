@@ -490,10 +490,10 @@ import Foundation
         setup.goals = [.recovery]
         setup.focus = .walking
         expect(setup.step(after: .welcome) == .birthday && setup.step(after: .birthday) == .experience, "Ask age before personal questions")
-        expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .horizon) == .commitment, "Weight is only asked for weight goals")
-        expect(setup.step(after: .weight) == .commitment, "Leaving a retired or hidden screen moves forward")
+        expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .horizon) == .compounds, "Weight and memorable-notes screens stay out without a weight goal")
+        expect(setup.step(after: .weight) == .compounds, "Leaving a retired or hidden screen moves forward")
         setup.goals.insert(.weightLoss)
-        expect(setup.step(after: .weight) == .target && setup.step(before: .commitment) == .target, "Weight goals add the goal-weight screen")
+        expect(setup.step(after: .weight) == .target && setup.step(before: .compounds) == .target, "Weight goals add the goal-weight screen; commitment waits for a chosen target")
         expect(!setup.steps.contains(.frequency) && !setup.steps.contains(.reminders) && !setup.steps.contains(.shelf), "Guided onboarding skips shelf, frequency and reminders when no peptides are selected")
         expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .trust, "With no peptides, going back from paywall visits account, plan, then trust")
         setup.toggleCompound("BPC-157")
@@ -527,8 +527,8 @@ import Foundation
             guided.motivation = .reset
             guided.focus = .walking
             guided.horizon = .moments
-            expect(guided.weeklyQuestion == SetupFocus.walking.question && guided.preferredProgressSegment == "notes",
-                   "A chosen focus and horizon shape Progress without a second opt-in")
+            expect(guided.weeklyQuestion == SetupFocus.walking.question && guided.preferredProgressSegment == "history",
+                   "A chosen focus and horizon shape Progress without a Notes funnel")
             guided.includeReflection = true
             guided.step = .letter
             guided.firstPage = .hopeful
@@ -536,17 +536,19 @@ import Foundation
             guided.remindAtMilestones = true
             let resumed = try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(guided))
             expect(resumed == guided && resumed.weeklyQuestion == SetupFocus.walking.question && resumed.letter == "A private thought", "Guided answers and consent survive draft restoration")
+            expect(SetupDraft.retiredSteps.contains(.firstPage) && SetupDraft.retiredSteps.contains(.letter), "Notes and letter steps stay retired")
             let personal = JournalStore(directory: testRoot.appendingPathComponent("opening-page"), arguments: [], clearCredentials: {})
             personal.setup = resumed
-            expect(personal.finishSetup(now: now, calendar: calendar), "A personal opening page can finish setup")
-            expect(personal.progressSegmentRequest == "notes" && personal.selectedTab == 3, "Horizon queues Notes while landing on Vault")
-            expect(personal.journal.journalNotes.map(\.text) == [FirstPage.hopeful.text], "Only the selected opening entry is saved")
+            expect(personal.finishSetup(now: now, calendar: calendar), "Setup can finish without inventing Notes entries")
+            expect(personal.progressSegmentRequest == "history" && personal.selectedTab == 3, "Horizon queues History while landing on Vault")
+            expect(personal.journal.journalNotes.isEmpty, "Retired opening-page answers are not written into Notes")
             expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
+            expect(personal.journal.setupProfile?.letter.isEmpty == true && personal.journal.setupProfile?.remindAtMilestones != true, "Setup no longer keeps a future letter on the profile")
             expect(personal.journal.setupProfile?.weeklyQuestion == SetupFocus.walking.question, "Focus question remains on the saved profile")
             expect(!personal.exportText.contains("private thought") && !personal.exportText.contains(SetupFocus.walking.example), "Letters and examples stay out of shared text")
             let archived = try JournalBackup.decode(JournalBackup.make(from: personal.journal).encoded()).restoring(into: Journal())
-            expect(archived.setupProfile?.letter == resumed.letter && archived.setupProfile?.remindAtMilestones == true, "A full journal backup includes the personal note")
-            expect(personal.finishSetup(now: now, calendar: calendar) && personal.journal.journalNotes.count == 1 && personal.journal.setupProfile?.letter == resumed.letter, "Repeat completion cannot duplicate the first note or remove a letter")
+            expect(archived.setupProfile?.letter.isEmpty == true && archived.setupProfile?.remindAtMilestones != true, "Finished setup does not archive a setup letter")
+            expect(personal.finishSetup(now: now, calendar: calendar) && personal.journal.journalNotes.isEmpty, "Repeat completion cannot invent Notes entries")
             guided.setLetter(String(repeating: "A", count: 301))
             expect(!guided.isValid, "Reject oversized letters")
             guided.setLetter("")

@@ -474,19 +474,11 @@ private struct OnboardingArchive: Codable {
         var candidate = journal
         candidate.setupProfile = setup
         candidate.setupProfile?.lastInjections = [:]
+        // Opening-page notes are no longer collected in setup.
         candidate.setupProfile?.firstPage = nil
+        candidate.setupProfile?.setLetter("")
+        candidate.setupProfile?.remindAtMilestones = false
         if setup.quickSetup { candidate.setupProfile?.clearGuidedAnswers() }
-        if journal.hasOnboarded, let profile = journal.setupProfile {
-            candidate.setupProfile?.setLetter(profile.letter)
-            candidate.setupProfile?.remindAtMilestones = profile.remindAtMilestones
-        } else if !setup.quickSetup, let entry = setup.firstPage {
-            guard candidate.journalNotes.count < JournalNote.limit,
-                  let day = DayIdentity.key(for: now, timeZone: calendar.timeZone) else {
-                error = "There’s no room for a new note. Skip the first page or free space in Notes."
-                return nil
-            }
-            candidate.notes = candidate.journalNotes + [JournalNote(dateKey: day, text: entry.text)]
-        }
         candidate.weightUnit = setup.weightUnit
         if let today = DayIdentity.key(for: now, timeZone: calendar.timeZone) {
             var incoming = setup.initialPeptides(startKey: today)

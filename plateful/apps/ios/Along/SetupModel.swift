@@ -188,7 +188,7 @@ enum SetupHorizon: String, Codable, CaseIterable {
     case .moments: "book"; case .feelings: "heart"; case .history: "calendar"
     } }
     var plan: String { switch self {
-    case .moments: "Keep the little moments in Progress → Notes."
+    case .moments: "Look back on ordinary days that felt a little easier."
     case .feelings: "Check in on energy, mood and symptoms in Progress."
     case .history: "Look back at each recorded dose in your calendar."
     } }
@@ -560,7 +560,7 @@ struct SetupDraft: Codable, Equatable {
     /// First Progress segment after onboarding, matching the horizon they picked.
     var preferredProgressSegment: String? {
         switch horizon {
-        case .moments: "notes"
+        case .moments: "history"
         case .feelings: "recap"
         case .history: "history"
         case nil: nil
@@ -595,7 +595,11 @@ struct SetupDraft: Codable, Equatable {
 
     /// Screens no longer shown in onboarding. The cases stay so a saved draft
     /// that stopped on one of them decodes cleanly and moves to the next screen.
-    static let retiredSteps: Set<SetupStep> = [.source, .pinMap, .glpSurvey, .referral, .ready, .building]
+    /// Notes / “first page” / future-letter steps are retired — Along’s spine is
+    /// lots, doses and schedule, not a journaling funnel.
+    static let retiredSteps: Set<SetupStep> = [
+        .source, .pinMap, .glpSurvey, .referral, .ready, .building, .firstPage, .letter
+    ]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
 
@@ -610,7 +614,8 @@ struct SetupDraft: Codable, Equatable {
         route.filter { candidate in
             switch candidate {
             case .weight, .target: tracksWeightGoal
-            case .commitment: showsGoalCalendar || focus != nil
+            // Weight goal calendar only — drop the memorable-moment / Notes path.
+            case .commitment: showsGoalCalendar
             case .shelf, .frequency: !compounds.isEmpty
             case .doseTime: asksForSchedule
             // True only with a peptide and a schedule to list, so Reminders is

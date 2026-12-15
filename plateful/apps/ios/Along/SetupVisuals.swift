@@ -481,12 +481,6 @@ struct SetupPlanView<Referral: View>: View {
             }
             .padding(.top, 18)
 
-            if draft.firstPage != nil || !draft.letter.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    if draft.firstPage != nil { Label("First entry ready for Notes", systemImage: "book.closed") }
-                    if !draft.letter.isEmpty { Label("Personal note ready in Progress", systemImage: "envelope") }
-                }.font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink).padding(.top, 16)
-            }
             if !draft.obstacles.isEmpty {
                 SetupCard {
                     Text("What you wanted help with").font(.headline).foregroundStyle(SetupTheme.ink)

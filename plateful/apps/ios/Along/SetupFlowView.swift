@@ -11,7 +11,6 @@ struct SetupFlowView: View {
     @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var forward = true
-    @State private var editingLetter = false
     @State private var showBackup = false
     @State private var showLocalData = false
     @State private var showSignIn = false
@@ -195,9 +194,6 @@ struct SetupFlowView: View {
         case .motivation: return FooterAction(title: draft.motivation == nil ? "Skip" : "Continue", action: advance)
         case .focus: return FooterAction(title: draft.focus == nil ? "Skip" : "Continue", action: advance)
         case .horizon: return FooterAction(title: draft.horizon == nil ? "Skip" : "Continue", action: advance)
-        case .commitment where !draft.showsGoalCalendar: return FooterAction(title: "Add to my week") { store.setup.includeReflection = true; advance() }
-        case .firstPage: return FooterAction(title: draft.firstPage == nil ? "Skip" : "Keep this entry", action: advance)
-        case .letter: return FooterAction(title: draft.letter.isEmpty ? "Skip for now" : "Keep my note", action: advance)
         case .compounds: return FooterAction(title: draft.compounds.isEmpty ? "Add a peptide later" : "Continue", action: advance)
         case .shelf: return FooterAction(title: draft.setupVials.values.contains(where: \.hasLabel) ? "Continue" : "Skip for now",
                                          enabled: draft.canContinue(at: .shelf), action: advance)
@@ -287,16 +283,6 @@ struct SetupFlowView: View {
         case .target:
             SetupTextButton(title: "Track without a target", identifier: "setup.target.skip") {
                 goForward(keepTarget: false)
-            }
-        case .commitment where !draft.showsGoalCalendar:
-            SetupTextButton(title: "Not now", identifier: "setup.question.skip") {
-                store.setup.includeReflection = false
-                advance()
-            }
-        case .letter where !draft.letter.isEmpty:
-            SetupTextButton(title: "Skip and discard", identifier: "setup.letter.skip") {
-                store.setup.setLetter("")
-                advance()
             }
         case .reminders:
             SetupTextButton(title: "Not now", identifier: "setup.reminders.skip") {
@@ -391,8 +377,7 @@ struct SetupFlowView: View {
         case .motivation: motivationScreen
         case .focus: focusScreen
         case .horizon: horizonScreen
-        case .firstPage: firstPageScreen
-        case .letter: letterScreen
+        case .firstPage, .letter: Color.clear.task { advance() }
         case .showcase:
             SetupQuestionPage(title: "Know exactly what you took, and when",
                               subtitle: "Log a dose in one tap. See the time and amount in your weekly history.") {
@@ -402,9 +387,7 @@ struct SetupFlowView: View {
         case .birthday: birthdayScreen
         case .weight: weightScreen
         case .target: targetScreen
-        case .commitment:
-            if draft.showsGoalCalendar { goalCalendar }
-            else if let focus = draft.focus { SetupMomentView(focus: focus, weight: draft.tracksWeightGoal) }
+        case .commitment: goalCalendar
         case .compounds: compoundsScreen
         case .shelf: shelfScreen
         case .frequency: frequencyScreen
@@ -620,55 +603,6 @@ struct SetupFlowView: View {
                     store.setup.horizon = draft.horizon == option ? nil : option
                 }
             }
-        }
-    }
-
-    private var firstPageScreen: some View {
-        SetupQuestionPage(title: "How do you feel about starting?", subtitle: (draft.motivation?.introduction ?? "Choose a line for your first page.") + " Your entry will go into Progress → Notes.") {
-            ForEach(FirstPage.allCases, id: \.rawValue) { option in
-                SetupOptionRow(title: option.text, icon: .symbol(option.symbol), selected: draft.firstPage == option,
-                               identifier: "setup.firstPage.\(option.rawValue)") {
-                    store.setup.firstPage = draft.firstPage == option ? nil : option
-                }
-            }
-        }
-    }
-
-    private var letterScreen: some View {
-        SetupScrollPage {
-            SetupHeading(title: "A note to your future self", subtitle: "What would you want to hear on a hard day? Pick a line, write your own or skip.")
-            VStack(spacing: SetupSpacing.row) {
-                ForEach(Array(draft.letterIdeas.enumerated()), id: \.offset) { index, idea in
-                    SetupOptionRow(title: idea, selected: draft.letter == idea,
-                                   identifier: "setup.letter.\(index)") {
-                        store.setup.setLetter(draft.letter == idea ? "" : idea)
-                    }
-                }
-                if !draft.letter.isEmpty && !draft.letterIdeas.contains(draft.letter) {
-                    SetupOptionRow(title: draft.letter, selected: true, identifier: "setup.letter.custom") { editingLetter = true }
-                }
-                Button { editingLetter = true } label: {
-                    Label(draft.letter.isEmpty ? "Write my own" : "Edit my note", systemImage: "square.and.pencil")
-                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
-                }.accessibilityIdentifier("setup.letter.write")
-                if !draft.letter.isEmpty {
-                    Toggle("Show a link on medals I earn", isOn: binding(\.remindAtMilestones))
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                        .accessibilityIdentifier("setup.letter.remind")
-                        .transition(.opacity)
-                }
-                Text("Open it in Progress. Full backups include it. Shared reports don’t.")
-                    .font(.footnote).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(Daybook.ink).padding(.top, SetupSpacing.section)
-            .animation(reduceMotion ? nil : DaybookMotion.out(0.2), value: draft.letter.isEmpty)
-        }
-        .sheet(isPresented: $editingLetter) {
-            FutureLetterEditor(text: draft.letter, remind: draft.remindAtMilestones, save: { text, remind in
-                store.setup.setLetter(text)
-                store.setup.remindAtMilestones = remind
-                return store.saveSetup()
-            })
         }
     }
 
