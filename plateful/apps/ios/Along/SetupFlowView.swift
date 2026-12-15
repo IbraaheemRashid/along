@@ -46,8 +46,8 @@ struct SetupFlowView: View {
                     .id(step)
                     .transition(reduceMotion
                         ? .opacity
-                        : .asymmetric(insertion: .offset(x: forward ? 18 : -18).combined(with: .opacity),
-                                      removal: .offset(x: forward ? -12 : 12).combined(with: .opacity)))
+                        : .asymmetric(insertion: .offset(x: forward ? 12 : -12, y: 8).combined(with: .opacity),
+                                      removal: .offset(x: forward ? -8 : 8).combined(with: .opacity)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
@@ -186,7 +186,7 @@ struct SetupFlowView: View {
     private var primaryAction: FooterAction {
         switch step {
         case .welcome:
-            return FooterAction(title: "Build my tracking plan") { startSetup(quick: false) }
+            return FooterAction(title: "Build my Daybook") { startSetup(quick: false) }
         case .birthday:
             let age = birthday.flatMap { SetupDraft.adultAge(for: $0) }
             return FooterAction(title: "Continue", enabled: age != nil) { ageToConfirm = age }
@@ -270,7 +270,7 @@ struct SetupFlowView: View {
     @ViewBuilder private var footerAccessory: some View {
         switch step {
         case .welcome:
-            Text("Preview your plan. Membership required to continue.")
+            Text("Shelf, schedule and history — membership required to continue.")
                 .font(.caption)
                 .foregroundStyle(SetupTheme.muted)
             SetupTextButton(title: "Quick setup", identifier: "setup.quick") { startSetup(quick: true) }
@@ -557,7 +557,10 @@ struct SetupFlowView: View {
                 .frame(height: typeSize.isAccessibilitySize ? 180 : nil)
                 .frame(maxHeight: .infinity)
                 .padding(.top, 12)
-            Text("See how far\nyou’ve come.").setupTitleFont().multilineTextAlignment(.center).foregroundStyle(SetupTheme.ink)
+            Text("Which vial\ndid you use?")
+                .setupTitleFont()
+                .multilineTextAlignment(.center)
+                .foregroundStyle(SetupTheme.ink)
                 .accessibilityAddTraits(.isHeader)
         }
         .padding(.horizontal, SetupSpacing.margin).padding(.bottom, SetupSpacing.section)
@@ -902,7 +905,7 @@ struct SetupFlowView: View {
         SetupScrollPage {
             SetupHeading(
                 title: "What’s on the shelf?",
-                subtitle: "Enter the label amount and lot for each peptide you have. Skip any you haven’t received yet."
+                subtitle: "Record the printed label and lot so two vials of the same peptide stay distinct. Skip any you haven’t received yet."
             )
             ForEach(draft.compounds, id: \.self) { name in
                 shelfCard(name)
@@ -1142,16 +1145,21 @@ struct SetupFlowView: View {
 
     private var paywallScreen: some View {
         SetupScrollPage {
-            SetupHeading(title: "Keep your Daybook", subtitle: draft.weeklyQuestion != nil ? "Your schedule, weekly question and personal history in one place." : "Keep your schedule, notes and progress together.")
+            SetupHeading(
+                title: "Keep your Daybook",
+                subtitle: draft.weeklyQuestion != nil
+                    ? "Schedule, lot-aware Vault and your weekly question in one place."
+                    : "Doses, lots and history together — without a second inventory app."
+            )
             paywallProtocolPreview.padding(.top, SetupSpacing.section)
             VStack(alignment: .leading, spacing: 12) {
                 benefit("checkmark.circle.fill", "One-tap dose log for \(draft.compounds.isEmpty ? "every peptide" : draft.compounds.prefix(2).joined(separator: " and "))")
+                benefit("archivebox.fill", "Lot-aware Vault — find which vial a dose came from")
                 benefit("bell.badge.fill", draft.remindersRequested == true ? draft.reminderSummary : "Optional reminders for each scheduled dose")
-                benefit("mappin.and.ellipse", "3D site history and manual Vault inventory")
                 if draft.hasChosenTarget && draft.steps.contains(.target) {
                     benefit("chart.xyaxis.line", "Track your goal of \(draft.formattedWeight(draft.targetKg))")
                 } else {
-                    benefit("chart.xyaxis.line", "Track how you feel alongside your dose history")
+                    benefit("mappin.and.ellipse", "3D site history alongside your dose records")
                 }
             }.padding(.top, 20)
             MembershipPlans(selection: binding(\.plan), identifierPrefix: "setup.plan", showDebugExamples: true)

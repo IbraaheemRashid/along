@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Welcome hero: a phone showing today's protocol, with doses being logged.
+/// Welcome hero: a phone showing Vault lots, then a dose linked to one vial.
 struct SetupPhoneDemo: View {
     var reduceMotion: Bool
-    @State private var logged = 0
-    private let doses: [(String, String)] = [
-        ("BPC-157", "Morning schedule"),
-        ("Tirzepatide", "Weekly schedule"),
-        ("GHK-Cu", "Evening schedule"),
+    /// 0 idle · 1 first vial · 2 second vial · 3 dose linked to lot A-4721
+    @State private var beat = 0
+    private let vials: [(name: String, lot: String, amount: String)] = [
+        ("Tirzepatide", "A-4721", "10 mg"),
+        ("Tirzepatide", "B-1180", "10 mg"),
     ]
     private let design = CGSize(width: 270, height: 540)
 
@@ -20,13 +20,13 @@ struct SetupPhoneDemo: View {
                 .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .accessibilityElement()
-        .accessibilityLabel("Along showing an example protocol with today’s doses being logged")
+        .accessibilityLabel("Along showing two Tirzepatide lots on the Vault shelf, then a dose linked to lot A-4721")
         .task {
-            guard !reduceMotion else { logged = 2; return }
+            guard !reduceMotion else { beat = 3; return }
             while !Task.isCancelled {
-                for count in 0...doses.count {
-                    withAnimation(DaybookMotion.out(0.28)) { logged = count }
-                    try? await Task.sleep(for: .seconds(count == doses.count ? 2.4 : 1.3))
+                for next in 0...3 {
+                    withAnimation(DaybookMotion.out(0.22)) { beat = next }
+                    try? await Task.sleep(for: .seconds(next == 3 ? 2.0 : 0.85))
                 }
             }
         }
@@ -51,12 +51,12 @@ struct SetupPhoneDemo: View {
                 .padding(.top, 16)
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Today")
+                    Text("Vault")
                         .font(.system(size: 24, weight: .bold))
                         .tracking(-0.4)
                         .foregroundStyle(Daybook.ink)
                     Spacer(minLength: 4)
-                    Text("Example protocol")
+                    Text("Example shelf")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(Daybook.cobalt)
                         .padding(.horizontal, 7)
@@ -66,17 +66,39 @@ struct SetupPhoneDemo: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
 
-                Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                Text("Search lot, source or note")
                     .font(.system(size: 11))
                     .foregroundStyle(Daybook.muted)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 2)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Daybook.edge, lineWidth: 0.7))
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
 
-                ring.padding(.top, 14).frame(maxWidth: .infinity)
+                Text("SEALED")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Daybook.muted)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 16)
+
                 VStack(spacing: 8) {
-                    ForEach(Array(doses.enumerated()), id: \.offset) { index, dose in row(dose, done: index < logged) }
-                }.padding(.horizontal, 14).padding(.top, 16)
-                trend.padding(.horizontal, 14).padding(.top, 10)
+                    ForEach(Array(vials.enumerated()), id: \.offset) { index, vial in
+                        vialRow(vial, visible: beat > index, linked: beat >= 3 && index == 0)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+
+                if beat >= 3 {
+                    linkedDose
+                        .padding(.horizontal, 14)
+                        .padding(.top, 12)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+
                 Spacer(minLength: 0)
             }
             .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 38, style: .continuous))
@@ -86,76 +108,53 @@ struct SetupPhoneDemo: View {
         .environment(\.colorScheme, .light)
     }
 
-    private var trend: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Weight").font(.system(size: 10, weight: .medium)).foregroundStyle(Daybook.muted)
-                Text("84.2 kg").font(.system(size: 17, weight: .bold)).monospacedDigit().foregroundStyle(Daybook.ink)
-                Text("From your weigh-ins").font(.system(size: 10, weight: .medium)).foregroundStyle(Daybook.muted)
+    private var linkedDose: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "link")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Daybook.cobalt)
+                .frame(width: 28, height: 28)
+                .background(Daybook.sage, in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Today’s dose").font(.system(size: 12, weight: .semibold)).foregroundStyle(Daybook.ink)
+                Text("Linked to lot A-4721").font(.system(size: 10)).foregroundStyle(Daybook.muted)
             }
             Spacer(minLength: 0)
-            Path { path in
-                let points: [CGFloat] = [0.1, 0.18, 0.15, 0.32, 0.4, 0.38, 0.55, 0.62, 0.7, 0.86]
-                for (index, value) in points.enumerated() {
-                    let point = CGPoint(x: CGFloat(index) / CGFloat(points.count - 1) * 96, y: value * 40)
-                    if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                }
-            }
-            .stroke(Daybook.cobalt, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-            .frame(width: 96, height: 40)
         }
-        .padding(12)
+        .padding(.horizontal, 10)
+        .frame(height: 48)
         .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Daybook.edge, lineWidth: 0.7))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Daybook.cobalt.opacity(0.28), lineWidth: 0.9))
     }
 
-    private var ring: some View {
-        ZStack {
-            Circle().stroke(Daybook.sage, lineWidth: 11)
-            Circle().trim(from: 0, to: CGFloat(logged) / CGFloat(doses.count))
-                .stroke(Daybook.cobalt, style: StrokeStyle(lineWidth: 11, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: 0) {
-                Text("\(logged)/\(doses.count)")
-                    .font(.system(size: 25, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Daybook.ink)
-                    .contentTransition(.numericText())
-                Text("doses").font(.system(size: 11)).foregroundStyle(Daybook.muted)
-            }
-        }.frame(width: 114, height: 114)
-    }
-
-    private func row(_ dose: (String, String), done: Bool) -> some View {
+    private func vialRow(_ vial: (name: String, lot: String, amount: String), visible: Bool, linked: Bool) -> some View {
         HStack(spacing: 10) {
             PeptideBadge(
-                name: dose.0,
-                color: PeptideColor.default(for: Peptide.category(for: dose.0)),
+                name: vial.name,
+                color: PeptideColor.default(for: Peptide.category(for: vial.name)),
                 size: 32
             )
             VStack(alignment: .leading, spacing: 1) {
-                Text(dose.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(Daybook.ink)
-                Text(dose.1).font(.system(size: 10)).foregroundStyle(Daybook.muted)
+                Text(vial.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Daybook.ink)
+                Text("Lot \(vial.lot) · \(vial.amount)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(linked ? Daybook.cobalt : Daybook.muted)
             }
-            Spacer()
-            ZStack {
-                Circle().strokeBorder(done ? Daybook.cobalt : Daybook.edge, lineWidth: 1.4)
-                if done {
-                    Circle().fill(Daybook.cobalt)
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Daybook.onCobalt)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
-            }.frame(width: 22, height: 22)
+            Spacer(minLength: 0)
+            Text(linked ? "Linked" : "Sealed")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(linked ? Daybook.cobalt : Daybook.muted)
         }
         .padding(.horizontal, 10)
-        .frame(height: 50)
-        .background(done ? Daybook.sage : Daybook.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(height: 54)
+        .background(linked ? Daybook.sage : Daybook.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(done ? Daybook.cobalt.opacity(0.24) : Daybook.edge, lineWidth: 0.8)
+                .strokeBorder(linked ? Daybook.cobalt.opacity(0.28) : Daybook.edge, lineWidth: 0.8)
         )
+        .opacity(visible ? 1 : 0)
+        .offset(y: visible ? 0 : 8)
+        .accessibilityHidden(!visible)
     }
 }
 
@@ -168,9 +167,8 @@ struct DaybookReveal<Content: View>: View {
     var body: some View {
         content()
             .opacity(shown || reduceMotion ? 1 : 0)
-            .offset(y: shown || reduceMotion ? 0 : 12)
-            .scaleEffect(shown || reduceMotion ? 1 : 0.975)
-            .animation(reduceMotion ? nil : .spring(duration: 0.43, bounce: 0.14), value: shown)
+            .offset(y: shown || reduceMotion ? 0 : 8)
+            .animation(reduceMotion ? nil : DaybookMotion.out(0.24), value: shown)
             .onAppear { shown = true }
     }
 }
@@ -196,7 +194,7 @@ struct SetupMomentView: View {
                     DaybookArt(motif: .book, size: 88)
                         .rotationEffect(.degrees(stamped || reduceMotion ? 5 : -9))
                         .offset(y: -36)
-                        .animation(reduceMotion ? nil : .spring(duration: 0.54, bounce: 0.3), value: stamped)
+                        .animation(reduceMotion ? nil : DaybookMotion.out(0.32), value: stamped)
                 }
             }.padding(.top, 44)
             VStack(alignment: .leading, spacing: 10) {
@@ -436,14 +434,23 @@ struct SetupPlanView<Referral: View>: View {
     var editSchedule: () -> Void
     @ViewBuilder var referral: Referral
     private enum Preview { case today, progress, vault }
-    @State private var preview = Preview.today
+    @State private var preview: Preview
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(draft: SetupDraft, includeReflection: Binding<Bool>, editSchedule: @escaping () -> Void, @ViewBuilder referral: () -> Referral) {
+        self.draft = draft
+        self._includeReflection = includeReflection
+        self.editSchedule = editSchedule
+        self.referral = referral()
+        let hasShelf = draft.setupVials.values.contains(where: \.hasLabel)
+        _preview = State(initialValue: hasShelf ? .vault : .today)
+    }
 
     var body: some View {
         SetupScrollPage {
             VStack(spacing: SetupSpacing.row) {
                 DaybookReveal { DaybookArt(motif: .stamp, size: 72) }
-                SetupHeading(title: "Your plan is ready", subtitle: goalSubtitle, centered: true)
+                SetupHeading(title: "Your Daybook is ready", subtitle: goalSubtitle, centered: true)
             }
 
             if let question = draft.showsGoalCalendar ? draft.focus?.question : draft.weeklyQuestion {
@@ -678,7 +685,7 @@ struct SetupPlanView<Referral: View>: View {
             } else {
                 Label("Your vials and BAC water", systemImage: "archivebox").font(.headline)
             }
-            Text("Lots stay distinct on the shelf. Logging a dose only records which vial it came from.")
+            Text("Two vials with the same label stay distinct by lot. A linked dose only records which one you used.")
                 .font(.footnote).foregroundStyle(Daybook.muted)
         }
         .foregroundStyle(Daybook.ink)
@@ -687,6 +694,9 @@ struct SetupPlanView<Referral: View>: View {
 
     private var goalSubtitle: String {
         if let horizon = draft.horizon { return horizon.plan }
+        if draft.setupVials.values.contains(where: \.hasLabel) {
+            return "Schedule, notes and lot-aware Vault — ready when you open Along."
+        }
         return draft.compounds.isEmpty ? "Your Daybook is ready for your first entry." : summary
     }
 
