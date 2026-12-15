@@ -11,14 +11,22 @@ struct ProgressRecap: View {
     private var journal: Journal { store.journal }
     private var days: [String] { (-6...0).compactMap { ProtocolSchedule.key(store.todayKey, adding: $0) } }
     private func weeklyTrend(_ entries: [FeelingEntry]) -> String? {
-        let first: FeelingEntry.Measure = journal.setupProfile?.goals.contains(.recovery) == true ? .recovery : .energy
-        for measure in [first] + FeelingEntry.Measure.allCases.filter({ $0 != first }) {
+        let preferred = FeelingEntry.Measure(rawValue: journal.setupProfile?.preferredFeelingMeasure ?? "") ?? .energy
+        for measure in [preferred] + FeelingEntry.Measure.allCases.filter({ $0 != preferred }) {
             let ratings = entries.compactMap { $0.ratings[measure.rawValue] }
             if ratings.count >= 2, let earliest = ratings.last, let latest = ratings.first {
                 return "\(measure.rawValue) · \(earliest)/5 to \(latest)/5 over \(ratings.count) check-ins this week"
             }
         }
         return nil
+    }
+
+    private var wantsFeelingHelp: Bool {
+        journal.setupProfile?.obstacles.contains(.response) == true
+    }
+
+    private var wantsProgressHelp: Bool {
+        journal.setupProfile?.obstacles.contains(.progress) == true
     }
 
     var body: some View {
@@ -153,7 +161,10 @@ struct ProgressRecap: View {
                         Text(last.summary).font(.subheadline).lineLimit(3)
                         Text("Latest · \(DayIdentity.formatted(key: last.dayKey, rawDate: .now))").font(.caption)
                     } else {
-                        Text("Review mood, sleep, symptoms and more.").font(.subheadline)
+                        Text(wantsFeelingHelp
+                             ? "You said remembering how you felt was hard. Start with a short check-in."
+                             : "Review mood, sleep, symptoms and more.")
+                            .font(.subheadline)
                     }
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading).foregroundStyle(Daybook.ink).daybookCard(fill: Daybook.sage)
@@ -161,6 +172,11 @@ struct ProgressRecap: View {
             .buttonStyle(SetupPressStyle())
             .accessibilityIdentifier("recap.feelings")
             FeelingShortcut()
+            if wantsProgressHelp, feelings.isEmpty, logs.isEmpty, notes.isEmpty {
+                Text("Your Progress fills in from doses, check-ins and notes — nothing is guessed.")
+                    .font(.footnote).foregroundStyle(Daybook.muted)
+                    .accessibilityIdentifier("recap.progress-hint")
+            }
         }
         .tint(Daybook.cobalt)
         .sheet(isPresented: $showPlan) { WeightPlanView() }

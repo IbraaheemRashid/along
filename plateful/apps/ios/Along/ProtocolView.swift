@@ -16,10 +16,23 @@ struct ProtocolPeptidesView: View {
 
     private var reminderPrompt: String? {
         guard !isEmpty, !reminders.isScheduled else { return nil }
-        if !reminders.preferences.isEnabled { return "Reminders are off · Turn on" }
+        let forgotDoses = store.journal.setupProfile?.obstacles.contains(.forgetting) == true
+            || store.journal.setupProfile?.remindersRequested == true
+        if !reminders.preferences.isEnabled {
+            return forgotDoses ? "You wanted help remembering doses · Turn on" : "Reminders are off · Turn on"
+        }
         // Reminders that are on but have nothing to schedule don't need attention.
         if store.reminderSources.isEmpty && store.journal.batchExpiryReminderSources.isEmpty { return nil }
         return "Reminders aren’t scheduled · Review"
+    }
+
+    private var scheduleHint: String? {
+        guard store.journal.setupProfile?.obstacles.contains(.schedules) == true else { return nil }
+        let unscheduled = store.journal.protocolPeptides.filter { !$0.isPaused && $0.schedule.kind == .unscheduled }
+        guard !unscheduled.isEmpty else { return nil }
+        return unscheduled.count == 1
+            ? "\(unscheduled[0].name) still needs days and times"
+            : "\(unscheduled.count) peptides still need days and times"
     }
 
     var body: some View {
@@ -28,6 +41,7 @@ struct ProtocolPeptidesView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if isTab || !isEmpty { header }
                     if let reminderPrompt { reminderBanner(reminderPrompt) }
+                    if let scheduleHint { scheduleBanner(scheduleHint) }
                     if isEmpty {
                         empty
                     } else {
@@ -88,27 +102,43 @@ struct ProtocolPeptidesView: View {
         NavigationLink {
             ReminderSettingsView(isPage: true)
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "bell.slash")
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(Daybook.cobalt)
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .daybookCard(fill: Daybook.surface, raised: false, radius: 16)
-            .contentShape(Rectangle())
+            promptRow(title, symbol: "bell.slash")
         }
         .buttonStyle(SetupPressStyle())
         .accessibilityIdentifier("protocol.reminders")
+    }
+
+    private func scheduleBanner(_ title: String) -> some View {
+        Button {
+            if let peptide = store.journal.protocolPeptides.first(where: { !$0.isPaused && $0.schedule.kind == .unscheduled }) {
+                editor = .edit(peptide)
+            }
+        } label: {
+            promptRow(title, symbol: "calendar")
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier("protocol.schedule-hint")
+    }
+
+    private func promptRow(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(Daybook.cobalt)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .daybookCard(fill: Daybook.surface, raised: false, radius: 16)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder private func section(_ title: String, peptides: [TrackedPeptide]) -> some View {

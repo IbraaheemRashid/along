@@ -549,9 +549,31 @@ struct SetupDraft: Codable, Equatable {
 
     var showsGoalCalendar: Bool { !quickSetup && tracksWeightGoal && hasChosenTarget }
 
+    /// Progress Recap prompt. A chosen focus is enough — the optional “Add to
+    /// Progress” toggle only marks intent during setup; the question itself
+    /// should still show so the answer isn’t stranded.
     var weeklyQuestion: String? {
-        guard !quickSetup && includeReflection else { return nil }
+        guard !quickSetup else { return nil }
         return focus?.question
+    }
+
+    /// First Progress segment after onboarding, matching the horizon they picked.
+    var preferredProgressSegment: String? {
+        switch horizon {
+        case .moments: "notes"
+        case .feelings: "recap"
+        case .history: "history"
+        case nil: nil
+        }
+    }
+
+    /// Default feelings measure from goals, so non-weight goals still shape Progress.
+    var preferredFeelingMeasure: String {
+        if goals.contains(.recovery) { return FeelingEntry.Measure.recovery.rawValue }
+        if goals.contains(.energy) { return FeelingEntry.Measure.energy.rawValue }
+        if goals.contains(.muscle) || goals.contains(.weightLoss) { return FeelingEntry.Measure.energy.rawValue }
+        if goals.contains(.skin) || goals.contains(.longevity) { return FeelingEntry.Measure.mood.rawValue }
+        return FeelingEntry.Measure.energy.rawValue
     }
 
     var letterIdeas: [String] {

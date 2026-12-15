@@ -527,7 +527,8 @@ import Foundation
             guided.motivation = .reset
             guided.focus = .walking
             guided.horizon = .moments
-            expect(guided.weeklyQuestion == nil, "Reflection needs a separate opt-in")
+            expect(guided.weeklyQuestion == SetupFocus.walking.question && guided.preferredProgressSegment == "notes",
+                   "A chosen focus and horizon shape Progress without a second opt-in")
             guided.includeReflection = true
             guided.step = .letter
             guided.firstPage = .hopeful
@@ -538,8 +539,10 @@ import Foundation
             let personal = JournalStore(directory: testRoot.appendingPathComponent("opening-page"), arguments: [], clearCredentials: {})
             personal.setup = resumed
             expect(personal.finishSetup(now: now, calendar: calendar), "A personal opening page can finish setup")
+            expect(personal.progressSegmentRequest == "notes" && personal.selectedTab == 3, "Horizon queues Notes while landing on Vault")
             expect(personal.journal.journalNotes.map(\.text) == [FirstPage.hopeful.text], "Only the selected opening entry is saved")
             expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
+            expect(personal.journal.setupProfile?.weeklyQuestion == SetupFocus.walking.question, "Focus question remains on the saved profile")
             expect(!personal.exportText.contains("private thought") && !personal.exportText.contains(SetupFocus.walking.example), "Letters and examples stay out of shared text")
             let archived = try JournalBackup.decode(JournalBackup.make(from: personal.journal).encoded()).restoring(into: Journal())
             expect(archived.setupProfile?.letter == resumed.letter && archived.setupProfile?.remindAtMilestones == true, "A full journal backup includes the personal note")

@@ -224,6 +224,14 @@ struct HomeView: View {
         .accessibilityIdentifier("today.log-extra")
     }
 
+    private var dayOffDetail: String {
+        if isFuture { return "Your protocol has this day open." }
+        if store.journal.setupProfile?.obstacles.contains(.tracking) == true {
+            return "Rest day on your protocol. Log an extra dose below if you took something anyway."
+        }
+        return "Rest day on your protocol. You can still log an extra dose below."
+    }
+
     private var dayOffCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "leaf")
@@ -237,7 +245,7 @@ struct HomeView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Daybook.ink)
                     .accessibilityIdentifier("today.day-off")
-                Text(isFuture ? "Your protocol has this day open." : "Rest day on your protocol. You can still log an extra dose below.")
+                Text(dayOffDetail)
                     .font(.caption)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -282,12 +290,15 @@ struct HomeView: View {
     }
 
     private var emptyProtocol: some View {
-        AppCard(padding: 22) {
+        let trackingHelp = store.journal.setupProfile?.obstacles.contains(.tracking) == true
+        return AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Your protocol is empty")
                     .font(.headline)
                     .foregroundStyle(Daybook.ink)
-                Text("Add each peptide with the schedule you’ve chosen. Along keeps track of every dose from there.")
+                Text(trackingHelp
+                     ? "You said it’s easy to lose track of what you took. Add each peptide once, then log doses from Today."
+                     : "Add each peptide with the schedule you’ve chosen. Along keeps track of every dose from there.")
                     .font(.subheadline)
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -509,6 +509,9 @@ private struct OnboardingArchive: Codable {
         setup.setLetter("")
         _ = saveSetup()
         selectedTab = 3
+        // Applied when Progress mounts; Vault landing still wins the first tab.
+        progressSegmentRequest = setup.preferredProgressSegment
+            ?? journal.setupProfile?.preferredProgressSegment
         return true
     }
     /// Temporary unlock while StoreKit / Superwall aren’t wired. Still a local
@@ -528,6 +531,8 @@ private struct OnboardingArchive: Codable {
         setup.setLetter("")
         _ = saveSetup()
         selectedTab = 3
+        progressSegmentRequest = setup.preferredProgressSegment
+            ?? journal.setupProfile?.preferredProgressSegment
         return true
         #else
         error = "Design preview access is only available in a development build. No subscription has been activated."

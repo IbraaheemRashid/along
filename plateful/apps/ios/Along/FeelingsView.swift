@@ -5,12 +5,21 @@ struct FeelingShortcut: View {
     @Environment(JournalStore.self) private var store
     @State private var draft: FeelingEntry?
 
+    private var prompt: String {
+        let entry = store.journal.feelings?.first { $0.dayKey == store.todayKey }
+        if entry != nil { return "Edit today’s check-in" }
+        if store.journal.setupProfile?.obstacles.contains(.response) == true {
+            return "Log how you felt today"
+        }
+        return "How are you feeling?"
+    }
+
     var body: some View {
         let entry = store.journal.feelings?.first { $0.dayKey == store.todayKey }
         Button { draft = entry ?? FeelingEntry(dayKey: store.todayKey) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "heart.text.square").font(.title3)
-                Text(entry == nil ? "How are you feeling?" : "Edit today’s check-in").font(.subheadline.bold())
+                Text(prompt).font(.subheadline.bold())
                 Spacer()
                 Image(systemName: entry == nil ? "plus" : "checkmark.circle.fill")
             }
@@ -122,6 +131,7 @@ struct FeelingHistory: View {
     @State private var selected: FeelingEntry?
     @State private var date = Date.now
     @State private var measure: FeelingEntry.Measure = .energy
+    @State private var didApplyPreferredMeasure = false
     @State private var period = 30
     @State private var symptom: String?
     private var days: [FeelingEntry] {
@@ -199,7 +209,13 @@ struct FeelingHistory: View {
         .appBackground().tint(Daybook.cobalt)
         .navigationTitle("How you felt").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
-        .onAppear { if store.journal.setupProfile?.goals.contains(.recovery) == true { measure = .recovery } }
+        .onAppear {
+            guard !didApplyPreferredMeasure else { return }
+            didApplyPreferredMeasure = true
+            if let preferred = FeelingEntry.Measure(rawValue: store.journal.setupProfile?.preferredFeelingMeasure ?? "") {
+                measure = preferred
+            }
+        }
         .sheet(item: $selected) { FeelingEditor(entry: $0) }
     }
 
