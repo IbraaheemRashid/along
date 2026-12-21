@@ -1,12 +1,12 @@
 # Along
 
-A native SwiftUI peptide protocol tracker. Along helps people who have just bought, or are about to start, peptides keep their protocol, every dose, reminders and progress in one place. It is a supporting tool, not a source of dosing or medical advice. Along is a working name.
+**Along: your first peptide protocol, without the spreadsheet.** A native SwiftUI tracker for people running 1–3 peptides who aren't biohackers. It sets up your week, reminds you, logs a dose in one tap and, after 4 weeks, shows how your own check-ins have changed. It is a supporting tool, not a source of dosing or medical advice. Along is a working name.
 
 ## Try the iOS app
 
 Open `apps/ios/Along.xcodeproj` in Xcode, choose the **Along** scheme and an iPhone Simulator, then Run. No Apple developer account, server, API key or payment is required for simulator use. iOS 17 or later.
 
-Setup is a peptide-specific onboarding that ends in a direct subscription offer with **no trial**. In a Debug build, **Open design preview** on the paywall opens the app without a subscription. Any setup screen can be opened directly:
+Setup builds your first week, lets you log a first dose, then offers Along Plus with a clear **Continue free** option. In a Debug build, **Open design preview** on the paywall opens the app without a subscription. Any setup screen can be opened directly:
 
 ```sh
 xcrun simctl launch booted dev.along.prototype --setup-step paywall

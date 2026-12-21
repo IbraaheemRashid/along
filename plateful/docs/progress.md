@@ -1,6 +1,22 @@
 # Along — playbook progress
 
-Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
+Updated 21 December 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
+
+## Positioning (Dec 2026)
+
+**Along: your first peptide protocol, without the spreadsheet.** For people running 1–3 peptides who aren't biohackers.
+
+**Why.** A new-user test and an App Store comparison found that Along's features match 20+ existing trackers, and the top-rated one is free with no paywall. A $29.99 hard paywall with no trial for the same features is unlikely to convert. Most competitors target biohackers with lab imports, PK curves and AI. Nobody owns the first-timer, who is already Along's main user. Onboarding asked about attribution first, reached the peptide question at screen 10 of 18, applied one frequency answer to every peptide (Tirzepatide ended up on Mon/Wed/Fri), collected motivation, focus, horizon and obstacle answers it never used, implied a weight-loss outcome, and thanked people for their trust before they'd done anything. The app called itself Along, Daybook and "your journal". The paywall ("Unlock your protocol") came before any value, and the app carried a full Vault, five Progress tabs and a 3D body map.
+
+**What changes** (branch `reposition-beginner`, one commit per phase):
+
+- One name, Along, in every user-visible string, enforced by a copy check.
+- One onboarding route built around the first week, with a schedule per peptide and a first logged dose (or the scheduled week) before any price. The account step stays, at the owner's request.
+- Weekly check-ins mapped from goals, an optional baseline and a 4-week card that describes the person's own ratings with a permanent caveat.
+- Freemium: one free peptide; Along Plus adds unlimited peptides, the 4-week summary, backup, CSV export and vials. There's a 7-day yearly trial when the App Store offers one. No PDF export.
+- Three tabs: Today, Protocol and Progress. Vials move into Protocol, and Progress gets simpler.
+
+Old screenshot galleries in `docs/screenshots` were removed to save space; they remain in git history.
 
 ## Returning accounts, 13 December 2026
 
