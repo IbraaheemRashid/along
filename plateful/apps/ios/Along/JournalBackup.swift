@@ -321,7 +321,7 @@ struct JournalBackup: Codable, Equatable {
         let content = try object(envelope["content"], required: ["journalVersion", "name", "companionName", "routines", "checkIns", "milestones", "weights", "weightUnit", "showWeight", "accessory", "unlockedAccessories", "hasSampleData", "startDate"], optional: Set(["onboardingPreferences", "setupProfile", "companionDiscoveries", "pipProgress", "routineDays", "peptides", "doseLogs", "requestedPeptides", "hasCompletedAppTutorial", "pinnedMedalID"]).union(schema >= 3 ? vaultKeys : []))
         for (key, required, optional, limit) in [
             ("vaultAlerts", Set(["peptideName", "threshold"]), Set<String>(), maximumRecords),
-            ("feelings", Set(["dayKey", "ratings", "symptoms", "symptomFree", "note"]), Set<String>(), maximumRecords),
+            ("feelings", Set(["dayKey", "ratings", "symptoms", "symptomFree", "note"]), Set(["baseline"]), maximumRecords),
             ("weightPlans", Set(["id", "kind", "startKey"]), Set(["baseline", "target", "lower", "upper"]), 500),
             ("vaultVials", Set(["id", "peptideID", "peptideName", "labelAmount", "labelUnit", "state", "addedKey", "note", "isSample"]),
              Set(["color", "mixedKey", "bacWaterAddedML", "remainingML", "remainingUpdatedAt", "discardByKey", "finishedKey", "details", "history"]), VaultVial.limit),

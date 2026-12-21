@@ -1,39 +1,5 @@
 import SwiftUI
 
-struct SetupChoice: View {
-    let title: String
-    var detail: String? = nil
-    var symbol: String = "sparkles"
-    var selected = false
-    var identifier = ""
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.system(size: 21, weight: .regular))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .background(selected ? Theme.softAccent : Theme.softApricot, in: RoundedRectangle(cornerRadius: 14))
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title).font(.system(.body, weight: .semibold))
-                    if let detail { Text(detail).font(.subheadline).foregroundStyle(Theme.secondaryInk).fixedSize(horizontal: false, vertical: true) }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22)).foregroundStyle(selected ? Theme.accent : Color.secondary.opacity(0.3))
-            }
-            .padding(17).frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Theme.softAccent : Theme.card, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Theme.accent.opacity(0.65) : Theme.line, lineWidth: selected ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 22))
-        }.buttonStyle(SetupPressStyle()).accessibilityIdentifier(identifier)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .accessibilityElement(children: .combine)
-    }
-}
-
 struct SetupNote: View {
     var text: String
     var symbol = "leaf"

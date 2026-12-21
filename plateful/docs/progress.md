@@ -18,6 +18,14 @@ Updated 21 December 2026. Working name: Along. Along is a peptide protocol track
 
 Old screenshot galleries in `docs/screenshots` were removed to save space; they remain in git history.
 
+### Phase 2: onboarding rebuilt around the first week, 21 December 2026
+
+The route is now welcome → age → experience → peptides → a schedule per peptide → what you hope to notice → optional baseline → reminders (only when something is scheduled) → log the first dose or see the first week → account → paywall. That's up to 11 screens, down from 22. Each peptide gets its own schedule card (every day, specific days, once a week, or set later); nothing is copied between peptides and Continue stays disabled until each card is answered. The welcome phone now shows an example Today with two peptides at their own times. Setup ends on Today, without the old Vault tour on top.
+
+Deviations: the goal → measure mapping and the Skin and Pain measures landed here rather than in Phase 3, because the baseline screen needs them. The account step stays at the owner's request. Twenty-one old steps are retired in `SetupDraft.retiredSteps`, and saved drafts on any of them resume at a current screen (tested for each).
+
+Verified: `scripts/check.sh` passed (443 domain checks, 196 vault, 273 protocol, 31 transfer, 54 billing, 73 reminder, backups, day identity). Debug simulator build passed. 16 onboarding UI tests passed on iPhone 18 Pro: the full route to the paywall and preview, per-peptide schedules, goals choosing baseline questions, deferring a peptide, resume, retired steps, age check, search, large text and dark mode, the screen-by-screen screenshots, sign-in, restore, and purchase/restore never unlocking the app. Two needed fixes on the way: the Vault tour covered Today after setup (fixed in the app), and one test expected the first week to skip the account step (fixed in the test). The rest of the UI suite was not run for this phase.
+
 ## Returning accounts, 13 December 2026
 
 People can sign in from Welcome, the account step, Profile and the membership screen in a configured build. Returning email sign-in keeps its inputs separate from account creation at checkout. In builds without account configuration, Sign in is a disabled placeholder. Welcome and the account step offer Restore backup separately. Profile keeps Backup & restore in Your data.

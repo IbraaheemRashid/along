@@ -39,6 +39,9 @@ enum TrackerTransfer {
     static let maximumBytes = 4 * 1024 * 1024
     private static let fields = ["Date", "Time", "Peptide", "Dose", "Dose unit", "Status", "Site", "Weight", "Weight unit", "Notes", "Type"]
     private static let feelingFields = FeelingEntry.Measure.allCases.map(\.rawValue) + ["No symptoms", "Symptom severity"]
+    /// Along exports made before Skin and Pain existed (December 2026) still import.
+    private static let legacyMeasures: [FeelingEntry.Measure] = [.mood, .energy, .sleep, .recovery, .appetite]
+    private static let legacyFeelingFields = legacyMeasures.map(\.rawValue) + ["No symptoms", "Symptom severity"]
     private static let aliases = [
         ["date", "day", "shotdate", "dosedate", "weighindate"],
         ["time", "shottime", "dosetime"],
@@ -81,7 +84,9 @@ enum TrackerTransfer {
         }
         var plan = Preview(original: journal, result: journal)
         plan.ignored = headers.indices.filter { !mapping.contains($0) }.map { String(headers[$0].prefix(50)) }
-        let hasFeelingColumns = headers == fields + feelingFields
+        let feelingMeasures: [FeelingEntry.Measure]? = headers == fields + feelingFields ? FeelingEntry.Measure.allCases
+            : headers == fields + legacyFeelingFields ? legacyMeasures : nil
+        let hasFeelingColumns = feelingMeasures != nil
         let along = headers == fields || hasFeelingColumns
         if hasFeelingColumns { plan.ignored = [] }
         var feelingDays = Set(journal.orderedFeelings.map(\.dayKey))
@@ -113,7 +118,7 @@ enum TrackerTransfer {
             if type == "check-in", hasFeelingColumns {
                 let extra = row.dropFirst(fields.count)
                 var item = FeelingEntry(dayKey: date, note: cell(9))
-                for (measure, value) in zip(FeelingEntry.Measure.allCases, extra) where !value.isEmpty {
+                for (measure, value) in zip(feelingMeasures ?? [], extra) where !value.isEmpty {
                     item.ratings[measure.rawValue] = Int(value) ?? -1
                 }
                 guard let symptomData = extra.last,

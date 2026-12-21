@@ -87,7 +87,7 @@ struct Journal: Codable, Equatable {
     /// Existing empty setup journals previously defaulted to off. Never expose
     /// a hidden reading or override a recorded choice.
     mutating func migrateWeightPreference() {
-        if let profile = setupProfile, !profile.steps.contains(.weight),
+        if let profile = setupProfile, !profile.legacyRouteAskedForWeight,
            !showWeight, weights.isEmpty, weightPlans?.isEmpty != false,
            !hasSampleData, weightPromptDismissed == nil {
             showWeight = true

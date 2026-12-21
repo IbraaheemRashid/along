@@ -20,7 +20,7 @@ struct WeightPlanView: View {
     private var journal: Journal { store.journal }
     private var firstDate: Date {
         guard let last = journal.weightPlans?.last else {
-            if let setup = journal.setupProfile, setup.hasChosenTarget, setup.steps.contains(.target) {
+            if let setup = journal.setupProfile, setup.recordedWeightTarget {
                 return min(journal.startDate, .now)
             }
             return min(journal.startDate, journal.weights.map(\.displayDate).min() ?? .now, .now)
@@ -90,7 +90,7 @@ struct WeightPlanView: View {
                             let end = i + 1 < plans.count ? plans[i + 1].startKey : nil
                             history(plans[i], through: end)
                         }
-                        if let original = journal.setupProfile, original.hasChosenTarget, original.steps.contains(.target),
+                        if let original = journal.setupProfile, original.recordedWeightTarget,
                            let start = DayIdentity.key(for: journal.startDate) {
                             history(WeightPlan(startKey: start, kind: .target, baseline: original.weightKg, target: original.targetKg),
                                     through: plans.first?.startKey)

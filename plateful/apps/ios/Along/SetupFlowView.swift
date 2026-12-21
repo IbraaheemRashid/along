@@ -18,7 +18,6 @@ struct SetupFlowView: View {
     @State private var requestingReminders = false
     @State private var reminderError: String?
     @State private var completingPurchase = false
-    @State private var previousPlan: SetupDraft?
     @State private var search = ""
     @State private var accountEmail = ""
     @State private var accountPassword = ""
@@ -26,10 +25,6 @@ struct SetupFlowView: View {
     // Never write the picker value to the resumable setup draft.
     @State private var birthday: Date?
     @State private var ageToConfirm: Int?
-    @State private var typingWeight: WeightTarget?
-    /// Rebuilds the ruler after a stepper or typed change so it shows the new value.
-    @State private var rulerRevision = 0
-    @State private var shelfAmountText: [String: String] = [:]
     @FocusState private var fieldFocused: Bool
 
     private var draft: SetupDraft { store.setup }
@@ -67,12 +62,6 @@ struct SetupFlowView: View {
                           store.setup.confirmAge(years, birthday: birthday) else { return }
                     advance()
                 }
-            }
-        }
-        .sheet(item: $typingWeight) { target in
-            SetupWeightEntrySheet(title: target.title, unit: draft.weightUnit,
-                                  current: draft.weightUnit.display(draft[keyPath: target.path])) { value in
-                setWeight(value, at: target.path)
             }
         }
         .sheet(isPresented: $showSignIn, onDismiss: {
@@ -157,14 +146,6 @@ struct SetupFlowView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if step == .doseTime && !draft.canContinue(at: .doseTime) {
-                    Text(draft.frequency == .weekly ? "Choose 1 day for a weekly schedule" : "Choose at least 2 days")
-                        .font(.caption)
-                        .foregroundStyle(Daybook.muted)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("setup.dose-time.hint")
-                }
                 if step != .welcome { footerAccessory }
                 SetupPrimaryButton(title: primary.title, symbol: primary.symbol, enabled: primary.enabled,
                                    identifier: step == .paywall ? "setup.subscribe" : "setup.continue", action: primary.action)
@@ -185,25 +166,15 @@ struct SetupFlowView: View {
     private var primaryAction: FooterAction {
         switch step {
         case .welcome:
-            return FooterAction(title: "Set up my first week") { startSetup(quick: false) }
+            return FooterAction(title: "Set up my first week") { startSetup() }
         case .birthday:
             let age = birthday.flatMap { SetupDraft.adultAge(for: $0) }
             return FooterAction(title: "Continue", enabled: age != nil) { ageToConfirm = age }
-        case .source: return FooterAction(title: draft.heardFrom == nil ? "Skip" : "Continue", action: advance)
-        case .obstacles: return FooterAction(title: draft.obstacles.isEmpty ? "Skip" : "Continue", action: advance)
-        case .motivation: return FooterAction(title: draft.motivation == nil ? "Skip" : "Continue", action: advance)
-        case .focus: return FooterAction(title: draft.focus == nil ? "Skip" : "Continue", action: advance)
-        case .horizon: return FooterAction(title: draft.horizon == nil ? "Skip" : "Continue", action: advance)
         case .compounds: return FooterAction(title: draft.compounds.isEmpty ? "Add a peptide later" : "Continue", action: advance)
-        case .shelf: return FooterAction(title: draft.setupVials.values.contains(where: \.hasLabel) ? "Continue" : "Skip for now",
-                                         enabled: draft.canContinue(at: .shelf), action: advance)
+        case .goals: return FooterAction(title: draft.goals.isEmpty ? "Skip" : "Continue", action: advance)
+        case .baseline: return FooterAction(title: draft.baselineRatings.isEmpty ? "Skip for now" : "Continue",
+                                            enabled: draft.canContinue(at: .baseline), action: advance)
         case .reminders: return FooterAction(title: requestingReminders ? "Please wait…" : "Turn on reminders", symbol: "bell.fill", enabled: !requestingReminders, action: { saveReminderChoice(enabled: true) })
-        case .referral:
-            return FooterAction(title: draft.referralCode.isEmpty ? "Skip" : "Continue", enabled: draft.canContinue(at: .referral), action: advance)
-        case .ready: return FooterAction(title: "See my schedule", action: advance)
-        case .plan:
-            let nextIsAccount = draft.step(after: .plan) == .account && auth.isConfigured
-            return FooterAction(title: nextIsAccount ? "Continue to account" : "Continue", enabled: draft.canContinue(at: .plan), action: advance)
         case .account: return accountAction
         case .paywall: return paywallAction
         default: return FooterAction(title: "Continue", enabled: draft.canContinue(at: step), action: advance)
@@ -266,10 +237,6 @@ struct SetupFlowView: View {
     @ViewBuilder private var footerAccessory: some View {
         switch step {
         case .welcome:
-            Text("Shelf, schedule and history — membership required to continue.")
-                .font(.caption)
-                .foregroundStyle(SetupTheme.muted)
-            SetupTextButton(title: "Quick setup", identifier: "setup.quick") { startSetup(quick: true) }
             if auth.isSignedIn {
                 SignedInSetupActions()
             } else {
@@ -280,10 +247,6 @@ struct SetupFlowView: View {
             }
         case .account where !auth.isSignedIn:
             signInLink
-        case .target:
-            SetupTextButton(title: "Track without a target", identifier: "setup.target.skip") {
-                goForward(keepTarget: false)
-            }
         case .reminders:
             SetupTextButton(title: "Not now", identifier: "setup.reminders.skip") {
                 saveReminderChoice(enabled: false)
@@ -295,29 +258,28 @@ struct SetupFlowView: View {
 
     // MARK: Navigation
 
-    private func startSetup(quick: Bool) {
-        if quick { store.setup.clearGuidedAnswers() }
-        store.setup.quickSetup = quick
+    /// One route for everyone. Older drafts may still carry quickSetup; it no longer changes anything.
+    private func startSetup() {
+        store.setup.quickSetup = false
         advance()
     }
 
-    private func advance() { goForward(keepTarget: true) }
-
-    private func goForward(keepTarget: Bool) {
+    private func advance() {
         guard draft.canContinue(at: step) || (step == .account && (!auth.isConfigured || auth.isSignedIn)) else { return }
+        move(to: draft.step(after: step))
+    }
+
+    /// A draft resumed on a retired screen moves on without needing that screen's answer.
+    private func skipRetired() {
+        guard SetupDraft.retiredSteps.contains(step) else { return }
+        move(to: draft.step(after: step))
+    }
+
+    private func move(to destination: SetupStep?) {
+        guard let destination else { return }
         fieldFocused = false
-        var next = store.setup
-        if step == .weight { next.prepareTarget() }
-        if step == .target {
-            next.hasChosenTarget = keepTarget
-            if !keepTarget { next.prepareTarget() }
-        }
-        guard let destination = next.step(after: step) else { return }
-        let finishedEditing = previousPlan != nil && (step == .doseTime || (step == .frequency && (next.frequency == .later || !next.asksForSchedule)))
-        next.step = finishedEditing ? .plan : destination
-        if finishedEditing { previousPlan = nil }
         forward = true
-        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.24)) { store.setup = next }
+        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.24)) { store.setup.step = destination }
         reminderError = nil
         _ = store.saveSetup()
     }
@@ -327,14 +289,7 @@ struct SetupFlowView: View {
         fieldFocused = false
         guard let previous = draft.step(before: step) else { return }
         forward = false
-        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.24)) {
-            if step == .frequency, let original = previousPlan {
-                store.setup = original
-                previousPlan = nil
-            } else {
-                store.setup.step = previous
-            }
-        }
+        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.24)) { store.setup.step = previous }
     }
 
     private func saveReminderChoice(enabled: Bool) {
@@ -371,34 +326,14 @@ struct SetupFlowView: View {
     @ViewBuilder private func screen(_ step: SetupStep) -> some View {
         switch step {
         case .welcome: welcome
-        case .experience: experienceScreen
-        case .goals: goalsScreen
-        case .source, .glpSurvey: Color.clear.task { advance() }
-        case .motivation: motivationScreen
-        case .focus: focusScreen
-        case .horizon: horizonScreen
-        case .firstPage, .letter: Color.clear.task { advance() }
-        case .showcase:
-            SetupQuestionPage(title: "Know exactly what you took, and when",
-                              subtitle: "Log a dose in one tap. See the time and amount in your weekly history.") {
-                SetupWeekCard()
-            }
-        case .pinMap: Color.clear.task { advance() }
         case .birthday: birthdayScreen
-        case .weight: weightScreen
-        case .target: targetScreen
-        case .commitment: goalCalendar
+        case .experience: experienceScreen
         case .compounds: compoundsScreen
-        case .shelf: shelfScreen
-        case .frequency: frequencyScreen
-        case .doseTime: doseTimeScreen
-        case .obstacles: obstaclesScreen
-        case .trust: trustScreen
+        case .schedules: schedulesScreen
+        case .goals: goalsScreen
+        case .baseline: baselineScreen
         case .reminders: remindersScreen
-        case .referral: Color.clear.task { advance() }
-        case .ready: Color.clear.task { advance() }
-        case .building: Color.clear.task { advance() }
-        case .plan: planScreen
+        case .firstDose: SetupFirstDoseView()
         case .account:
             if auth.isConfigured { accountScreen }
             else {
@@ -415,6 +350,10 @@ struct SetupFlowView: View {
                 }
             }
         case .paywall: paywallScreen
+        // Retired screens: a draft saved on one moves straight on.
+        case .source, .motivation, .focus, .horizon, .obstacles, .showcase, .pinMap, .weight, .target, .commitment,
+             .shelf, .glpSurvey, .frequency, .doseTime, .firstPage, .letter, .trust, .referral, .ready, .building, .plan:
+            Color.clear.task { skipRetired() }
         }
     }
 
@@ -540,7 +479,7 @@ struct SetupFlowView: View {
                 .frame(height: typeSize.isAccessibilitySize ? 180 : nil)
                 .frame(maxHeight: .infinity)
                 .padding(.top, 12)
-            Text("Which vial\ndid you use?")
+            Text("Your first peptide protocol, without the spreadsheet.")
                 .setupTitleFont()
                 .multilineTextAlignment(.center)
                 .foregroundStyle(SetupTheme.ink)
@@ -560,49 +499,40 @@ struct SetupFlowView: View {
     }
 
     private var goalsScreen: some View {
-        SetupQuestionPage(title: "What are your peptides for?", subtitle: "Choose all that apply.") {
+        SetupQuestionPage(title: "What are you hoping to notice?",
+                          subtitle: "We’ll ask about these once a week so you can see your own trend.") {
             ForEach(SetupGoal.allCases) { goal in
-                SetupOptionRow(title: goal.title, icon: .symbol(goal.symbol), selected: draft.goals.contains(goal), multiple: true,
+                SetupOptionRow(title: goal.title,
+                               detail: FeelingEntry.Measure.measures(for: goal).map(\.rawValue).joined(separator: " · "),
+                               icon: .symbol(goal.symbol), selected: draft.goals.contains(goal), multiple: true,
                                identifier: "setup.goal.\(goal.rawValue)") {
                     if draft.goals.contains(goal) { store.setup.goals.remove(goal) } else { store.setup.goals.insert(goal) }
                 }
             }
-        }
-    }
-
-    private var motivationScreen: some View {
-        SetupQuestionPage(title: "What brought you here today?", subtitle: "Choose one reason or skip this step.") {
-            ForEach(SetupMotivation.allCases, id: \.rawValue) { option in
-                SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.motivation == option,
-                               identifier: "setup.motivation.\(option.rawValue)") {
-                    store.setup.motivation = draft.motivation == option ? nil : option
-                }
+            if !draft.checkInMeasures.isEmpty {
+                Text("Your weekly check-in: \(draft.checkInMeasures.map(\.phrase).joined(separator: ", ")).")
+                    .font(.footnote).foregroundStyle(SetupTheme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("setup.goals.measures")
             }
         }
     }
 
-    private var focusScreen: some View {
-        SetupQuestionPage(title: "What would progress feel like on an ordinary day?",
-                          subtitle: draft.tracksWeightGoal ? "Pick one thing you’d like to notice beyond the scale." : "Pick a moment you’d like to make room for.") {
-            ForEach(SetupFocus.allCases, id: \.rawValue) { option in
-                SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.focus == option,
-                               identifier: "setup.focus.\(option.rawValue)") {
-                    store.setup.focus = draft.focus == option ? nil : option
-                    store.setup.includeReflection = false
-                }
+    private var baselineScreen: some View {
+        let started = draft.experience == .experienced
+        return SetupScrollPage {
+            SetupHeading(title: started ? "Where are things today?" : "Before you start",
+                         subtitle: started ? "Rate today. Your 4-week summary compares your weekly check-ins with this."
+                                           : "Rate how things are now, before your first dose. Your 4-week summary compares your weekly check-ins with this.")
+            ForEach(draft.checkInMeasures) { measure in
+                CheckInRatingRow(measure: measure,
+                                 rating: Binding(get: { store.setup.baselineRatings[measure.rawValue] },
+                                                 set: { store.setup.baselineRatings[measure.rawValue] = $0 }),
+                                 identifier: "setup.baseline.\(measure.rawValue)")
+                    .padding(.top, SetupSpacing.section)
             }
-        }
-    }
-
-    private var horizonScreen: some View {
-        SetupQuestionPage(title: "Six months from now, what would you like to look back on?",
-                          subtitle: "Pick what you’d most like Along to keep track of.") {
-            ForEach(SetupHorizon.allCases, id: \.rawValue) { option in
-                SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.horizon == option,
-                               identifier: "setup.horizon.\(option.rawValue)") {
-                    store.setup.horizon = draft.horizon == option ? nil : option
-                }
-            }
+            Text("Skip this and your first weekly check-in becomes your starting point.")
+                .font(.caption).foregroundStyle(SetupTheme.muted).padding(.top, 16)
         }
     }
 
@@ -637,112 +567,6 @@ struct SetupFlowView: View {
         let calendar = Calendar.current
         let earliest = calendar.date(byAdding: .year, value: -110, to: .now) ?? .distantPast
         return earliest...Date.now
-    }
-
-    private var weightScreen: some View {
-        SetupQuestionPage(title: "What’s your current weight?", subtitle: "We’ll save this as your first weigh-in.") {
-            SetupUnitToggle(
-                left: "kg",
-                right: "lb",
-                isRight: Binding(
-                    get: { !store.setup.usesMetric },
-                    set: { store.setup.usesMetric = !$0 }
-                )
-            )
-            .frame(maxWidth: 240)
-            .frame(maxWidth: .infinity)
-            weightReadout(label: "Current weight", path: \.weightKg, title: "Current weight")
-            weightRuler(\.weightKg, anchor: nil, label: "Current weight")
-        }
-    }
-
-    private var targetScreen: some View {
-        SetupQuestionPage(title: "What’s your goal weight?", subtitle: "You can change this at any time.") {
-            weightReadout(label: draft.targetDirection, path: \.targetKg, title: "Goal weight")
-            weightRuler(\.targetKg, anchor: draft.weightKg, label: "Goal weight")
-        }
-    }
-
-    /// The number with half-unit steppers either side; tapping the number types it.
-    private func weightReadout(label: String, path: WritableKeyPath<SetupDraft, Double>, title: String) -> some View {
-        let shown = draft.weightUnit.display(draft[keyPath: path])
-        let unit = draft.weightUnit.rawValue
-        return HStack(spacing: 8) {
-            weightStepper("Decrease by 0.5 \(unit)", symbol: "minus", identifier: "setup.weight.minus") {
-                setWeight(shown - 0.5, at: path)
-            }
-            Button { typingWeight = WeightTarget(path: path, title: title) } label: {
-                VStack(spacing: 4) {
-                    Text(label).font(.subheadline).foregroundStyle(SetupTheme.muted)
-                    Text(draft.formattedWeight(draft[keyPath: path])).font(.system(size: 44, weight: .bold)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.5)
-                        .foregroundStyle(SetupTheme.ink).contentTransition(.numericText())
-                    Label("Tap to type", systemImage: "keyboard").font(.caption).foregroundStyle(Daybook.cobalt)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(SetupPressStyle())
-            .accessibilityIdentifier("setup.weight.type")
-            weightStepper("Increase by 0.5 \(unit)", symbol: "plus", identifier: "setup.weight.plus") {
-                setWeight(shown + 0.5, at: path)
-            }
-        }
-        .padding(.top, 18)
-    }
-
-    private func weightStepper(_ title: String, symbol: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .labelStyle(.iconOnly)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(SetupTheme.ink)
-                .frame(width: 44, height: 44)
-                .background(SetupTheme.tile, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier(identifier)
-    }
-
-    /// `value` is in the person's display unit.
-    private func setWeight(_ value: Double, at path: WritableKeyPath<SetupDraft, Double>) {
-        let shown = (value * 10).rounded() / 10
-        let kilograms = min(SetupDraft.weightRange.upperBound, max(SetupDraft.weightRange.lowerBound, draft.weightUnit.kilograms(shown)))
-        store.setup[keyPath: path] = (kilograms * 100).rounded() / 100
-        rulerRevision += 1
-    }
-
-    private func weightRuler(_ path: WritableKeyPath<SetupDraft, Double>, anchor: Double?, label: String) -> some View {
-        let unit = draft.weightUnit
-        let range = unit == .kg ? SetupDraft.weightRange : 66.0...550.0
-        return SetupRuler(value: Binding(get: { unit.display(store.setup[keyPath: path]) }, set: { value in
-            let kilograms = min(SetupDraft.weightRange.upperBound, max(SetupDraft.weightRange.lowerBound, unit.kilograms(value)))
-            store.setup[keyPath: path] = (kilograms * 100).rounded() / 100
-        }), range: range, step: unit == .kg ? 0.1 : 0.5, anchor: anchor.map(unit.display), accessibilityLabel: label, unit: unit.rawValue)
-        .id("\(unit.rawValue).\(rulerRevision)")
-        .padding(.horizontal, -SetupSpacing.margin)
-        .accessibilityIdentifier("setup.ruler")
-    }
-
-    private var goalCalendar: some View {
-        let target = Text(draft.formattedWeight(draft.targetKg)).foregroundStyle(SetupTheme.highlight)
-        return SetupSummaryPage(
-            symbol: "calendar.badge.checkmark",
-            title: Text("Your weight goal\n\(target)"),
-            subtitle: "Track changes at your own pace.",
-            identifier: "setup.goal-calendar"
-        ) {
-            SetupSummaryRow("scalemass", "Your starting point",
-                            "Your first entry in Progress will be \(draft.formattedWeight(draft.weightKg)).")
-            Divider()
-            if let focus = draft.focus {
-                SetupSummaryRow(focus.symbol, "What matters to you", focus.title)
-            } else {
-                SetupSummaryRow("chart.xyaxis.line", "Your weight trend",
-                                "Add weigh-ins in Progress to see how your weight changes over time.")
-            }
-        }
     }
 
     private var compoundsScreen: some View {
@@ -835,192 +659,17 @@ struct SetupFlowView: View {
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
     }
 
-    private var shelfScreen: some View {
+    private var schedulesScreen: some View {
         SetupScrollPage {
-            SetupHeading(
-                title: "What’s on the shelf?",
-                subtitle: "Record the printed label and lot so two vials of the same peptide stay distinct. Skip any you haven’t received yet."
-            )
+            SetupHeading(title: draft.compounds.count == 1 ? "When do you take \(draft.compounds[0])?" : "When do you take each one?",
+                         subtitle: "Use your own protocol. Each peptide keeps its own schedule.")
             ForEach(draft.compounds, id: \.self) { name in
-                shelfCard(name)
+                SetupScheduleCard(name: name, schedule: Binding(get: { store.setup.peptideSchedules[name] },
+                                                                set: { store.setup.peptideSchedules[name] = $0 }))
+                    .padding(.top, SetupSpacing.section)
             }
-            Text("Along never works out a dose from the label. Linking a dose later only records which vial it came from.")
-                .font(.caption).foregroundStyle(SetupTheme.muted)
-                .padding(.top, 8)
-        }
-    }
-
-    private func shelfCard(_ name: String) -> some View {
-        let vial = draft.setupVials[name] ?? SetupVial()
-        return SetupCard {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(name).font(.headline)
-                HStack(spacing: 10) {
-                    TextField("Label amount", text: shelfAmountBinding(for: name))
-                        .keyboardType(.decimalPad)
-                        .font(.title3.weight(.semibold))
-                        .accessibilityIdentifier("setup.shelf.amount.\(name)")
-                    Menu {
-                        ForEach(DoseUnit.allCases) { unit in
-                            Button(unit.title) { updateSetupVial(name) { $0.labelUnit = unit } }
-                        }
-                    } label: {
-                        Text(vial.labelUnit.title)
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityIdentifier("setup.shelf.unit.\(name)")
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Lot or batch").font(.caption.weight(.semibold)).foregroundStyle(SetupTheme.muted)
-                    TextField("Printed on the vial", text: Binding(
-                        get: { draft.setupVials[name]?.lot ?? "" },
-                        set: { value in updateSetupVial(name) { $0.lot = value } }
-                    ))
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityIdentifier("setup.shelf.lot.\(name)")
-                }
-                if vial.hasLabel {
-                    Text(vial.lot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                         ? "Saved as sealed stock. Add a lot so two vials of \(name) stay distinct."
-                         : "Lot \(vial.lot.trimmingCharacters(in: .whitespacesAndNewlines)) · sealed until you mix it in Vault.")
-                        .font(.caption).foregroundStyle(SetupTheme.muted)
-                }
-            }
-        }
-        .padding(.top, SetupSpacing.section)
-        .accessibilityIdentifier("setup.shelf.card.\(name)")
-    }
-
-    private func shelfAmountBinding(for name: String) -> Binding<String> {
-        Binding(
-            get: {
-                if let typed = shelfAmountText[name] { return typed }
-                return draft.setupVials[name]?.labelAmount.map {
-                    $0.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
-                } ?? ""
-            },
-            set: { raw in
-                shelfAmountText[name] = raw
-                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    updateSetupVial(name) { $0.labelAmount = nil }
-                } else if let value = Vault.parse(trimmed) {
-                    updateSetupVial(name) { $0.labelAmount = value }
-                }
-            }
-        )
-    }
-
-    private func updateSetupVial(_ name: String, _ mutate: (inout SetupVial) -> Void) {
-        var vial = store.setup.setupVials[name] ?? SetupVial()
-        mutate(&vial)
-        if vial == SetupVial() {
-            store.setup.setupVials.removeValue(forKey: name)
-        } else {
-            store.setup.setupVials[name] = vial
-        }
-    }
-
-    private var frequencyScreen: some View {
-        SetupQuestionPage(
-            title: draft.quickSetup
-                ? "What’s your schedule?"
-                : (draft.experience == .planning ? "How often will you dose?" : "How often do you dose?"),
-            subtitle: draft.quickSetup
-                ? draft.compounds.joined(separator: " · ")
-                : "Choose the frequency in your own protocol, or set it later."
-        ) {
-            ForEach(DoseFrequency.allCases) { option in
-                SetupOptionRow(title: option.title, detail: option.detail, icon: .symbol(option.symbol), selected: draft.frequency == option,
-                               identifier: "setup.frequency.\(option.rawValue)") {
-                    if draft.frequency != option { store.setup.sharedWeekdays = [] }
-                    store.setup.frequency = option
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var doseTimeScreen: some View {
-        if draft.compounds.isEmpty {
-            SetupQuestionPage(title: "Set your schedule later", subtitle: "When you add your first peptide in the Protocol tab, you can choose its days and times.") {
-                Image(systemName: "calendar").font(.largeTitle).foregroundStyle(SetupTheme.muted)
-                    .accessibilityHidden(true)
-            }
-        } else if draft.frequency == .varies {
-            SetupQuestionPage(title: "When is each peptide scheduled?", subtitle: "Choose days and times for each peptide. Leave days blank to set them later in Protocol.") {
-                ForEach(draft.compounds, id: \.self) { name in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(name).font(.headline)
-                        WeekdayPicker(selection: weekdays(for: name), identifier: "setup.weekday.\(name)")
-                        if let schedule = draft.peptideSchedules[name], let time = schedule.times.first {
-                            DatePicker("Dose time", selection: Binding(get: { time.date(on: store.todayKey) ?? .now }, set: { date in
-                                store.setup.peptideSchedules[name]?.times = [doseTime(from: date)]
-                            }), displayedComponents: .hourAndMinute)
-                                .accessibilityIdentifier("setup.dose-time.\(name)")
-                        } else {
-                            Text("Schedule not set").font(.caption).foregroundStyle(SetupTheme.muted)
-                        }
-                    }
-                    .padding(.vertical, 8)
-                }
-            }
-        } else {
-            SetupQuestionPage(title: "When are your doses scheduled?", subtitle: draft.compounds.joined(separator: " · ")) {
-                if draft.frequency == .weekly || draft.frequency == .fewPerWeek {
-                    Text(draft.frequency == .weekly ? "Dose day" : "Dose days")
-                        .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                    WeekdayPicker(selection: binding(\.sharedWeekdays), single: draft.frequency == .weekly, identifier: "setup.weekday")
-                }
-                DatePicker("Dose time", selection: Binding(get: { draft.doseTime }, set: { date in
-                    let time = doseTime(from: date)
-                    store.setup.doseHour = time.hour
-                    store.setup.doseMinute = time.minute
-                }), displayedComponents: .hourAndMinute)
-                    .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("setup.dose-time")
-            }
-        }
-    }
-
-    private func weekdays(for name: String) -> Binding<Set<Int>> {
-        Binding(get: { store.setup.peptideSchedules[name]?.weekdays ?? [] }, set: { days in
-            let time = store.setup.peptideSchedules[name]?.times.first ?? DoseTime(hour: draft.doseHour, minute: draft.doseMinute)
-            store.setup.peptideSchedules[name] = days.isEmpty ? nil : .on(days, at: time)
-        })
-    }
-
-    private func doseTime(from date: Date) -> DoseTime {
-        DoseTime(hour: Calendar.current.component(.hour, from: date), minute: Calendar.current.component(.minute, from: date))
-    }
-
-    private var obstaclesScreen: some View {
-        SetupQuestionPage(title: "What would you like help with?", subtitle: "Choose any concerns you have or skip this step.") {
-            ForEach(SetupObstacle.allCases) { obstacle in
-                SetupOptionRow(title: obstacle.title, icon: .symbol(obstacle.symbol), selected: draft.obstacles.contains(obstacle), multiple: true,
-                               identifier: "setup.obstacle.\(obstacle.rawValue)") {
-                    if draft.obstacles.contains(obstacle) { store.setup.obstacles.remove(obstacle) } else { store.setup.obstacles.insert(obstacle) }
-                }
-            }
-        }
-    }
-
-    private var trustScreen: some View {
-        SetupSummaryPage(
-            symbol: "lock.shield",
-            title: Text("Thank you for\ntrusting us"),
-            subtitle: "You choose what to record and share.",
-            identifier: "setup.privacy",
-            showsUsageChoice: true
-        ) {
-            SetupSummaryRow("iphone", "Your privacy",
-                            "Your Along data stays on this iPhone unless you choose to back it up or share it.")
-            Divider()
-            SetupSummaryRow("stethoscope", "Your care",
-                            "Along keeps a record. You and your clinician make treatment decisions.")
+            Text("Along never suggests a schedule. You can change any of this later in Protocol.")
+                .font(.caption).foregroundStyle(SetupTheme.muted).padding(.top, 12)
         }
     }
 
@@ -1038,39 +687,6 @@ struct SetupFlowView: View {
             if let reminderError {
                 Text(reminderError).font(.footnote).foregroundStyle(SetupTheme.muted)
                     .accessibilityIdentifier("setup.reminders.notice")
-            }
-        }
-    }
-
-    private var referralField: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Referral code", text: Binding(get: { draft.referralCode }, set: { store.setup.referralCode = String($0.uppercased().prefix(SetupDraft.referralLimit)) }))
-                .font(.system(.title3, weight: .semibold)).multilineTextAlignment(.center)
-                .textInputAutocapitalization(.characters).autocorrectionDisabled().focused($fieldFocused)
-                .submitLabel(.done).onSubmit {
-                    fieldFocused = false
-                    if step == .referral && draft.canContinue(at: .referral) { advance() }
-                }
-                .padding(.horizontal, 16).frame(minHeight: 60)
-                .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityIdentifier("setup.referral")
-            if !draft.canContinue(at: .referral) {
-                Text("Use letters, numbers, - or _ only.").font(.footnote).foregroundStyle(SetupTheme.highlight).frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    private var planScreen: some View {
-        SetupPlanView(draft: draft, includeReflection: binding(\.includeReflection), editSchedule: {
-            previousPlan = draft
-            forward = false
-            store.setup.step = .frequency
-        }) {
-            if draft.quickSetup {
-                UsageAnalyticsToggle()
-                DisclosureGroup("Have a referral code?") {
-                    referralField.padding(.top, 8)
-                }.padding(.top, 16)
             }
         }
     }
@@ -1310,65 +926,6 @@ struct SetupFlowView: View {
         }
             .disabled(billing.isBusy || auth.isBusy).frame(minHeight: 44).accessibilityIdentifier("setup.restore")
         Button("Your data") { showLocalData = true }.frame(minHeight: 44).accessibilityIdentifier("setup.local-data")
-    }
-}
-
-// MARK: - Typed weight
-
-private struct WeightTarget: Identifiable {
-    let path: WritableKeyPath<SetupDraft, Double>
-    let title: String
-    var id: String { title }
-}
-
-private struct SetupWeightEntrySheet: View {
-    let title: String
-    let unit: WeightUnit
-    let current: Double
-    let save: (Double) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    private var range: ClosedRange<Double> { unit == .kg ? SetupDraft.weightRange : 66.0...550.0 }
-    private var value: Double? {
-        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
-            .flatMap { range.contains($0) ? $0 : nil }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField(current.formatted(.number.precision(.fractionLength(1))), text: $text)
-                        .keyboardType(.decimalPad)
-                        .focused($focused)
-                        .font(.system(.title, weight: .semibold)).monospacedDigit()
-                        .padding(16)
-                        .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityLabel("\(title) in \(unit.rawValue)")
-                        .accessibilityIdentifier("setup.weight.field")
-                    Text("Enter \(range.lowerBound.formatted()) to \(range.upperBound.formatted()) \(unit.rawValue).")
-                        .font(.caption).foregroundStyle(SetupTheme.muted)
-                }
-                .padding(24)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                SetupPrimaryButton(title: "Save", enabled: value != nil, identifier: "setup.weight.save") {
-                    guard let value else { return }
-                    save(value)
-                    dismiss()
-                }
-                .padding(.horizontal, SetupSpacing.margin).padding(.vertical, 10)
-            }
-            .appBackground()
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .alongKeyboardDismiss()
-        }
-        .alongSheet(detents: [.medium, .large])
-        .onAppear { focused = true }
     }
 }
 

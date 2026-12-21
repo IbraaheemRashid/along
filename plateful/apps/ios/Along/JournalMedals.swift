@@ -151,7 +151,7 @@ struct WeightGoalProgress: Equatable {
             guard plan.kind == .target, let baseline = plan.baseline, let goal = plan.target else { return nil }
             self.init(start: baseline, target: goal, readings: journal.readings(since: plan.startKey))
         } else {
-            guard let plan = journal.setupProfile, plan.hasChosenTarget, plan.steps.contains(.target), plan.tracksWeightGoal,
+            guard let plan = journal.setupProfile, plan.recordedWeightTarget,
                   SetupDraft.weightRange.contains(plan.weightKg), SetupDraft.weightRange.contains(plan.targetKg) else { return nil }
             self.init(start: plan.weightKg, target: plan.targetKg, readings: journal.weights.filter { $0.date >= journal.startDate })
         }
