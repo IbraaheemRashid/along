@@ -1429,7 +1429,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("medals.earned").waitForExistence(timeout: 4))
         tap("medals.pin")
         XCTAssertTrue(app.buttons["medals.days3"].waitForExistence(timeout: 4))
-        XCTAssertEqual(app.buttons["medals.days3"].value as? String, "1 of 3 journal days")
+        XCTAssertEqual(app.buttons["medals.days3"].value as? String, "1 of 3 logged days")
         tap("medals.days3")
         XCTAssertFalse(element("medals.earned").exists)
         tap("medals.detail.done")

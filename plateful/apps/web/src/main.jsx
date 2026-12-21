@@ -153,7 +153,7 @@ function DaybookPreview() {
             <div className="daybook-sheet-head">
               <div>
                 <p className="eyebrow">TODAY · {today}</p>
-                <h2>Daybook log</h2>
+                <h2>Today’s log</h2>
               </div>
               <div className="day-ring" aria-label={`${summary.takenToday} doses logged today`}>
                 <strong>{summary.takenToday}</strong>
@@ -506,7 +506,7 @@ function SiteFooter({ onNavigate }) {
     <footer className="site-footer">
       <div className="footer-brand">
         <Brand small onNavigate={onNavigate} />
-        <span>Daybook peptide protocol tracker for iPhone.</span>
+        <span>Your first peptide protocol, without the spreadsheet.</span>
       </div>
       <nav className="footer-links" aria-label="Legal and support links">
         {link('privacy', 'Privacy')}
@@ -545,7 +545,7 @@ function LandingPage({ onNavigate }) {
           <div className="hero-copy">
             <div className="status-pill">
               <span />
-              DAYBOOK PEPTIDE PROTOCOL TRACKER · IPHONE
+              FIRST PEPTIDE PROTOCOL TRACKER · IPHONE
             </div>
             <h1>
               Your protocol,
@@ -561,7 +561,7 @@ function LandingPage({ onNavigate }) {
             </p>
             <div className="hero-actions">
               <a className="button button-primary hero-cta" href="#preview">
-                Try the Daybook preview <Icon name="arrow" size={16} />
+                Try the preview <Icon name="arrow" size={16} />
               </a>
             </div>
             <div className="hero-footnote">
@@ -658,7 +658,7 @@ function LandingPage({ onNavigate }) {
           <p className="eyebrow">IPHONE APP · COMING SOON</p>
           <h2>Private by default.<br />Simple membership.</h2>
           <p>
-            Your journal stays on your iPhone with optional encrypted-in-transit account backup and
+            Your Along data stays on your iPhone with optional encrypted-in-transit account backup and
             one-tap JSON export.
           </p>
           <span className="early-label">iOS 17+ · Native SwiftUI + Widgets</span>
@@ -786,7 +786,7 @@ function WaitlistCard() {
           <p>Preview only. No email is collected and you have not joined a waitlist.</p>
         </div>
         <a href="#preview" className="text-button">
-          Try the Daybook preview instead <Icon name="arrow" size={14} />
+          Try the preview instead <Icon name="arrow" size={14} />
         </a>
       </div>
     );
@@ -836,7 +836,7 @@ function WaitlistCard() {
         {status ? <p className="waitlist-feedback waitlist-success" role="status">{status}</p> : null}
       </form>
       <a href="#preview" className="text-button">
-        Try the Daybook preview instead <Icon name="arrow" size={14} />
+        Try the preview instead <Icon name="arrow" size={14} />
       </a>
     </div>
   );

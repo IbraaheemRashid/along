@@ -185,7 +185,7 @@ struct SetupFlowView: View {
     private var primaryAction: FooterAction {
         switch step {
         case .welcome:
-            return FooterAction(title: "Build my Daybook") { startSetup(quick: false) }
+            return FooterAction(title: "Set up my first week") { startSetup(quick: false) }
         case .birthday:
             let age = birthday.flatMap { SetupDraft.adultAge(for: $0) }
             return FooterAction(title: "Continue", enabled: age != nil) { ageToConfirm = age }
@@ -404,14 +404,14 @@ struct SetupFlowView: View {
             else {
                 SetupSummaryPage(
                     symbol: "book.closed",
-                    title: Text("Keep your journal\non this iPhone"),
-                    subtitle: "This build saves your journal locally.",
+                    title: Text("Keep your data\non this iPhone"),
+                    subtitle: "This build saves your Along data on this iPhone.",
                     identifier: "setup.local-journal"
                 ) {
                     SetupSummaryRow("iphone", "On this iPhone", "You can continue without creating an account.")
                     Divider()
                     SetupSummaryRow("arrow.up.doc", "Have a backup?",
-                                    "Choose Restore backup to open your saved journal.")
+                                    "Choose Restore backup to open your saved data.")
                 }
             }
         case .paywall: paywallScreen
@@ -421,8 +421,8 @@ struct SetupFlowView: View {
     private var accountScreen: some View {
         SetupScrollPage {
             SetupHeading(
-                title: auth.isSignedIn ? "Your account" : billing.isEntitled ? "Connect your journal" : "Create your account",
-                subtitle: auth.isSignedIn ? "Your journal is linked to this account." : billing.isEntitled ? "Your membership is active. Confirm your account to open your journal." : "Use your account to back up your journal and open it on another device."
+                title: auth.isSignedIn ? "Your account" : billing.isEntitled ? "Connect your account" : "Create your account",
+                subtitle: auth.isSignedIn ? "Your Along data is linked to this account." : billing.isEntitled ? "Your membership is active. Confirm your account to open your Along data." : "Use your account to back up your Along data and open it on another device."
             )
             VStack(spacing: 12) {
                 if !auth.isSignedIn {
@@ -596,7 +596,7 @@ struct SetupFlowView: View {
 
     private var horizonScreen: some View {
         SetupQuestionPage(title: "Six months from now, what would you like to look back on?",
-                          subtitle: "Pick what you’d most like your journal to capture.") {
+                          subtitle: "Pick what you’d most like Along to keep track of.") {
             ForEach(SetupHorizon.allCases, id: \.rawValue) { option in
                 SetupOptionRow(title: option.title, icon: .symbol(option.symbol), selected: draft.horizon == option,
                                identifier: "setup.horizon.\(option.rawValue)") {
@@ -1017,7 +1017,7 @@ struct SetupFlowView: View {
             showsUsageChoice: true
         ) {
             SetupSummaryRow("iphone", "Your privacy",
-                            "Your journal stays on this iPhone unless you choose to back it up or share it.")
+                            "Your Along data stays on this iPhone unless you choose to back it up or share it.")
             Divider()
             SetupSummaryRow("stethoscope", "Your care",
                             "Along keeps a record. You and your clinician make treatment decisions.")
@@ -1080,7 +1080,7 @@ struct SetupFlowView: View {
     private var paywallScreen: some View {
         SetupScrollPage {
             SetupHeading(
-                title: "Keep your Daybook",
+                title: "Keep everything in one place",
                 subtitle: draft.weeklyQuestion != nil
                     ? "Schedule, lot-aware Vault and your weekly question in one place."
                     : "Doses, lots and history together — without a second inventory app."
@@ -1127,7 +1127,7 @@ struct SetupFlowView: View {
     private var paywallProtocolPreview: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
-                Text("Your Daybook protocol")
+                Text("Your first week")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Daybook.ink)
                 Spacer(minLength: 0)

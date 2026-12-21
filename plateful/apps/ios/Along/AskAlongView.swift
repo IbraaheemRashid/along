@@ -35,7 +35,7 @@ struct AskAlongView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if store.journal.hasSampleData || store.journal.isDesignPreview == true {
-                            Label(store.journal.hasSampleData ? "Sample journal" : "Local preview", systemImage: "book")
+                            Label(store.journal.hasSampleData ? "Sample data" : "Local preview", systemImage: "book")
                                 .font(.caption.bold())
                                 .foregroundStyle(Daybook.muted)
                         }

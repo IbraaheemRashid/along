@@ -32,7 +32,7 @@ extension JournalStore {
         guard !journal.hasSampleData, journal.isDesignPreview != true else { return false }
         let incoming = WeightImport.candidates(entries, journal: journal)
         guard !incoming.isEmpty, journal.weights.count + incoming.count <= JournalBackup.maximumRecords else {
-            error = "No new weigh-ins could be added. Check the date range and journal capacity."
+            error = "No new weigh-ins could be added. Check the date range and available history space."
             return false
         }
         return updateJournal { value in

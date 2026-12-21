@@ -552,10 +552,9 @@ struct SetupDraft: Codable, Equatable {
     /// Progress Recap prompt. A chosen focus is enough — the optional “Add to
     /// Progress” toggle only marks intent during setup; the question itself
     /// should still show so the answer isn’t stranded.
-    var weeklyQuestion: String? {
-        guard !quickSetup else { return nil }
-        return focus?.question
-    }
+    /// Retired with the GLP-1 journal copy. Weekly check-ins (Phase 3) replace
+    /// the free-text question; old drafts keep their `focus` answer on disk only.
+    var weeklyQuestion: String? { nil }
 
     /// First Progress segment after onboarding, matching the horizon they picked.
     var preferredProgressSegment: String? {

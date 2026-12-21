@@ -30,7 +30,7 @@ enum TrackerTransfer {
         var addedNames: [String] { result.protocolPeptides.dropFirst(original.protocolPeptides.count).map(\.name) }
 
         func confirmed(against journal: Journal, now: Date = .now) throws -> Journal {
-            guard original == journal, count > 0 else { throw Problem("Your journal has changed. Review the file again.") }
+            guard original == journal, count > 0 else { throw Problem("Your Along data has changed. Review the file again.") }
             _ = try JournalBackup.make(from: result, now: now).encoded(now: now)
             return result
         }
@@ -58,7 +58,7 @@ enum TrackerTransfer {
 
     static func preview(_ data: Data, journal: Journal, options: Options = Options(), now: Date = .now,
                         zone: TimeZone = .current) throws -> Preview {
-        guard !journal.hasSampleData else { throw Problem("Import is unavailable in a sample journal.") }
+        guard !journal.hasSampleData else { throw Problem("Import is unavailable with sample data.") }
         let rows = try parse(data)
         guard let headers = rows.first, rows.count > 1 else { throw Problem("Choose a CSV with a header row and at least one record.") }
         let keys = headers.map(key)
@@ -221,7 +221,7 @@ enum TrackerTransfer {
               journal.weights.count + weightRows.count <= JournalBackup.maximumRecords,
               feelingDays.count <= JournalBackup.maximumRecords,
               journal.journalNotes.count + newNotes.count <= JournalNote.limit else {
-            throw Problem("This import would exceed journal limits. Choose a smaller file.")
+            throw Problem("This import would exceed Along’s history limits. Choose a smaller file.")
         }
         if !newPeptides.isEmpty { plan.result.peptides = journal.protocolPeptides + newPeptides }
         if !newLogs.isEmpty { plan.result.doseLogs = journal.protocolLogs + newLogs }
@@ -347,7 +347,7 @@ enum TrackerTransfer {
 
         init(journal: Journal, days: ClosedRange<String>, doses: Bool, weights: Bool, notes: Bool, sites: Bool,
              checkIns: Bool = false, zone: TimeZone = .current) throws {
-            guard !journal.hasSampleData else { throw Problem("Use a personal journal to export records.") }
+            guard !journal.hasSampleData else { throw Problem("Switch from sample data to export records.") }
             self.days = days
             var result = [Record]()
             let peptides = Dictionary(uniqueKeysWithValues: journal.protocolPeptides.filter { !$0.isSample }.map { ($0.id, $0.name) })

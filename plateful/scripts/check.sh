@@ -4,6 +4,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 source "$(dirname "$0")/runtime.sh"
 "$along_node_bin" --test tests/api/*.test.mjs tests/web/*.test.mjs
 python3 tests/ios/test_project_settings.py
+python3 tests/ios/check_copy.py
 mkdir -p .build/ModuleCache
 xcrun swiftc -module-cache-path .build/ModuleCache apps/ios/Along/AnalyticsClient.swift tests/ios/AnalyticsTests.swift -o .build/analytics-tests
 .build/analytics-tests

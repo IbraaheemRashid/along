@@ -85,10 +85,10 @@ struct JournalBackupView: View {
                     if pending.content.hasSampleData {
                         Label("Contains fictional sample records", systemImage: "exclamationmark.circle").font(.subheadline)
                     }
-                    Text("Your current journal will be replaced. Membership and purchase status stay unchanged.").font(.subheadline)
-                    Button("Replace current journal", role: .destructive) { confirmRestore = true }
+                    Text("Your current Along data will be replaced. Membership and purchase status stay unchanged.").font(.subheadline)
+                    Button("Replace current data", role: .destructive) { confirmRestore = true }
                         .accessibilityIdentifier("backup.restore.confirm")
-                    Button("Keep current journal", role: .cancel) { self.pending = nil }
+                    Button("Keep current data", role: .cancel) { self.pending = nil }
                         .accessibilityIdentifier("backup.restore.cancel")
                 }.accessibilityIdentifier("backup.preview")
             }
@@ -110,7 +110,7 @@ struct JournalBackupView: View {
             switch result {
             case .success: message = "Your backup was saved to the location you chose. Keep it somewhere private."
             case .failure(let error):
-                if !isCancellation(error) { message = "The backup could not be saved. Your journal is unchanged. Please try again." }
+                if !isCancellation(error) { message = "The backup could not be saved. Your Along data is unchanged. Please try again." }
             }
             document = nil
         }
@@ -130,8 +130,8 @@ struct JournalBackupView: View {
                 if !isCancellation(error) { message = importError }
             }
         }
-        .confirmationDialog("Replace your current journal?", isPresented: $confirmRestore, titleVisibility: .visible) {
-            Button("Replace journal", role: .destructive) { restoreBackup() }
+        .confirmationDialog("Replace your current data?", isPresented: $confirmRestore, titleVisibility: .visible) {
+            Button("Replace data", role: .destructive) { restoreBackup() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This replaces the records and preferences on this device. It cannot be undone without another backup. Your membership is unchanged.")
@@ -154,7 +154,7 @@ struct JournalBackupView: View {
         return "Along-backup-\(formatter.string(from: .now))"
     }
     private var importError: String {
-        "This file could not be restored. Choose a valid Along backup smaller than 5 MB from a supported version. Your current journal is unchanged."
+        "This file could not be restored. Choose a valid Along backup smaller than 5 MB from a supported version. Your current data is unchanged."
     }
     private func isCancellation(_ error: Error) -> Bool {
         let error = error as NSError
@@ -165,7 +165,7 @@ struct JournalBackupView: View {
             document = JournalBackupDocument(data: try JournalBackup.make(from: journal()).encoded())
             showExporter = true
         } catch {
-            message = "A backup could not be prepared. Your journal is unchanged. Please try again."
+            message = "A backup could not be prepared. Your Along data is unchanged. Please try again."
         }
     }
     private func restoreBackup() {
@@ -174,11 +174,11 @@ struct JournalBackupView: View {
             // Read destination flags at confirmation, not when the picker opened.
             let replacement = try pending.restoring(into: journal())
             guard replace(replacement) else {
-                message = "The restored journal could not be saved. Your current journal has been kept. Please try again."
+                message = "The restored data could not be saved. Your current data has been kept. Please try again."
                 return
             }
             self.pending = nil
-            message = "Your journal was restored. Your membership is unchanged."
+            message = "Your Along data was restored. Your membership is unchanged."
         } catch { message = importError }
     }
 }

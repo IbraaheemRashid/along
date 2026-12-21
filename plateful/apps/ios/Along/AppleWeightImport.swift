@@ -22,7 +22,7 @@ struct AppleWeightImportView: View {
                         .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
                 if store.journal.hasSampleData || store.journal.isDesignPreview == true {
-                    Text("Apple Health is unavailable in preview journals.")
+                    Text("Apple Health is unavailable with sample data.")
                 } else if !HKHealthStore.isHealthDataAvailable() {
                     Text("Health data is unavailable on this device.")
                 } else {

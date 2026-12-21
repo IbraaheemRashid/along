@@ -381,7 +381,7 @@ struct FutureLetterEditor: View {
                     Text("\(text.count) / 300").font(.caption.monospacedDigit()).foregroundStyle(Daybook.muted)
                     Toggle("Show a link on medals I earn", isOn: $remind)
                         .accessibilityIdentifier("letter.remind")
-                    Text("Your letter stays out of shared reports and notifications. Full journal backups include it.")
+                    Text("Your letter stays out of shared reports and notifications. Full backups include it.")
                         .font(.footnote).foregroundStyle(Daybook.muted)
                     if allowRemoval {
                         Button("Delete letter", role: .destructive) { confirmRemoval = true }
@@ -450,10 +450,10 @@ struct SetupPlanView<Referral: View>: View {
         SetupScrollPage {
             VStack(spacing: SetupSpacing.row) {
                 DaybookReveal { DaybookArt(motif: .stamp, size: 72) }
-                SetupHeading(title: "Your Daybook is ready", subtitle: goalSubtitle, centered: true)
+                SetupHeading(title: "Your first week is set", subtitle: goalSubtitle, centered: true)
             }
 
-            if let question = draft.showsGoalCalendar ? draft.focus?.question : draft.weeklyQuestion {
+            if let question = draft.weeklyQuestion {
                 DaybookReveal {
                     VStack(alignment: .leading, spacing: 8) {
                         AppSectionTitle(title: "Your weekly question", trailing: draft.showsGoalCalendar ? nil : "In Progress")
@@ -468,7 +468,7 @@ struct SetupPlanView<Referral: View>: View {
                 }.padding(.top, 18)
             }
             VStack(alignment: .leading, spacing: 12) {
-                AppSectionTitle(title: "Preview your Daybook")
+                AppSectionTitle(title: "Preview your first week")
                 AppSegmentedPicker(options: [(Preview.today, "Today", "setup.preview.today"),
                                              (.progress, "Progress", "setup.preview.progress"),
                                              (.vault, "Vault", "setup.preview.vault")],
@@ -639,7 +639,7 @@ struct SetupPlanView<Referral: View>: View {
                         }
                     }
                 }
-                Label("Your journal milestones count across breaks.", systemImage: "medal")
+                Label("Your milestones count across breaks.", systemImage: "medal")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.cobalt)
             }
             Text("Review your mood, energy and symptoms alongside your recorded doses.")
@@ -687,11 +687,10 @@ struct SetupPlanView<Referral: View>: View {
     }
 
     private var goalSubtitle: String {
-        if let horizon = draft.horizon { return horizon.plan }
         if draft.setupVials.values.contains(where: \.hasLabel) {
             return "Schedule, notes and lot-aware Vault — ready when you open Along."
         }
-        return draft.compounds.isEmpty ? "Your Daybook is ready for your first entry." : summary
+        return draft.compounds.isEmpty ? "Your first week is set." : summary
     }
 
     private var summary: String {

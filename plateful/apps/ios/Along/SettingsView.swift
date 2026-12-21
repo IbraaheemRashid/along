@@ -96,12 +96,12 @@ struct SettingsView: View {
             SetupSignInSheet(restoreBackup: { restoreAfterSignIn = true; showSignIn = false })
         }
         .sensoryFeedback(.warning, trigger: confirmDelete) { _, isPresented in isPresented }
-        .confirmationDialog("Delete this journal from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete your Along data from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
         } message: {
             Text("This deletes your protocol, dose history, notes, Vault vials and BAC water, weight records and setup from this iPhone. Export a backup first if you want to keep them. \(auth.user == nil ? "" : "Your account backup isn’t deleted. ")Your App Store subscription is unchanged.")
         }
-        .alert("Your journal was not deleted", isPresented: $deleteFailed) {
+        .alert("Your Along data was not deleted", isPresented: $deleteFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Reminders could not be removed. Your protocol has been kept. Please try deleting again.")
@@ -112,7 +112,7 @@ struct SettingsView: View {
         let displayName = auth.user?.displayName
             ?? (store.journal.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : store.journal.name)
             ?? auth.user?.email
-            ?? "Your Daybook"
+            ?? "Your Along"
         let activePeptides = store.journal.protocolPeptides.filter { !$0.isPaused }.count
         let takenCount = store.journal.protocolLogs.filter { $0.status == .taken }.count
         let initials = String(displayName.prefix(1)).uppercased()
@@ -168,7 +168,7 @@ struct SettingsView: View {
                 } label: {
                     SettingsRowLabel(
                         title: user.email ?? user.displayName ?? "Signed in",
-                        detail: cloudSync.conflict != nil ? "Choose which journal to keep" : cloudSyncDetail(cloudSync, auth),
+                        detail: cloudSync.conflict != nil ? "Choose which copy to keep" : cloudSyncDetail(cloudSync, auth),
                         symbol: "person.crop.circle.fill"
                     )
                 }
@@ -292,7 +292,7 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.backup")
             SettingsDivider()
             ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
-                SettingsRowLabel(title: "Export journal", detail: "Plain-text summary", symbol: "square.and.arrow.up")
+                SettingsRowLabel(title: "Export history", detail: "Plain-text summary", symbol: "square.and.arrow.up")
             }
             .buttonStyle(SetupPressStyle())
             .accessibilityIdentifier("settings.export")
@@ -356,7 +356,7 @@ struct SettingsView: View {
     private var dangerZone: some View {
         SettingsGroup {
             SettingsRow(
-                title: store.accountID == nil ? "Delete on-device journal" : "Delete this account’s local data",
+                title: store.accountID == nil ? "Delete data on this iPhone" : "Delete this account’s local data",
                 detail: "Removes data on this iPhone",
                 symbol: "trash",
                 destructive: true
@@ -435,7 +435,7 @@ private struct AccountDetailView: View {
                         SettingsDivider()
                         AccountDeletionControl()
                     }
-                    Text("Signing out doesn’t delete anything. Records saved on this iPhone stay here, and this account’s journal reopens when you sign in again.")
+                    Text("Signing out doesn’t delete anything. Records saved on this iPhone stay here, and this account’s history reopens when you sign in again.")
                         .font(.caption)
                         .foregroundStyle(SetupTheme.muted)
                         .padding(.horizontal, 4)
@@ -456,16 +456,16 @@ struct AccountBackupChoice: View {
 
     var body: some View {
         SettingsRow(
-            title: "Choose which journal to keep",
+            title: "Choose which copy to keep",
             detail: "Two versions exist — pick one",
             symbol: "arrow.triangle.2.circlepath"
         ) { choose = true }
-            .confirmationDialog("Which journal should Along keep?", isPresented: $choose) {
+            .confirmationDialog("Which copy should Along keep?", isPresented: $choose) {
                 Button("Use account backup", role: .destructive) { sync.resolveConflict(useAccount: true) }
-                Button("Use this iPhone’s journal", role: .destructive) { sync.resolveConflict(useAccount: false) }
+                Button("Use this iPhone’s copy", role: .destructive) { sync.resolveConflict(useAccount: false) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("The version you choose will replace the other copy. You can export this iPhone’s journal from Backup & restore first.")
+                Text("The version you choose will replace the other copy. You can export this iPhone’s copy from Backup & restore first.")
             }
     }
 }
@@ -571,7 +571,7 @@ struct UsageAnalyticsToggle: View {
             Toggle(isOn: Binding(get: { analytics.isOptedIn }, set: { analytics.setOptIn($0) })) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Share app usage").font(.body.weight(.medium))
-                    Text("Help improve Along by sharing actions such as finishing setup and saving a first log. Your journal entries and account details are excluded.")
+                    Text("Help improve Along by sharing actions such as finishing setup and saving a first log. Your records and account details are excluded.")
                         .font(.footnote).foregroundStyle(SetupTheme.muted)
                 }
             }
@@ -611,7 +611,7 @@ struct PrivacyView: View {
                 )
                 privacyBlock(
                     title: "Apple Health",
-                    body: "With permission, Along reads weight when you request an import. Only the weigh-ins you confirm join your journal and can appear in exports and account backups. Along never writes to Apple Health."
+                    body: "With permission, Along reads weight when you request an import. Only the weigh-ins you confirm join your history and can appear in exports and account backups. Along never writes to Apple Health."
                 )
                 privacyBlock(
                     title: "Cloud backup",
@@ -623,11 +623,11 @@ struct PrivacyView: View {
                 )
                 privacyBlock(
                     title: "Ask Along",
-                    body: "Ask Along answers questions using your on-device log. When optional online topic classification is enabled, only the wording of your question is sent to route the topic — never your journal records or notes."
+                    body: "Ask Along answers questions using your on-device log. When optional online topic classification is enabled, only the wording of your question is sent to route the topic — never your history records or notes."
                 )
                 privacyBlock(
                     title: "Crash reports",
-                    body: "When enabled in release builds, optional Firebase Crashlytics diagnostics help us diagnose crashes. It is never used for analytics or advertising, and your journal contents are excluded."
+                    body: "When enabled in release builds, optional Firebase Crashlytics diagnostics help us diagnose crashes. It is never used for analytics or advertising, and your records are excluded."
                 )
                 privacyBlock(
                     title: "Exports",
@@ -691,7 +691,7 @@ struct AccountDeletionView: View {
                 Section {
                     Text(pending
                          ? "Your deletion request is saved. Confirm your identity to finish removing this account."
-                         : "This permanently removes your Along account, cloud backup and this account’s journal on this iPhone. You can export a copy before continuing.")
+                         : "This permanently removes your Along account, cloud backup and this account’s data on this iPhone. You can export a copy before continuing.")
                     Text("Manage any active subscription separately in your Apple Account.")
                     if let email = auth.user?.email { Text(email).font(.headline) }
                     if auth.user?.provider == "password" {
@@ -713,7 +713,7 @@ struct AccountDeletionView: View {
                             }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text("This removes your account, its cloud backup and this account’s journal on this iPhone. It can’t be undone.")
+                            Text("This removes your account, its cloud backup and this account’s data on this iPhone. It can’t be undone.")
                         }
                     }
                     if let message = auth.message { Text(message).font(.footnote) }

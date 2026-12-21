@@ -76,7 +76,7 @@ extension SetupStep {
         case .motivation: "Why now"
         case .focus: "What matters to you"
         case .horizon: "Looking ahead"
-        case .firstPage: "First journal entry (retired)"
+        case .firstPage: "First entry (retired)"
         case .letter: "Letter to yourself"
         case .frequency: "Dose frequency"
         case .doseTime: "Usual dose time"

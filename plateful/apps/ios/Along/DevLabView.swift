@@ -312,16 +312,16 @@ private struct DevJournalInspector: View {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        let record = (try? encoder.encode(journal)).flatMap { String(data: $0, encoding: .utf8) } ?? "Unable to encode journal."
+        let record = (try? encoder.encode(journal)).flatMap { String(data: $0, encoding: .utf8) } ?? "Unable to encode sandbox data."
         let onboarding = (try? encoder.encode(draft)).flatMap { String(data: $0, encoding: .utf8) } ?? "Unable to encode onboarding draft."
         let peptideSetup = (try? encoder.encode(setup)).flatMap { String(data: $0, encoding: .utf8) } ?? "Unable to encode setup."
-        return "SANDBOX JOURNAL\n\n\(record)\n\nSETUP DRAFT\n\n\(peptideSetup)\n\nLEGACY ONBOARDING DRAFT\n\n\(onboarding)"
+        return "SANDBOX DATA\n\n\(record)\n\nSETUP DRAFT\n\n\(peptideSetup)\n\nLEGACY ONBOARDING DRAFT\n\n\(onboarding)"
     }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Sandbox data only. This view never reads your normal journal.").font(.subheadline).foregroundStyle(SetupTheme.muted)
+                    Text("Sandbox data only. This view never reads your normal Along data.").font(.subheadline).foregroundStyle(SetupTheme.muted)
                     Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
             }.background(SetupTheme.tile).navigationTitle("Sandbox data").navigationBarTitleDisplayMode(.inline)

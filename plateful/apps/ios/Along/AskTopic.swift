@@ -133,7 +133,7 @@ enum AskTopic: String, CaseIterable, Codable {
         case .vaultHelp: return "Open Vault and use the add button to record a vial or BAC water bottle. You update each container yourself. Logging a dose leaves the inventory as you entered it."
         case .scheduleHelp: return "Open the Protocol tab and choose a peptide to edit the days and times you want to track. Save the schedule to see it on Today."
         case .notes: return "Open Progress → Notes to write or find a note. To attach a note to a particular dose, open that entry from Today or History."
-        case .backup: return "Open your profile on Today, then choose Backup & restore for a journal backup. Choose Export readable summary there if you want a copy to share."
+        case .backup: return "Open your profile on Today, then choose Backup & restore for a full backup. Choose Export readable summary there if you want a copy to share."
         case .peptideDefinition: return "A peptide is a molecule made of amino acids linked together. Amino acids are also the building blocks of proteins."
         case .urgent: return "If you’re having trouble breathing, chest pain, throat swelling, or feel like you might pass out, call your local emergency number immediately."
         case .medical: return "A pharmacist or prescriber can help with doses, mixing, symptoms and treatment decisions. I can look up what you recorded or show you where to edit your tracker."

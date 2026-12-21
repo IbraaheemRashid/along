@@ -527,15 +527,15 @@ import Foundation
             guided.motivation = .reset
             guided.focus = .walking
             guided.horizon = .moments
-            expect(guided.weeklyQuestion == SetupFocus.walking.question && guided.preferredProgressSegment == "history",
-                   "A chosen focus and horizon shape Progress without a Notes funnel")
+            expect(guided.weeklyQuestion == nil && guided.preferredProgressSegment == "history",
+                   "Retired GLP-1 focus copy is never shown, while the saved horizon still opens History")
             guided.includeReflection = true
             guided.step = .letter
             guided.firstPage = .hopeful
             guided.setLetter("  A private thought  ")
             guided.remindAtMilestones = true
             let resumed = try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(guided))
-            expect(resumed == guided && resumed.weeklyQuestion == SetupFocus.walking.question && resumed.letter == "A private thought", "Guided answers and consent survive draft restoration")
+            expect(resumed == guided && resumed.focus == .walking && resumed.weeklyQuestion == nil && resumed.letter == "A private thought", "Guided answers and consent survive draft restoration")
             expect(SetupDraft.retiredSteps.contains(.firstPage) && SetupDraft.retiredSteps.contains(.letter), "Notes and letter steps stay retired")
             let personal = JournalStore(directory: testRoot.appendingPathComponent("opening-page"), arguments: [], clearCredentials: {})
             personal.setup = resumed
@@ -544,7 +544,7 @@ import Foundation
             expect(personal.journal.journalNotes.isEmpty, "Retired opening-page answers are not written into Notes")
             expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
             expect(personal.journal.setupProfile?.letter.isEmpty == true && personal.journal.setupProfile?.remindAtMilestones != true, "Setup no longer keeps a future letter on the profile")
-            expect(personal.journal.setupProfile?.weeklyQuestion == SetupFocus.walking.question, "Focus question remains on the saved profile")
+            expect(personal.journal.setupProfile?.focus == .walking && personal.journal.setupProfile?.weeklyQuestion == nil, "An old focus answer stays saved but its question is no longer shown")
             expect(!personal.exportText.contains("private thought") && !personal.exportText.contains(SetupFocus.walking.example), "Letters and examples stay out of shared text")
             let archived = try JournalBackup.decode(JournalBackup.make(from: personal.journal).encoded()).restoring(into: Journal())
             expect(archived.setupProfile?.letter.isEmpty == true && archived.setupProfile?.remindAtMilestones != true, "Finished setup does not archive a setup letter")

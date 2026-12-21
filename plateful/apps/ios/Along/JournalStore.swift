@@ -149,7 +149,7 @@ private struct OnboardingArchive: Codable {
                 guard loaded.version == 1, loaded.weights.allSatisfy({ JournalValidation.weight($0.kilograms) }) else { throw CocoaError(.fileReadCorruptFile) }
                 journal = loaded
             }
-        } catch { canSave = false; self.error = "We couldn’t open your local journal. Your existing file hasn’t been overwritten. You can retry by reopening the app." }
+        } catch { canSave = false; self.error = "We couldn’t open your Along data. Your existing file hasn’t been overwritten. You can retry by reopening the app." }
         do {
             if FileManager.default.fileExists(atPath: draftURL.path) {
                 let data = try Data(contentsOf: draftURL)
@@ -178,10 +178,10 @@ private struct OnboardingArchive: Codable {
                 let restoredDraft = Self.recoveredDraft(from: journal)
                 onboardingArchive = OnboardingArchive(draft: restoredDraft, journalGeneration: journal.restoreGeneration)
                 onboardingDraft = restoredDraft
-                if self.error == nil { self.error = "Your setup draft couldn’t be opened. Your saved journal preferences have been recovered; your records are unchanged." }
+                if self.error == nil { self.error = "Your setup draft couldn’t be opened. Your saved preferences have been recovered; your records are unchanged." }
             } else {
                 canSaveDraft = false
-                if self.error == nil { self.error = "Your setup draft couldn’t be opened. Your journal is unchanged. Restart setup to replace only the draft." }
+                if self.error == nil { self.error = "Your setup draft couldn’t be opened. Your Along data is unchanged. Restart setup to replace only the draft." }
             }
         }
         if let data = try? Data(contentsOf: setupURL), data.count <= 65536,
@@ -340,7 +340,7 @@ private struct OnboardingArchive: Codable {
         return true
     }
     private func persist(_ value: Journal) -> Bool {
-        guard canSave else { error = "The existing journal could not be read. To protect it, saving is disabled. Reopen the app to retry, or explicitly reset local data in You."; return false }
+        guard canSave else { error = "Your existing Along data could not be read. To protect it, saving is disabled. Reopen the app to retry, or explicitly reset local data in You."; return false }
         do {
             let data = try JSONEncoder().encode(value)
             guard data.count <= 8 * 1024 * 1024 else { throw CocoaError(.fileWriteUnknown) }
@@ -352,7 +352,7 @@ private struct OnboardingArchive: Codable {
         } catch { self.error = "Your changes couldn’t be saved on this device. Please try again before closing the app."; return false }
     }
     @discardableResult func saveOnboardingDraft() -> Bool {
-        guard canSaveDraft else { error = "Your existing setup draft is protected. Restart setup to replace the draft; your journal will be kept."; return false }
+        guard canSaveDraft else { error = "Your existing setup draft is protected. Restart setup to replace the draft; your Along data will be kept."; return false }
         guard onboardingDraft.isValidForPersistence else { error = "Check the length of your setup answers before continuing."; return false }
         do {
             onboardingArchive.draft = onboardingDraft
@@ -368,7 +368,7 @@ private struct OnboardingArchive: Codable {
     @discardableResult func saveOnboardingEntry(now: Date = .now, calendar: Calendar = .current) -> Bool {
         guard canSave, onboardingDraft.isReadyToSaveEntry,
               let mood = onboardingDraft.mood, let appetite = onboardingDraft.appetite else {
-            error = "Complete your setup choices and first check-in before continuing. Your existing journal is unchanged."; return false
+            error = "Complete your setup choices and first check-in before continuing. Your existing data is unchanged."; return false
         }
         var candidate = journal
         let day = onboardingArchive.entryDate ?? now
@@ -468,7 +468,7 @@ private struct OnboardingArchive: Codable {
     /// weight goals, a starting weight for today unless a real record exists.
     private func journalAfterSetup(now: Date = .now, calendar: Calendar = .current) -> Journal? {
         guard setup.isValid, setup.isAdult(now: now) else {
-            error = "Some setup answers need another look before continuing. Your journal is unchanged."; return nil
+            error = "Some setup answers need another look before continuing. Your Along data is unchanged."; return nil
         }
         _ = saveSetup()
         var candidate = journal
@@ -570,7 +570,7 @@ private struct OnboardingArchive: Codable {
     }
     @discardableResult func restoreJournal(_ replacement: Journal) -> Bool {
         do { _ = try JournalBackup.make(from: replacement) }
-        catch { self.error = "This backup could not be validated. Your existing journal is unchanged."; return false }
+        catch { self.error = "This backup could not be validated. Your existing data is unchanged."; return false }
         var candidate = replacement
         candidate.hasOnboarded = journal.hasOnboarded
         candidate.isDesignPreview = journal.isDesignPreview
@@ -586,7 +586,7 @@ private struct OnboardingArchive: Codable {
         return true
     }
     func resetOnboarding() {
-        guard canSave else { error = "Your existing journal is protected. Reopen the app to retry before restarting setup."; return }
+        guard canSave else { error = "Your existing data is protected. Reopen the app to retry before restarting setup."; return }
         var candidate = journal
         candidate.hasOnboarded = false
         guard persist(candidate) else { return }
@@ -599,14 +599,14 @@ private struct OnboardingArchive: Codable {
     }
     func saveCheckIn(day: Date, mood: Mood, appetite: Appetite, routines: Set<Routine>, note: String, editing id: UUID? = nil) -> Bool {
         let old = journal.checkIns.first { $0.id == id }
-        if id != nil && old == nil { error = "This check-in is no longer in your journal."; return false }
+        if id != nil && old == nil { error = "This check-in is no longer in your history."; return false }
         let validDate = old.map { JournalValidation.storedRecordDate($0.day, key: $0.dayKey) } ?? JournalValidation.recordDate(day)
         guard JournalValidation.text(note, limit: 500), validDate else { error = "Use a supported date, with a note of up to 500 characters."; return false }
         return updateJournal { $0.save(CheckIn(id: old?.id ?? UUID(), day: old?.day ?? day, mood: mood, appetite: appetite, routines: routines, note: note.trimmingCharacters(in: .whitespacesAndNewlines), isSample: old?.isSample ?? false, dayKey: old?.dayKey)) }
     }
     func addMilestone(title: String, note: String, kind: MilestoneKind, date: Date, editing id: UUID? = nil) -> Bool {
         let old = journal.milestones.first { $0.id == id }
-        if id != nil && old == nil { error = "This milestone is no longer in your journal."; return false }
+        if id != nil && old == nil { error = "This milestone is no longer in your history."; return false }
         let unchangedDate = old.map { $0.isOn(date) || $0.displayDate == date } ?? false
         let validDate = unchangedDate ? JournalValidation.storedRecordDate(old!.date, key: old!.dateKey) : JournalValidation.recordDate(date)
         guard JournalValidation.milestone(title: title, note: note), validDate else { error = "Add a title of up to 80 characters, a note of up to 300, and a supported date no later than today."; return false }
@@ -620,7 +620,7 @@ private struct OnboardingArchive: Codable {
     func addWeight(value: Double, unit: WeightUnit, date: Date, editing id: UUID? = nil) -> Bool {
         let kg = unit.kilograms(value)
         let old = journal.weights.first { $0.id == id }
-        if id != nil && old == nil { error = "This weight record is no longer in your journal."; return false }
+        if id != nil && old == nil { error = "This weight record is no longer in your history."; return false }
         let validDate = old.map { JournalValidation.storedRecordDate($0.date, key: $0.dateKey) } ?? JournalValidation.recordDate(date)
         guard JournalValidation.weight(kg), validDate else { error = "Enter a valid weight and a supported date."; return false }
         guard recordEntry({ $0.save(WeightEntry(id: old?.id ?? UUID(), date: old?.date ?? date, kilograms: kg, isSample: old?.isSample ?? false, dateKey: old?.dateKey)); $0.showWeight = true }) else { return false }
@@ -631,7 +631,7 @@ private struct OnboardingArchive: Codable {
     func removeWeight(_ id: UUID) { updateJournal { $0.weights.removeAll { $0.id == id } } }
     func removeRoutineDay(_ id: UUID) { updateJournal { $0.routineDays?.removeAll { $0.id == id } } }
     @discardableResult func saveRoutineDay(_ id: UUID, routines: Set<Routine>) -> Bool {
-        guard let index = journal.routineDays?.firstIndex(where: { $0.id == id }) else { error = "This record is no longer in your journal."; return false }
+        guard let index = journal.routineDays?.firstIndex(where: { $0.id == id }) else { error = "This record is no longer in your history."; return false }
         return updateJournal { $0.routineDays?[index].routines = routines }
     }
     func showToast(_ text: String) {
@@ -700,7 +700,7 @@ private struct OnboardingArchive: Codable {
         do {
             if FileManager.default.fileExists(atPath: draftURL.path) { try FileManager.default.removeItem(at: draftURL) }
             if FileManager.default.fileExists(atPath: setupURL.path) { try FileManager.default.removeItem(at: setupURL) }
-        } catch { self.error = "Your journal was cleared, but your setup draft could not be removed. Please retry clearing local data."; return false }
+        } catch { self.error = "Your Along data was cleared, but your setup draft could not be removed. Please retry clearing local data."; return false }
         return true
     }
     #if DEBUG
