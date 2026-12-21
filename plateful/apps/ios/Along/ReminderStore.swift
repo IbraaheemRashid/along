@@ -198,7 +198,7 @@ import UserNotifications
 
     static func isAlongReminder(_ id: String) -> Bool {
         id.hasPrefix(ReminderPlanner.idPrefix) || id.hasPrefix(ReminderPlanner.batchPrefix)
-            || ReminderPlanner.legacyIDs.contains(id)
+            || id == ReminderPlanner.checkInID || ReminderPlanner.legacyIDs.contains(id)
     }
 }
 

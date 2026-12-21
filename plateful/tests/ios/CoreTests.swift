@@ -884,6 +884,104 @@ import Foundation
                    && FeelingEntry.Measure.allCases.filter(\.lowerMeansLess) == [.pain], "Only pain is scored so that lower means less")
             expect(FeelingEntry(dayKey: "2026-10-01", ratings: ["Skin": 4, "Pain": 1]).isValid(now: now), "Skin and pain ratings are valid check-ins")
         }
+        do {
+            // Weekly check-in rhythm: Monday-to-Sunday weeks, one card a week.
+            let later = ISO8601DateFormatter().date(from: "2027-01-31T12:00:00Z")!
+            expect(WeeklyCheckIn.weekStart(of: "2026-12-21") == "2026-12-21" && WeeklyCheckIn.weekStart(of: "2026-12-27") == "2026-12-21"
+                   && WeeklyCheckIn.weekStart(of: "2026-12-28") == "2026-12-28", "Check-in weeks run Monday to Sunday")
+            expect(WeeklyCheckIn.measures(for: Journal()) == [.energy, .mood], "Skipping goals still leaves a check-in question")
+            let recovery: [FeelingEntry.Measure] = [.recovery, .pain]
+            let lastWeek = [FeelingEntry(dayKey: "2026-12-18", ratings: ["Recovery": 3])]
+            expect(WeeklyCheckIn.isDue(feelings: lastWeek, measures: recovery, today: "2026-12-23", dismissedWeek: nil),
+                   "A new week brings a new check-in card")
+            expect(!WeeklyCheckIn.isDue(feelings: lastWeek, measures: recovery, today: "2026-12-23", dismissedWeek: "2026-12-21"),
+                   "A dismissed card stays away for the rest of its week")
+            expect(WeeklyCheckIn.isDue(feelings: lastWeek, measures: recovery, today: "2026-12-28", dismissedWeek: "2026-12-21"),
+                   "Dismissing one week never hides the next")
+            let answered = lastWeek + [FeelingEntry(dayKey: "2026-12-22", ratings: ["Pain": 2])]
+            expect(!WeeklyCheckIn.isDue(feelings: answered, measures: recovery, today: "2026-12-23", dismissedWeek: nil),
+                   "One answer this week is enough")
+            let otherMeasure = lastWeek + [FeelingEntry(dayKey: "2026-12-22", ratings: ["Mood": 2])]
+            expect(WeeklyCheckIn.isDue(feelings: otherMeasure, measures: recovery, today: "2026-12-23", dismissedWeek: nil),
+                   "A check-in about something else doesn't answer this week's card")
+
+            var fresh = Journal()
+            expect(fresh.recordCheckIn(.recovery, rating: 2, dayKey: "2026-12-21", now: later) && fresh.feelings?.first?.baseline == true,
+                   "With no setup baseline, the first check-in becomes the baseline")
+            expect(fresh.recordCheckIn(.pain, rating: 4, dayKey: "2026-12-21", now: later) && fresh.feelings?.count == 1
+                   && fresh.feelings?[0].ratings == ["Recovery": 2, "Pain": 4], "Each tap saves into the same day's check-in")
+            expect(fresh.recordCheckIn(.recovery, rating: 3, dayKey: "2026-12-28", now: later)
+                   && fresh.feelings?.first { $0.dayKey == "2026-12-28" }?.baseline == nil, "Later check-ins are never baselines")
+            expect(!fresh.recordCheckIn(.recovery, rating: 9, dayKey: "2026-12-29", now: later) && fresh.feelings?.count == 2,
+                   "An invalid rating writes nothing")
+            var fromSetup = Journal()
+            _ = fromSetup.adoptSetupBaseline(["Recovery": 2], dayKey: "2026-12-21", now: later)
+            expect(fromSetup.recordCheckIn(.recovery, rating: 3, dayKey: "2026-12-28", now: later)
+                   && fromSetup.feelings?.filter { $0.baseline == true }.map(\.dayKey) == ["2026-12-21"], "Setup's baseline stays the only baseline")
+
+            // The 4-week summary.
+            let baseline = FeelingEntry(dayKey: "2026-11-02", ratings: ["Recovery": 2, "Pain": 4, "Appetite": 3], baseline: true)
+            let weeks = [
+                FeelingEntry(dayKey: "2026-11-09", ratings: ["Recovery": 3]),
+                FeelingEntry(dayKey: "2026-11-23", ratings: ["Recovery": 4, "Pain": 2]),
+                FeelingEntry(dayKey: "2026-11-30", ratings: ["Recovery": 3, "Pain": 2]),
+            ]
+            let measures: [FeelingEntry.Measure] = [.recovery, .pain, .appetite]
+            func summary(_ feelings: [FeelingEntry], today: String, peptides: [TrackedPeptide] = [], logs: [DoseLog] = []) -> FourWeekSummary.Status {
+                FourWeekSummary.status(feelings: feelings, measures: measures, peptides: peptides, logs: logs, today: today, now: later,
+                                       timeZone: TimeZone(secondsFromGMT: 0)!)
+            }
+            expect(summary(weeks, today: "2026-11-30") == .noBaseline, "Without a baseline there is nothing to compare")
+            expect(summary([baseline, weeks[0]], today: "2026-11-16") == .waiting(daysLeft: 7, checkInsLeft: 1),
+                   "The countdown counts days and check-ins still needed")
+            expect(summary([baseline, weeks[0], FeelingEntry(dayKey: "2026-11-16", ratings: ["Recovery": 3])], today: "2026-11-23")
+                   == .waiting(daysLeft: 0, checkInsLeft: 1), "Two early check-ins aren't enough: one must be three weeks after the baseline")
+            expect(summary([baseline, weeks[2]], today: "2026-11-30") == .waiting(daysLeft: 0, checkInsLeft: 1),
+                   "One late check-in isn't enough either")
+
+            let bpc = TrackedPeptide(name: "BPC-157", schedule: .daily(at: DoseTime(hour: 8, minute: 0)), startKey: "2026-11-02")
+            let tirz = TrackedPeptide(name: "Tirzepatide", schedule: .on([1], at: DoseTime(hour: 9, minute: 0)), startKey: "2026-11-02")
+            let sample = TrackedPeptide(name: "Sample", schedule: .daily(at: DoseTime(hour: 8, minute: 0)), startKey: "2026-11-02", isSample: true)
+            let logs = ["2026-11-05", "2026-11-06", "2026-11-20"].map {
+                DoseLog(peptideID: bpc.id, dayKey: $0, scheduledTime: DoseTime(hour: 8, minute: 0), takenAt: later)
+            }
+            guard case .ready(let ready) = summary([baseline] + weeks, today: "2026-11-30", peptides: [bpc, tirz, sample], logs: logs) else {
+                preconditionFailure("Baseline plus check-ins three weeks later unlocks the summary")
+            }
+            checks += 1
+            let byMeasure = Dictionary(uniqueKeysWithValues: ready.lines.map { ($0.measure, $0) })
+            expect(ready.start == "2026-11-03" && ready.end == "2026-11-30" && ready.checkInCount == 4,
+                   "The window is the last 4 weeks after the baseline, and the count includes the baseline")
+            expect(byMeasure[.recovery]?.before == 2 && FourWeekSummary.number(byMeasure[.recovery]?.average ?? 0) == "3.3"
+                   && byMeasure[.recovery]?.count == 3, "Averages use only the check-ins that exist")
+            expect(byMeasure[.recovery]?.weekly == [3, nil, 4, 3], "A missed week is a gap, never a zero")
+            expect(byMeasure[.appetite]?.before == 3 && byMeasure[.appetite]?.average == nil && byMeasure[.appetite]?.count == 0,
+                   "A measure with no recent check-ins has no average")
+            expect(byMeasure[.pain]?.before == 4 && byMeasure[.pain]?.average == 2, "Pain keeps its own numbers")
+            let painText = FourWeekSummary.sentence(for: byMeasure[.pain]!)
+            expect(painText.contains("4 (Strong) before you started") && painText.contains("averaged 2.0")
+                   && painText.contains("a lower number means less pain"), "Pain's sentence explains its direction")
+            expect(!FourWeekSummary.sentence(for: byMeasure[.recovery]!).contains("lower number"), "Only pain explains direction")
+            expect(ready.doses == [FourWeekSummary.Doses(name: "BPC-157", taken: 3, scheduled: 28),
+                                   FourWeekSummary.Doses(name: "Tirzepatide", taken: 0, scheduled: 4)],
+                   "Doses logged and scheduled, per real peptide; sample peptides are left out")
+            expect(ready.overlaps && ready.overlapNote?.contains("BPC-157 and Tirzepatide were both part of these weeks") == true,
+                   "Overlapping peptides are noted")
+            expect(ready.caveat == "Based on 4 of your check-ins. Many things affect how you feel, so this isn’t a measure of whether a peptide works.",
+                   "The caveat is always there, with the real count")
+            let everything = ready.lines.map(FourWeekSummary.sentence(for:)) + [ready.caveat, ready.overlapNote ?? ""]
+                + ready.doses.map(FourWeekSummary.doseLine)
+            expect(["better", "worse", "improv", "because", "caused", "effective", "missed"].allSatisfy { word in
+                       !everything.joined(separator: " ").lowercased().contains(word) },
+                   "The summary describes numbers and never judges them or credits a peptide")
+            guard case .ready(let single) = summary([baseline] + weeks, today: "2026-11-30", peptides: [bpc], logs: logs) else {
+                preconditionFailure("One peptide still unlocks")
+            }
+            expect(!single.overlaps && single.overlapNote == nil, "One peptide has no overlap note")
+            let deterministic = summary([baseline] + weeks.reversed(), today: "2026-11-30", peptides: [tirz, bpc], logs: logs.reversed())
+            expect(deterministic == summary([baseline] + weeks, today: "2026-11-30", peptides: [bpc, tirz], logs: logs),
+                   "The summary doesn't depend on record order")
+        }
         for retired in [SetupStep.source, .showcase, .weight, .target, .commitment, .obstacles, .trust, .shelf, .plan,
                         .motivation, .focus, .horizon, .frequency, .doseTime] {
             expect(SetupDraft.retiredSteps.contains(retired), "\(retired.rawValue) is retired")

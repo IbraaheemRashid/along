@@ -5,6 +5,8 @@ import Foundation
 struct ReminderPreferences: Codable, Equatable {
     var enabled = false
     var vaultDates = false
+    /// One weekly "quick check-in" nudge at the weekly day and time below.
+    var checkIn = false
     /// Legacy journal fields. Kept for decode compatibility only.
     var dailyEnabled = false
     var dailyHour = 9
@@ -26,6 +28,7 @@ struct ReminderPreferences: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         vaultDates = try c.decodeIfPresent(Bool.self, forKey: .vaultDates) ?? false
+        checkIn = try c.decodeIfPresent(Bool.self, forKey: .checkIn) ?? false
         dailyEnabled = try c.decodeIfPresent(Bool.self, forKey: .dailyEnabled) ?? false
         dailyHour = try c.decodeIfPresent(Int.self, forKey: .dailyHour) ?? 9
         dailyMinute = try c.decodeIfPresent(Int.self, forKey: .dailyMinute) ?? 0
@@ -42,7 +45,7 @@ struct ReminderPreferences: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case enabled, vaultDates, dailyEnabled, dailyHour, dailyMinute, weeklyEnabled, weeklyDay, weeklyHour, weeklyMinute
+        case enabled, vaultDates, checkIn, dailyEnabled, dailyHour, dailyMinute, weeklyEnabled, weeklyDay, weeklyHour, weeklyMinute
     }
 
     static func suggestion(onboardingChoice: String? = nil, reflectionDay: Int? = nil) -> ReminderPreferences {
@@ -148,6 +151,8 @@ struct ReminderDestination: Equatable {
 enum ReminderPlanner {
     static let idPrefix = "along.reminder.dose."
     static let batchPrefix = "along.reminder.batch."
+    static let checkInID = "along.reminder.checkin"
+    static let checkInCopy = (title: "Along", body: "Quick check-in: how was this week? It takes a few taps.")
     static let legacyIDs = ["along.reminder.daily", "along.reminder.weekly"] + (1...7).map { "along.reminder.daily.\($0)" }
     /// Leave headroom under iOS's 64 pending-notification limit.
     static let maximumSchedules = 60
@@ -226,6 +231,16 @@ enum ReminderPlanner {
         }
         let dates = batchExpiries.filter { !$0.isVaultDate || preferences.vaultDates }
         result += batchSchedules(dates, now: now, calendar: calendar, room: .max)
+        // The check-in nudge always keeps its place inside the budget.
+        let checkIn = preferences.checkIn
+            ? [ReminderSchedule(id: checkInID, title: checkInCopy.title, body: checkInCopy.body,
+                                weekday: preferences.weeklyDay, hour: preferences.weeklyHour, minute: preferences.weeklyMinute, repeats: true)]
+            : []
+        let budget = maximumSchedules - checkIn.count
+        return capped(result, to: budget, now: now, calendar: calendar) + checkIn
+    }
+
+    private static func capped(_ result: [ReminderSchedule], to maximumSchedules: Int, now: Date, calendar: Calendar) -> [ReminderSchedule] {
         if result.count > maximumSchedules {
             var ordered: [(schedule: ReminderSchedule, date: Date)] = result.map { schedule in
                 let next = schedule.repeats

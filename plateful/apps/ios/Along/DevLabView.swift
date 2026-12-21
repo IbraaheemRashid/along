@@ -27,7 +27,7 @@ private enum DevTextSize: String, CaseIterable, Identifiable {
 }
 
 private enum DevScenario: String, CaseIterable, Identifiable {
-    case fresh, resume, paywall, empty, sample, sparse
+    case fresh, resume, paywall, empty, sample, sparse, fourWeeks
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -37,6 +37,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
         case .empty: "Empty protocol"
         case .sample: "Sample protocol"
         case .sparse: "Sparse dose history"
+        case .fourWeeks: "4-week summary"
         }
     }
     var detail: String {
@@ -47,6 +48,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
         case .empty: "Onboarded with no peptides — check empty states."
         case .sample: "Fictional peptides, doses, notes and weight. Clearly labelled."
         case .sparse: "One peptide and a couple of logs."
+        case .fourWeeks: "Fictional check-ins over 4 weeks, with missed weeks. Labelled as example data."
         }
     }
     var symbol: String {
@@ -57,6 +59,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
         case .empty: "tray"
         case .sample: "syringe"
         case .sparse: "calendar.badge.clock"
+        case .fourWeeks: "chart.line.uptrend.xyaxis"
         }
     }
 
@@ -67,11 +70,13 @@ private enum DevScenario: String, CaseIterable, Identifiable {
         case .fresh: break
         case .resume: store.setup = SetupDraft.example(at: .compounds)
         case .paywall: store.setup = SetupDraft.example(at: .paywall)
-        case .empty, .sample, .sparse:
+        case .empty, .sample, .sparse, .fourWeeks:
             var journal = Journal()
             journal.name = "Alex"
             journal.hasOnboarded = true
             journal.isDesignPreview = true
+            // Review the screens themselves, not the retired Vault tour on top of them.
+            journal.hasCompletedAppTutorial = true
             if self != .empty {
                 journal.addSampleProtocol()
                 journal.showWeight = true
@@ -84,6 +89,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
                     journal.bacWaterBottles = Array(journal.bottles.prefix(1))
                     journal.notes = []
                 }
+                if self == .fourWeeks { journal.addExampleCheckIns(today: store.todayKey) }
             }
             store.journal = journal
         }
@@ -147,7 +153,7 @@ struct DevLabView: View {
                     ForEach([DevScenario.fresh, .resume, .paywall]) { scenario in scenarioButton(scenario) }
                 }
                 Section("Protocol scenarios") {
-                    ForEach([DevScenario.empty, .sample, .sparse]) { scenario in scenarioButton(scenario) }
+                    ForEach([DevScenario.empty, .sample, .sparse, .fourWeeks]) { scenario in scenarioButton(scenario) }
                 }
                 Section("Jump to a feature · sample data") {
                     feature("Today", symbol: "house.fill", tab: 0)
@@ -330,3 +336,23 @@ private struct DevJournalInspector: View {
     }
 }
 #endif
+
+private extension Journal {
+    /// Fictional weekly check-ins for reviewing the 4-week card. Only used in
+    /// a Dev Lab sandbox whose journal is marked as sample data.
+    mutating func addExampleCheckIns(today: String) {
+        var profile = setupProfile ?? SetupDraft()
+        profile.goals = [.weightLoss, .recovery]
+        setupProfile = profile
+        // Every entry is at least 8 days old, so this week's check-in is always
+        // due, and one week in the window is missing on purpose.
+        let rows: [(Int, [String: Int])] = [
+            (-29, ["Appetite": 4, "Energy": 2, "Recovery": 2]),
+            (-22, ["Appetite": 3, "Energy": 3, "Recovery": 2]),
+            (-8, ["Appetite": 2, "Energy": 4, "Recovery": 4]),
+        ]
+        feelings = rows.compactMap { offset, ratings in
+            ProtocolSchedule.key(today, adding: offset).map { FeelingEntry(dayKey: $0, ratings: ratings, baseline: offset == -29 ? true : nil) }
+        }
+    }
+}
