@@ -10,7 +10,7 @@ xcrun swiftc -module-cache-path .build/ModuleCache apps/ios/Along/AnalyticsClien
 .build/analytics-tests
 # Keep the journal types identical across suites as the saved schema evolves.
 domain=(
-  apps/ios/Along/{Models,JournalInsights,CheckInModel,DayIdentity,PipProgression,JournalBackup}.swift
+  apps/ios/Along/{Models,JournalInsights,DayIdentity,PipProgression,JournalBackup}.swift
   apps/ios/Along/{OnboardingModel,SetupModel,ProtocolModel,JournalMedals,VaultModel,VaultSamples,InjectionSpot}.swift
 )
 store_sources=(

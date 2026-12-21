@@ -110,13 +110,6 @@ struct ReminderSettingsView: View {
         }
     }
 
-    private var checkInTimeText: String {
-        let day = Calendar.current.weekdaySymbols[max(0, min(6, draft.weeklyDay - 1))]
-        let time = Calendar.current.date(bySettingHour: draft.weeklyHour, minute: draft.weeklyMinute, second: 0, of: .now)?
-            .formatted(date: .omitted, time: .shortened) ?? ""
-        return "One nudge on \(day)s at \(time) to rate your week."
-    }
-
     private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
             Toggle(isOn: $draft.enabled) {
@@ -140,16 +133,6 @@ struct ReminderSettingsView: View {
                 .tint(Daybook.cobalt)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("reminders.vault")
-                Toggle(isOn: $draft.checkIn) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Weekly check-in").font(.body.weight(.medium)).foregroundStyle(Daybook.ink)
-                        Text(checkInTimeText)
-                            .font(.caption).foregroundStyle(Daybook.muted)
-                    }
-                }
-                .tint(Daybook.cobalt)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("reminders.checkin")
                 let planned = self.planned
                 let upcoming = batches.filter { batch in
                     planned.contains { $0.id.hasPrefix("\(ReminderPlanner.batchPrefix)\(batch.id).") }

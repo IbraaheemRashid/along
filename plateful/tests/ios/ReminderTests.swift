@@ -148,25 +148,6 @@ import Foundation
         let prioritized = ReminderPlanner.schedules(for: preferences, sources: fiveIntervals + [weeklyRepeating], now: now, calendar: calendar)
         expect(prioritized.count == ReminderPlanner.maximumSchedules && prioritized.contains { $0.id.contains("wk-keep") && $0.repeats }, "Repeating schedules survive capping ahead of one-shot interval notifications")
 
-        // The weekly check-in nudge: opt-in, one repeating notification, always inside the budget.
-        expect(!preferences.checkIn && !ReminderPlanner.schedules(for: preferences, sources: [daily]).contains { $0.id == ReminderPlanner.checkInID },
-               "The check-in reminder is off unless chosen")
-        var nudged = preferences; nudged.checkIn = true; nudged.weeklyDay = 1; nudged.weeklyHour = 19; nudged.weeklyMinute = 0
-        let withCheckIn = ReminderPlanner.schedules(for: nudged, sources: [daily])
-        let nudge = withCheckIn.first { $0.id == ReminderPlanner.checkInID }
-        expect(withCheckIn.count == 3 && nudge?.repeats == true && nudge?.dateComponents.weekday == 1 && nudge?.dateComponents.hour == 19,
-               "One weekly check-in reminder on the chosen day and time")
-        expect(nudge.map { !($0.title + $0.body).lowercased().contains("dose") && !($0.title + $0.body).lowercased().contains("streak") } == true,
-               "Check-in copy is about the week, never doses or streaks")
-        let crowded = ReminderPlanner.schedules(for: nudged, sources: many)
-        expect(crowded.count == ReminderPlanner.maximumSchedules && crowded.contains { $0.id == ReminderPlanner.checkInID },
-               "With a full schedule the check-in reminder still fits under the budget")
-        expect(ReminderStore.isAlongReminder(ReminderPlanner.checkInID), "Turning reminders off removes the check-in reminder too")
-        let oldFile = try JSONDecoder().decode(ReminderPreferences.self, from: Data(#"{"enabled":true,"vaultDates":false}"#.utf8))
-        expect(oldFile.isEnabled && !oldFile.checkIn, "Saved preferences without the check-in key decode with it off")
-        var nudgedOff = nudged; nudgedOff.enabled = false
-        expect(ReminderPlanner.schedules(for: nudgedOff, sources: [daily]).isEmpty, "The master switch turns the check-in reminder off too")
-
         var invalid = preferences; invalid.dailyMinute = 60
         expect(!invalid.isValid && ReminderPlanner.schedules(for: invalid, sources: [daily]).isEmpty, "Invalid persisted times never schedule")
         expect(try JSONDecoder().decode(ReminderPreferences.self, from: JSONEncoder().encode(preferences)) == preferences, "Valid preferences survive persistence")

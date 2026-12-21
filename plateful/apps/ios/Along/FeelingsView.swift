@@ -146,12 +146,6 @@ struct FeelingHistory: View {
         let points = records.reversed().filter { value($0, symptom: active) != nil }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                let fourWeeks = store.fourWeekStatus
-                if case .ready(let summary) = fourWeeks {
-                    FourWeekCard(summary: summary, isExample: store.journal.hasSampleData)
-                } else {
-                    FourWeekCountdown(status: fourWeeks)
-                }
                 AppSegmentedPicker(options: [7, 30, 90].map { ($0, "\($0) days", "feelings.days.\($0)") }, selection: $period)
                 AppCard(padding: 16) {
                     VStack(alignment: .leading, spacing: 10) {

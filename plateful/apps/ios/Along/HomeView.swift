@@ -43,13 +43,7 @@ struct HomeView: View {
                 if let next = upcomingDose {
                     nextDose(next.slot, at: next.at)
                 }
-                if isToday {
-                    WeeklyCheckInCard()
-                    if case .ready(let summary) = store.fourWeekStatus {
-                        FourWeekCard(summary: summary, isExample: store.journal.hasSampleData)
-                    }
-                    FeelingShortcut()
-                }
+                if isToday { FeelingShortcut() }
                 if isToday, let medal = store.pinnedMedal { PinnedMedal(medal: medal) }
             }
             .padding(.horizontal, 20)

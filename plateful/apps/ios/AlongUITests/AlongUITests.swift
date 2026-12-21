@@ -649,36 +649,6 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("paywall")
     }
 
-    func testWeeklyCheckInSavesEachTapAndFourWeekCardKeepsItsCaveat() {
-        launchSandbox()
-        assertSetupStep("welcome")
-        tap("dev.open")
-        tap("dev.scenario.fourWeeks")
-        XCTAssertTrue(app.staticTexts["dev.sandbox.banner"].waitForExistence(timeout: 5))
-        let card = element("checkin.card")
-        XCTAssertTrue(card.waitForExistence(timeout: 10), "This week's check-in is due")
-        reveal(card)
-        capture("today-weekly-check-in")
-        for _ in 0..<3 { tap("checkin.rating.3") }
-        XCTAssertTrue(element("checkin.saved").waitForExistence(timeout: 5), "Three taps finish the check-in")
-        capture("today-weekly-check-in-saved")
-        XCTAssertTrue(card.waitForNonExistence(timeout: 6), "An answered week has no card")
-
-        let summary = app.buttons["fourweek.card"]
-        reveal(summary)
-        XCTAssertTrue(element("fourweek.example").exists, "Example data is labelled")
-        capture("today-four-week-card")
-        summary.tap()
-        let caveat = element("fourweek.caveat")
-        XCTAssertTrue(caveat.waitForExistence(timeout: 5))
-        XCTAssertTrue(caveat.label.contains("isn’t a measure of whether a peptide works"))
-        XCTAssertTrue(app.buttons["fourweek.share"].waitForExistence(timeout: 5), "The summary can be shared as an image")
-        capture("four-week-summary")
-        reveal(caveat)
-        capture("four-week-summary-caveat")
-        tap("fourweek.done")
-    }
-
     func testFullSetupStopsAtPaywallAndCanOpenExplicitDesignPreview() {
         launchSandbox()
         advanceThroughSetup()

@@ -26,16 +26,6 @@ Deviations: the goal → measure mapping and the Skin and Pain measures landed h
 
 Verified: `scripts/check.sh` passed (443 domain checks, 196 vault, 273 protocol, 31 transfer, 54 billing, 73 reminder, backups, day identity). Debug simulator build passed. 16 onboarding UI tests passed on iPhone 18 Pro: the full route to the paywall and preview, per-peptide schedules, goals choosing baseline questions, deferring a peptide, resume, retired steps, age check, search, large text and dark mode, the screen-by-screen screenshots, sign-in, restore, and purchase/restore never unlocking the app. Two needed fixes on the way: the Vault tour covered Today after setup (fixed in the app), and one test expected the first week to skip the account step (fixed in the test). The rest of the UI suite was not run for this phase.
 
-### Phase 3: weekly check-ins and the 4-week card, 21 December 2026
-
-Today shows a quick check-in card once a week (Monday to Sunday) until it's answered or dismissed with "Not this week"; each tap saves immediately, so three measures take three taps. If setup's baseline was skipped, the first check-in becomes the baseline and is labelled "Your first check-in". Skipping goals still asks about energy and mood. An optional "Weekly check-in" reminder sits under Reminders: one repeating notification that always fits within the 64-notification budget and goes away with the master switch.
-
-The 4-week summary (`FourWeekSummary`, pure and deterministic) unlocks with a baseline, at least two later check-ins, and one of them at least 21 days after the baseline. Until then Progress → check-ins shows a countdown. It reports the baseline rating and the average over the last 4 weeks per measure, with counts, a per-week chart where missed weeks are gaps (never zeros), doses logged and scheduled per real peptide, a note when peptides overlap, and the caveat "Based on N of your check-ins. Many things affect how you feel, so this isn’t a measure of whether a peptide works." Pain's sentence explains that lower means less pain. No sentence says better, worse or improved. It can be shared as an image that carries the same caveat. Dev Lab has a "4-week summary" sandbox of fictional check-ins, labelled "Example data".
-
-Not yet: the summary isn't gated to Along Plus (Phase 4). "Not this week" is remembered per device, not per account.
-
-Verified: `scripts/check.sh` passed (473 domain checks including 30 for check-ins and the summary: averages, pain direction, missing weeks, unlock rule, overlap, caveat, record order; 80 reminder checks). Debug simulator build passed. UI test `testWeeklyCheckInSavesEachTapAndFourWeekCardKeepsItsCaveat` passed on iPhone 18 Pro, along with a rerun of the full-setup test; the share sheet itself was not opened.
-
 ## Returning accounts, 13 December 2026
 
 People can sign in from Welcome, the account step, Profile and the membership screen in a configured build. Returning email sign-in keeps its inputs separate from account creation at checkout. In builds without account configuration, Sign in is a disabled placeholder. Welcome and the account step offer Restore backup separately. Profile keeps Backup & restore in Your data.
