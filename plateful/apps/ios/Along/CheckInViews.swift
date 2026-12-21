@@ -5,7 +5,7 @@ extension JournalStore {
     var checkInMeasures: [FeelingEntry.Measure] { WeeklyCheckIn.measures(for: journal) }
     var fourWeekStatus: FourWeekSummary.Status {
         FourWeekSummary.status(feelings: journal.feelings ?? [], measures: checkInMeasures,
-                               peptides: journal.protocolPeptides, logs: journal.protocolLogs,
+                               peptides: scheduledPeptides, logs: journal.protocolLogs,
                                today: todayKey, now: max(referenceDate, .now), includeSamples: journal.hasSampleData)
     }
 }
@@ -134,23 +134,31 @@ struct WeeklyCheckInCard: View {
 struct FourWeekCard: View {
     let summary: FourWeekSummary
     var isExample = false
+    /// The summary is part of Along Plus. Locked, the card says it's ready and opens the paywall.
+    var locked = false
     @State private var showing = false
+    @State private var showPlus = false
 
     var body: some View {
-        Button { showing = true } label: {
+        Button { if locked { showPlus = true } else { showing = true } } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     AppSectionTitle(title: "Your 4 weeks")
                     if isExample { ExampleBadge() }
                 }
-                if let line = summary.lines.first(where: { $0.average != nil }) ?? summary.lines.first {
+                if locked {
+                    Text("Your 4-week summary is ready. It compares your check-ins from before you started with the last 4 weeks.")
+                        .font(.subheadline).foregroundStyle(Daybook.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let line = summary.lines.first(where: { $0.average != nil }) ?? summary.lines.first {
                     Text(FourWeekSummary.sentence(for: line))
                         .font(.subheadline).foregroundStyle(Daybook.ink)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
-                    Text("See your summary").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                    Text(locked ? "See it with Along Plus" : "See your summary").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
                 }
@@ -163,6 +171,7 @@ struct FourWeekCard: View {
         .buttonStyle(SetupPressStyle())
         .accessibilityIdentifier("fourweek.card")
         .sheet(isPresented: $showing) { FourWeekSummaryView(summary: summary, isExample: isExample).alongSheet() }
+        .sheet(isPresented: $showPlus) { MembershipView(canClose: true) }
     }
 }
 

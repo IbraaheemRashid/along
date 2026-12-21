@@ -120,11 +120,16 @@ final class BillingStore {
             guard groupIDs.count == 1 else { throw BillingFailure.unsupportedProduct }
             guard generation == catalogGeneration else { return }
             storeProducts = Dictionary(uniqueKeysWithValues: fetched.map { ($0.id, $0) })
-            products = BillingPlan.allCases.compactMap { plan in
-                guard let product = storeProducts[config.productID(for: plan)] else { return nil }
-                return BillingProduct(plan: plan, productID: product.id, displayName: product.displayName,
-                                      displayPrice: product.displayPrice)
+            var loaded: [BillingProduct] = []
+            for plan in BillingPlan.allCases {
+                guard let product = storeProducts[config.productID(for: plan)] else { continue }
+                let eligible = await product.subscription?.isEligibleForIntroOffer ?? false
+                loaded.append(BillingProduct(plan: plan, productID: product.id, displayName: product.displayName,
+                                             displayPrice: product.displayPrice,
+                                             trialDays: BillingPolicy.trialDays(for: Self.introOffer(of: product), plan: plan, eligible: eligible)))
             }
+            guard generation == catalogGeneration else { return }
+            products = loaded
             catalogState = .ready
         } catch {
             guard generation == catalogGeneration else { return }
@@ -251,14 +256,28 @@ final class BillingStore {
               subscription.subscriptionPeriod.unit == (plan == .annual ? .year : .month) else {
             throw BillingFailure.unsupportedProduct
         }
-        // A free trial must not silently appear for an eligible customer. No intro offer of any kind.
-        guard subscription.introductoryOffer == nil else { throw BillingFailure.trialConfigured }
+        // Only the yearly plan's 7-day free trial is allowed; nothing else may appear silently.
+        guard BillingPolicy.accepts(Self.introOffer(of: product), for: plan) else { throw BillingFailure.trialConfigured }
         guard !subscription.promotionalOffers.contains(where: { $0.paymentMode == .freeTrial }) else {
             throw BillingFailure.trialConfigured
         }
         if #available(iOS 18.0, *), subscription.winBackOffers.contains(where: { $0.paymentMode == .freeTrial }) {
             throw BillingFailure.trialConfigured
         }
+    }
+
+    private static func introOffer(of product: Product) -> BillingPolicy.IntroOffer? {
+        guard let offer = product.subscription?.introductoryOffer else { return nil }
+        let unitDays: Int
+        switch offer.period.unit {
+        case .day: unitDays = 1
+        case .week: unitDays = 7
+        case .month: unitDays = 30
+        case .year: unitDays = 365
+        @unknown default: unitDays = 0
+        }
+        return BillingPolicy.IntroOffer(isFreeTrial: offer.paymentMode == .freeTrial,
+                                        periodDays: unitDays * offer.period.value, periodCount: offer.periodCount)
     }
 
     private func receive(_ result: VerificationResult<Transaction>) async {

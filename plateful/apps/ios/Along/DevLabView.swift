@@ -33,7 +33,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
         switch self {
         case .fresh: "Fresh onboarding"
         case .resume: "Resume setup halfway"
-        case .paywall: "No-trial paywall"
+        case .paywall: "Along Plus paywall"
         case .empty: "Empty protocol"
         case .sample: "Sample protocol"
         case .sparse: "Sparse dose history"

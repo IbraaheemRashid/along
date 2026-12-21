@@ -70,7 +70,7 @@ struct MembershipPlans: View {
             price: price ?? "—",
             period: "/ year",
             monthlyEquivalent: Self.monthlyEquivalent(forAnnualDisplayPrice: price),
-            detail: "Billed once a year",
+            detail: billing.product(for: .annual)?.trialDays.map { "\($0) days free, then billed yearly" } ?? "Billed once a year",
             badge: "BEST VALUE"
         )
     }
@@ -278,9 +278,12 @@ struct MembershipDisclosure: View {
     var plan: OnboardingPlan
     var body: some View {
         Text(
-            billing.product(for: plan.billingPlan).map {
-                "\($0.displayPrice) is charged to your Apple Account at confirmation of purchase and renews every \($0.plan.periodLabel) unless cancelled at least 24 hours before the end of the current period. No free trial. Manage or cancel anytime in your App Store subscription settings."
-            } ?? "App Store prices appear when plans are available. Payment is charged to your Apple Account at confirmation of purchase and renews automatically unless cancelled at least 24 hours before the end of the current period. No free trial. Manage or cancel anytime in your App Store subscription settings."
+            billing.product(for: plan.billingPlan).map { product in
+                if let days = product.trialDays {
+                    return "Free for \(days) days, then \(product.displayPrice) a \(product.plan.periodLabel), charged to your Apple Account when the trial ends. Renews every \(product.plan.periodLabel) unless cancelled at least 24 hours before the trial or current period ends. Manage or cancel anytime in your App Store subscription settings."
+                }
+                return "\(product.displayPrice) is charged to your Apple Account at confirmation of purchase and renews every \(product.plan.periodLabel) unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in your App Store subscription settings."
+            } ?? "App Store prices appear when plans are available. Payment is charged to your Apple Account at confirmation of purchase and renews automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in your App Store subscription settings."
         )
             .font(.footnote)
             .foregroundStyle(Daybook.muted)

@@ -82,6 +82,7 @@ struct MembershipView: View {
 
     private var subscribeTitle: String {
         if billing.isBusy { return "Please wait…" }
+        if let product = billing.product(for: plan.billingPlan), let days = product.trialDays { return "Start \(days)-day free trial" }
         if let product = billing.product(for: plan.billingPlan) { return "Subscribe for \(product.priceWithPeriod)" }
         return "Purchases unavailable"
     }
@@ -140,7 +141,8 @@ struct MembershipView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !billing.isEntitled {
                     VStack(spacing: 8) {
-                        Text("No free trial · Cancel anytime in App Store settings")
+                        Text(billing.product(for: plan.billingPlan)?.trialDays.map { "\($0) days free, then billed yearly · Cancel anytime" }
+                             ?? "Cancel anytime in App Store settings")
                             .font(.caption)
                             .foregroundStyle(Daybook.muted)
                             .multilineTextAlignment(.center)
@@ -170,7 +172,7 @@ struct MembershipView: View {
                     }
                 }
             }
-            .navigationTitle("Along membership")
+            .navigationTitle("Along Plus")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { if canClose { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } } }
             .sheet(isPresented: $backup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
@@ -182,13 +184,13 @@ struct MembershipView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(billing.isEntitled ? "Your protocol stays organised." : "Keep your protocol organised.")
+                Text(billing.isEntitled ? "Along Plus is on." : "Keep everything in one place")
                     .setupTitleFont()
                     .foregroundStyle(Daybook.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if !billing.isEntitled {
-                    Text("One place for every peptide, dose, reminder and note.")
+                    Text("Along is free for one peptide. Plus adds everything else, and nothing you've saved is ever deleted.")
                         .font(.subheadline)
                         .foregroundStyle(Daybook.muted)
                         .lineSpacing(2)
@@ -212,10 +214,10 @@ struct MembershipView: View {
                     .background(Daybook.sage, in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(billing.isTestPurchase ? "Test membership active" : "Membership active")
+                    Text(billing.isTestPurchase ? "Test Along Plus active" : "Along Plus active")
                         .font(.headline)
                         .foregroundStyle(Daybook.ink)
-                    Text("Dose logging, reminders and progress are included. Manage renewal or cancellation with the App Store.")
+                    Text("Every peptide, your 4-week summary, backups, export, vials and site history are included. Manage renewal or cancellation with the App Store.")
                         .font(.subheadline)
                         .foregroundStyle(Daybook.muted)
                         .lineSpacing(2)
@@ -228,23 +230,10 @@ struct MembershipView: View {
     private var benefitsCard: some View {
         AppCard(padding: 18) {
             VStack(alignment: .leading, spacing: 14) {
-                benefitRow(
-                    symbol: "calendar.badge.clock",
-                    title: "Protocol & reminders",
-                    detail: "One-tap dose logs on your own schedule with per-peptide reminders."
-                )
-                Divider().overlay(Daybook.edge)
-                benefitRow(
-                    symbol: "mappin.and.ellipse",
-                    title: "3D pin-site history & manual Vault",
-                    detail: "Review recorded injection spots and keep your own vial and bac water log."
-                )
-                Divider().overlay(Daybook.edge)
-                benefitRow(
-                    symbol: "lock.shield",
-                    title: "Private local export anytime",
-                    detail: "Your records stay on this iPhone with plain-text export and backups whenever you want."
-                )
+                ForEach(Array(AlongPlus.Feature.allCases.enumerated()), id: \.offset) { index, feature in
+                    if index > 0 { Divider().overlay(Daybook.edge) }
+                    benefitRow(symbol: feature.symbol, title: feature.title, detail: feature.detail)
+                }
             }
         }
     }

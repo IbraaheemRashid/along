@@ -178,9 +178,10 @@ enum AlongWidgetStore {
 
 #if !WIDGET_EXTENSION
 extension AlongWidgetSnapshot {
-    static func build(from journal: Journal, referenceDate: Date = .now, timeZone: TimeZone = .current) -> AlongWidgetSnapshot {
+    static func build(from journal: Journal, referenceDate: Date = .now, timeZone: TimeZone = .current,
+                      hasPlus: Bool = true) -> AlongWidgetSnapshot {
         let dayKey = DayIdentity.key(for: referenceDate, timeZone: timeZone) ?? ""
-        let peptides = journal.protocolPeptides
+        let peptides = AlongPlus.scheduled(journal.protocolPeptides, hasPlus: hasPlus, today: dayKey)
         let logs = journal.protocolLogs
 
         let todaySlots = dayKey.isEmpty
@@ -242,8 +243,8 @@ extension AlongWidgetSnapshot {
 }
 
 extension AlongWidgetStore {
-    static func sync(journal: Journal, referenceDate: Date = .now, timeZone: TimeZone = .current) {
-        let snapshot = AlongWidgetSnapshot.build(from: journal, referenceDate: referenceDate, timeZone: timeZone)
+    static func sync(journal: Journal, referenceDate: Date = .now, timeZone: TimeZone = .current, hasPlus: Bool = true) {
+        let snapshot = AlongWidgetSnapshot.build(from: journal, referenceDate: referenceDate, timeZone: timeZone, hasPlus: hasPlus)
         saveAsync(snapshot)
     }
 }

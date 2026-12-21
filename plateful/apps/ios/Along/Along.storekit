@@ -62,7 +62,7 @@
       "localizations" : [
 
       ],
-      "name" : "Along Membership",
+      "name" : "Along Plus",
       "subscriptions" : [
         {
           "adHocOffers" : [
@@ -75,11 +75,16 @@
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "6500000001",
-          "introductoryOffer" : null,
+          "introductoryOffer" : {
+            "internalID" : "6500000003",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1W"
+          },
           "localizations" : [
             {
-              "description" : "Yearly Along membership. No free trial.",
-              "displayName" : "Along Yearly",
+              "description" : "Along Plus, yearly. 7-day free trial for new subscribers.",
+              "displayName" : "Along Plus Yearly",
               "locale" : "en_US"
             }
           ],
@@ -106,8 +111,8 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Monthly Along membership. No free trial.",
-              "displayName" : "Along Monthly",
+              "description" : "Along Plus, monthly.",
+              "displayName" : "Along Plus Monthly",
               "locale" : "en_US"
             }
           ],

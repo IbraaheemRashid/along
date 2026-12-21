@@ -78,10 +78,11 @@ export const legalDocuments = {
         ],
       },
       {
-        heading: '3. Auto-renewing membership (no free trial)',
+        heading: '3. Free plan and Along Plus',
         paragraphs: [
-          'Access to the full Along iPhone app requires an active auto-renewing yearly or monthly membership purchased through the Apple App Store. Along does not offer a free trial.',
-          'Payment is charged to your Apple Account at confirmation of purchase. Your membership renews automatically at the same interval unless you cancel at least 24 hours before the end of the current billing period in your iPhone Settings → Apple Account → Subscriptions. Billing, cancellation, and refund requests are handled directly by Apple under App Store policies.',
+          'Along is free to use with one active peptide. Along Plus is an optional auto-renewing yearly or monthly subscription purchased through the Apple App Store. It adds more peptides, the 4-week summary, backups, CSV export, vials and injection site history. Without Along Plus, extra peptides are paused, never deleted.',
+          'The yearly plan may include a 7-day free trial for new subscribers when the App Store offers one. Unless you cancel at least 24 hours before the trial ends, it becomes a paid yearly subscription. The monthly plan has no free trial.',
+          'Payment is charged to your Apple Account at confirmation of purchase, or when a free trial ends. Your membership renews automatically at the same interval unless you cancel at least 24 hours before the end of the current billing period in your iPhone Settings → Apple Account → Subscriptions. Billing, cancellation, and refund requests are handled directly by Apple under App Store policies.',
         ],
       },
       {

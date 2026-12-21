@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var sheet: DoseSheet.Mode?
     @State private var addPeptide: PeptideEditor.Mode?
     @State private var showProfile = false
+    @State private var showPlus = false
     @State private var reviewPromptTask: Task<Void, Never>?
 
     private var today: String { store.todayKey }
@@ -24,7 +25,7 @@ struct HomeView: View {
     private var isFuture: Bool { day > today }
     private var adherence: ProtocolAdherence {
         ProtocolAdherence(
-            peptides: store.journal.protocolPeptides,
+            peptides: store.scheduledPeptides,
             logs: store.journal.protocolLogs,
             todayKey: today
         )
@@ -40,13 +41,14 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.muted)
                 }
                 dosesSection
+                if isToday && !store.planPausedIDs.isEmpty { planPausedRow }
                 if let next = upcomingDose {
                     nextDose(next.slot, at: next.at)
                 }
                 if isToday {
                     WeeklyCheckInCard()
                     if case .ready(let summary) = store.fourWeekStatus {
-                        FourWeekCard(summary: summary, isExample: store.journal.hasSampleData)
+                        FourWeekCard(summary: summary, isExample: store.journal.hasSampleData, locked: !store.showsPlusFeatures)
                     }
                     FeelingShortcut()
                 }
@@ -60,6 +62,7 @@ struct HomeView: View {
         .sheet(item: $sheet) { DoseSheet(mode: $0) }
         .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }
         .sheet(isPresented: $showProfile) { SettingsView().alongSheet() }
+        .sheet(isPresented: $showPlus) { MembershipView(canClose: true) }
         .sensoryFeedback(.success, trigger: feedback)
         .onChange(of: store.todayKey) { _, _ in selectedDay = nil }
         .onChange(of: store.homeTodayRequest) { _, _ in selectedDay = nil }
@@ -67,10 +70,33 @@ struct HomeView: View {
         .onDisappear { reviewPromptTask?.cancel() }
     }
 
+    /// Extras the free plan pauses. They're kept; Plus resumes them.
+    private var planPausedRow: some View {
+        let names = store.journal.protocolPeptides.filter { store.planPausedIDs.contains($0.id) }.map(\.name)
+        return Button { showPlus = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "pause.circle").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                Text("\(FourWeekSummary.list(names)) · \(AlongPlus.pausedLabel)")
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(Daybook.cobalt)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .daybookCard(fill: Daybook.surface, raised: false, radius: 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier("today.plus-paused")
+    }
+
     /// The next dose is only shown once today has nothing left to answer.
     private var upcomingDose: (slot: DoseSlot, at: Date)? {
         guard isToday, scheduled.allSatisfy({ $0.log != nil }),
-              let next = ProtocolSchedule.nextDose(after: max(store.referenceDate, .now), peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs),
+              let next = ProtocolSchedule.nextDose(after: max(store.referenceDate, .now), peptides: store.scheduledPeptides, logs: store.journal.protocolLogs),
               next.slot.dayKey > today else { return nil }
         return next
     }
@@ -188,7 +214,7 @@ struct HomeView: View {
                     dayOffCard
                 }
 
-                if isToday && store.journal.protocolPeptides.contains(where: { !$0.isPaused && $0.schedule.kind == .unscheduled }) {
+                if isToday && store.scheduledPeptides.contains(where: { !$0.isPaused && $0.schedule.kind == .unscheduled }) {
                     Button { store.selectedTab = 1 } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "calendar.badge.plus")

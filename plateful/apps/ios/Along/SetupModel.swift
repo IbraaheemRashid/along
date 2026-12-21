@@ -774,6 +774,24 @@ struct SetupDraft: Codable, Equatable {
         return hasScheduledPeptides ? "Reminders at your scheduled times" : "Reminders start when you add a schedule"
     }
 
+    /// "Your first week: 2 peptides, reminders at 8:00 and 9:00." Shown on the paywall.
+    var firstWeekSummary: String {
+        let count = compounds.count
+        var text = "Your first week: " + (count == 0 ? "no peptides yet" : "\(count) \(count == 1 ? "peptide" : "peptides")")
+        let times = Set(compounds.flatMap { name -> [DoseTime] in
+            let schedule = schedule(for: name)
+            return schedule.kind == .unscheduled ? [] : schedule.sortedTimes
+        }).sorted()
+        if remindersRequested == true, !times.isEmpty {
+            let words = times.map(\.text)
+            text += ", reminders at " + (words.count == 1 ? words[0] : words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1])
+        }
+        return text + "."
+    }
+
+    /// Peptides the free plan pauses after setup: everything after the first one.
+    var pausedOnFreePlan: [String] { Array(compounds.dropFirst(AlongPlus.freeActivePeptides)) }
+
     var primaryGoal: SetupGoal? { SetupGoal.allCases.first { goals.contains($0) } }
 
     var doseTime: Date {

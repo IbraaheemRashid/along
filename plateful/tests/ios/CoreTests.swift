@@ -982,6 +982,60 @@ import Foundation
             expect(deterministic == summary([baseline] + weeks, today: "2026-11-30", peptides: [bpc, tirz], logs: logs),
                    "The summary doesn't depend on record order")
         }
+        do {
+            // Free plan and Along Plus: extras are paused when read, never stored or deleted.
+            let eight = DoseTime(hour: 8, minute: 0)
+            let first = TrackedPeptide(name: "BPC-157", schedule: .daily(at: eight), startKey: "2026-12-01")
+            let second = TrackedPeptide(name: "Tirzepatide", schedule: .on([1], at: DoseTime(hour: 9, minute: 0)), startKey: "2026-12-01")
+            var userPaused = TrackedPeptide(name: "GHK-Cu", schedule: .daily(at: eight), startKey: "2026-12-01"); userPaused.isPaused = true
+            let sample = TrackedPeptide(name: "Sample", schedule: .daily(at: eight), startKey: "2026-12-01", isSample: true)
+            let all = [first, second, userPaused, sample]
+            expect(AlongPlus.pausedForPlan(all, hasPlus: true).isEmpty, "Plus pauses nothing")
+            expect(AlongPlus.pausedForPlan(all, hasPlus: false) == [second.id], "Free keeps the first active peptide; only real extras are paused")
+            expect(AlongPlus.pausedForPlan([userPaused, second], hasPlus: false).isEmpty, "A peptide the person paused doesn't use the free slot")
+            expect(AlongPlus.canAddActivePeptide([], hasPlus: false) && !AlongPlus.canAddActivePeptide([first], hasPlus: false)
+                   && AlongPlus.canAddActivePeptide([first], hasPlus: true) && AlongPlus.canAddActivePeptide([userPaused, sample], hasPlus: false),
+                   "Free allows one active peptide; Plus allows more")
+            let planned = AlongPlus.scheduled(all, hasPlus: false, today: "2026-12-21")
+            let plannedSecond = planned.first { $0.id == second.id }!
+            expect(ProtocolSchedule.isDue(plannedSecond, on: "2026-12-13") && !ProtocolSchedule.isDue(plannedSecond, on: "2026-12-27"),
+                   "A plan-paused peptide keeps its past schedule and is paused from today on")
+            expect(ProtocolSchedule.isDue(planned[0], on: "2026-12-21") && planned.map(\.id) == all.map(\.id)
+                   && AlongPlus.scheduled(all, hasPlus: true, today: "2026-12-21") == all, "Everything else is untouched")
+
+            let store = JournalStore(directory: testRoot.appendingPathComponent("plus-gating"), arguments: [], clearCredentials: {})
+            store.referenceDate = ISO8601DateFormatter().date(from: "2026-12-21T06:00:00Z")!
+            store.journal.peptides = [first, second]
+            store.journal.doseLogs = [DoseLog(peptideID: second.id, dayKey: "2026-12-13", scheduledTime: DoseTime(hour: 9, minute: 0),
+                                              takenAt: ISO8601DateFormatter().date(from: "2026-12-13T09:00:00Z")!)]
+            expect(store.persist(), "Fixture saves")
+            store.hasPlus = true
+            let withPlus = store.reminderSources.count
+            store.hasPlus = false
+            expect(withPlus == 2 && store.reminderSources.count == 1 && store.reminderSources[0].name == "BPC-157",
+                   "When Plus ends, extra peptides stop reminding")
+            expect(store.planPausedIDs == [second.id] && !store.canAddActivePeptide, "Store reports the paused extra and blocks a new active peptide")
+            expect(store.journal.protocolPeptides == [first, second] && store.journal.protocolPeptides.allSatisfy { !$0.isPaused }
+                   && store.journal.protocolLogs.count == 1, "Nothing is deleted or rewritten when Plus ends")
+            expect(store.slots(on: "2026-12-27").allSatisfy { $0.peptide.id == first.id }
+                   && store.slots(on: "2026-12-13").contains { $0.peptide.id == second.id && $0.isTaken }, "Past doses stay; future slots skip the extra")
+            let reopened = JournalStore(directory: store.storageDirectory, arguments: [], clearCredentials: {})
+            expect(reopened.journal.protocolPeptides == [first, second], "The saved file never records the plan pause")
+            store.hasPlus = true
+            expect(store.planPausedIDs.isEmpty && store.reminderSources.count == 2, "Restoring Plus resumes every peptide")
+
+            var paywallDraft = SetupDraft()
+            paywallDraft.compounds = ["BPC-157", "Tirzepatide"]
+            paywallDraft.peptideSchedules = ["BPC-157": .daily(at: eight), "Tirzepatide": .on([1], at: DoseTime(hour: 9, minute: 0))]
+            paywallDraft.remindersRequested = true
+            expect(paywallDraft.firstWeekSummary == "Your first week: 2 peptides, reminders at \(eight.text) and \(DoseTime(hour: 9, minute: 0).text).",
+                   "The paywall describes the person's own setup")
+            expect(paywallDraft.pausedOnFreePlan == ["Tirzepatide"], "The paywall names the peptides the free plan pauses")
+            paywallDraft.remindersRequested = false
+            expect(paywallDraft.firstWeekSummary == "Your first week: 2 peptides.", "No reminder times when reminders are off")
+            expect(SetupDraft().firstWeekSummary == "Your first week: no peptides yet." && SetupDraft().pausedOnFreePlan.isEmpty,
+                   "An empty setup pauses nothing")
+        }
         for retired in [SetupStep.source, .showcase, .weight, .target, .commitment, .obstacles, .trust, .shelf, .plan,
                         .motivation, .focus, .horizon, .frequency, .doseTime] {
             expect(SetupDraft.retiredSteps.contains(retired), "\(retired.rawValue) is retired")
