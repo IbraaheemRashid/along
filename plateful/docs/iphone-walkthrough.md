@@ -12,13 +12,23 @@ Choose **Set up my tracker** for the short route. Confirm you’re 18 or older a
 | Your peptide only | Choose **Set my schedule later**. You can still record a previous injection. The plan has no due time. |
 | You’ll add a peptide later | **Add a peptide later** opens the empty plan. Once you enter Today, **Add a peptide** starts the first entry. |
 
+<img src="screenshots/walkthrough/setup-plan.png" width="270" alt="The setup plan showing the schedule before checkout">
+
 ## 2. Record today’s dose
 
 Tap the circle beside a scheduled peptide to mark it taken. Today shows the time you recorded it. Tap the same circle again to undo. Tap the row when you want to record a skip or add a time, an amount, a site or a note. You can save an entry with those optional details blank. When you log an extra dose and track multiple peptides, choose which one it belongs to.
 
+| Today | Optional injection site |
+| --- | --- |
+| <img src="screenshots/walkthrough/today-fresh.png" width="250" alt="Today showing the scheduled entries and the next dose"> | <img src="screenshots/walkthrough/site-picker.png" width="250" alt="Site picker with an optional location selected"> |
+
 ## 3. Find and correct a record
 
 Open **Progress**, tap the calendar date, then the entry. Edit it and save. The calendar and history show the corrected record, including after you quit and reopen Along. If the next scheduled entry is tomorrow, tapping it on Today opens that day’s plan.
+
+| An entry opened from the calendar | Upcoming day |
+| --- | --- |
+| <img src="screenshots/walkthrough/calendar-corrected-dose.png" width="250" alt="A calendar day showing the corrected dose"> | <img src="screenshots/walkthrough/next-planned-day.png" width="250" alt="Tomorrow’s plan opened from the next-dose card"> |
 
 ## Try the build
 

@@ -36,6 +36,7 @@ Icon (opaque):
 
 > Edit the attached original 2D Pip character into an iOS app icon for Along. Preserve the exact flat cartoon style, apricot face, small plum features, round ears and leaf sprout. Square 1024 by 1024 full-bleed warm cream background, no rounded outside corners. Large centred head and upper body with sprout fully visible and balanced generous margin, recognisable at small size. Flat colours and plum outlines. No text, letters, watermark, framing, 3D or photographic effects. Fully opaque image.
 
+
 ## Earlier 3D render set — historical reference
 
 The following records the previous assets, which are retained as source history. `PipArtwork` uses the 2D set above.

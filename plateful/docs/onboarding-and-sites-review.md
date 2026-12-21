@@ -2,7 +2,7 @@
 
 13 December 2026 · Design recommendations for testing. The production flows are unchanged.
 
-Explore the annotated screens, interactive plan example and Sites comparison
+[Explore the annotated screens, interactive plan example and Sites comparison](along-screen-review.html)
 
 ## The experience to test
 
