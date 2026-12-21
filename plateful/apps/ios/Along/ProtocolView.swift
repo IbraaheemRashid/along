@@ -7,11 +7,8 @@ struct ProtocolPeptidesView: View {
     @Environment(ReminderStore.self) private var reminders
     @Environment(\.dismiss) private var dismiss
     @State private var editor: PeptideEditor.Mode?
-    @State private var showPlus = false
 
-    private var active: [TrackedPeptide] { store.journal.activePeptides.filter { !store.planPausedIDs.contains($0.id) } }
-    /// Extras the free plan pauses. Worked out when read; nothing is changed or deleted.
-    private var planPaused: [TrackedPeptide] { store.journal.activePeptides.filter { store.planPausedIDs.contains($0.id) } }
+    private var active: [TrackedPeptide] { store.journal.activePeptides }
     private var paused: [TrackedPeptide] { store.journal.protocolPeptides.filter(\.isPaused) }
     private var isEmpty: Bool { store.journal.protocolPeptides.isEmpty }
     /// The empty card carries its own Add button, so the header never doubles it.
@@ -49,7 +46,6 @@ struct ProtocolPeptidesView: View {
                         empty
                     } else {
                         section("Active", peptides: active)
-                        planPausedSection
                         section("Paused", peptides: paused)
                     }
                 }
@@ -66,35 +62,7 @@ struct ProtocolPeptidesView: View {
                 }
             }
             .sheet(item: $editor) { PeptideEditor(mode: $0) }
-            .sheet(isPresented: $showPlus) { MembershipView(canClose: true) }
         }
-    }
-
-    @ViewBuilder private var planPausedSection: some View {
-        if !planPaused.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                AppSectionTitle(title: AlongPlus.pausedLabel, trailing: "\(planPaused.count)")
-                Button { showPlus = true } label: {
-                    Text("The free plan schedules one peptide. These are kept with all their history. Along Plus resumes them.")
-                        .font(.footnote).foregroundStyle(Daybook.muted)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .buttonStyle(.plain)
-                ForEach(planPaused) { peptide in
-                    PeptideCard(peptide: peptide, planPaused: true) { showPlus = true }
-                        .contextMenu {
-                            Button { editor = .edit(peptide) } label: { Label("Edit", systemImage: "pencil") }
-                            Button { showPlus = true } label: { Label("See Along Plus", systemImage: "sparkles") }
-                        }
-                }
-            }
-        }
-    }
-
-    /// On the free plan a second active peptide needs Plus; the paywall opens instead.
-    private func addPeptide() {
-        if store.canAddActivePeptide { editor = .add } else { showPlus = true }
     }
 
     private var header: some View {
@@ -116,7 +84,7 @@ struct ProtocolPeptidesView: View {
                 .accessibilityIdentifier("protocol.calendar")
             }
             if canAdd {
-                Button { addPeptide() } label: {
+                Button { editor = .add } label: {
                     Label("Add", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(Daybook.onCobalt)
                         .padding(.horizontal, 16).frame(minHeight: 44)
@@ -201,8 +169,6 @@ struct ProtocolPeptidesView: View {
     }
 
     private func togglePause(_ peptide: TrackedPeptide) {
-        // Resuming would make a second active peptide, which needs Plus.
-        if peptide.isPaused && !store.canAddActivePeptide { showPlus = true; return }
         var updated = peptide
         updated.isPaused.toggle()
         if store.savePeptide(updated, effectiveFrom: store.todayKey) {
@@ -226,22 +192,17 @@ struct PeptideCard: View {
     @Environment(JournalStore.self) private var store
     var peptide: TrackedPeptide
     var nextDue: String? = nil
-    var planPaused = false
     var open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 14) {
-                PeptideBadge(name: peptide.name, color: peptide.displayColor, dimmed: peptide.isPaused || planPaused)
+                PeptideBadge(name: peptide.name, color: peptide.displayColor, dimmed: peptide.isPaused)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(Daybook.ink)
                     Text([peptide.amountText ?? "Dose not set", peptide.schedule.summary].joined(separator: " · "))
                         .font(.footnote).foregroundStyle(Daybook.muted)
-                    if planPaused {
-                        Label(AlongPlus.pausedLabel, systemImage: "pause.circle")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Daybook.cobalt)
-                            .accessibilityIdentifier("protocol.plus-paused.\(peptide.name)")
-                    } else if peptide.isPaused || !peptide.schedule.times.isEmpty {
+                    if peptide.isPaused || !peptide.schedule.times.isEmpty {
                         Text(peptide.isPaused ? "Paused" : peptide.schedule.timesSummary)
                             .font(.footnote).foregroundStyle(Daybook.muted)
                     }

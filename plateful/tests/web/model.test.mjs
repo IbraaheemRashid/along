@@ -124,8 +124,7 @@ test('legal and support routes resolve via both path and hash routing and disclo
   assert.equal(routePath('home', '/along/'), '/along/');
 
   const termsText = JSON.stringify(legalDocuments.terms).toLowerCase();
-  assert.ok(termsText.includes('free to use with one active peptide') && termsText.includes('not medical advice'));
-  assert.ok(termsText.includes('7-day free trial') && termsText.includes('paused, never deleted'));
+  assert.ok(termsText.includes('no free trial') && termsText.includes('not medical advice'));
   assert.ok(termsText.includes('never deducts from a vial'));
   const eulaText = JSON.stringify(legalDocuments.eula).toLowerCase();
   assert.ok(eulaText.includes('third-party beneficiar'));

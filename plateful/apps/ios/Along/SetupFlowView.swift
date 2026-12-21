@@ -140,7 +140,7 @@ struct SetupFlowView: View {
             let primary = primaryAction
             VStack(spacing: 8) {
                 if step == .paywall && !billing.isEntitled {
-                    Text(paywallCaption)
+                    Text("No free trial · Cancel anytime in App Store settings")
                         .font(.caption)
                         .foregroundStyle(Daybook.muted)
                         .multilineTextAlignment(.center)
@@ -251,11 +251,6 @@ struct SetupFlowView: View {
             SetupTextButton(title: "Not now", identifier: "setup.reminders.skip") {
                 saveReminderChoice(enabled: false)
             }.disabled(requestingReminders)
-        case .paywall where !billing.isEntitled:
-            SetupTextButton(title: "Continue free", identifier: "setup.continue-free") {
-                Task { await completeSetup(paid: false) }
-            }
-            .disabled(billing.isBusy || auth.isBusy || completingPurchase)
         default:
             EmptyView()
         }
@@ -702,25 +697,23 @@ struct SetupFlowView: View {
         SetupScrollPage {
             SetupHeading(
                 title: "Keep everything in one place",
-                subtitle: "Along is free for one peptide. Along Plus keeps your whole protocol together."
+                subtitle: draft.weeklyQuestion != nil
+                    ? "Schedule, lot-aware Vault and your weekly question in one place."
+                    : "Doses, lots and history together — without a second inventory app."
             )
             paywallProtocolPreview.padding(.top, SetupSpacing.section)
-            VStack(alignment: .leading, spacing: 14) {
-                Text("ALONG PLUS")
-                    .font(.system(size: 11, weight: .bold)).tracking(1.1).foregroundStyle(Daybook.ink)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(AlongPlus.Feature.allCases, id: \.self) { feature in
-                    benefit(feature.symbol, feature.title, feature.detail)
+            VStack(alignment: .leading, spacing: 12) {
+                benefit("checkmark.circle.fill", "One-tap dose log for \(draft.compounds.isEmpty ? "every peptide" : draft.compounds.prefix(2).joined(separator: " and "))")
+                benefit("archivebox.fill", "Lot-aware Vault — find which vial a dose came from")
+                benefit("bell.badge.fill", draft.remindersRequested == true ? draft.reminderSummary : "Optional reminders for each scheduled dose")
+                if draft.hasChosenTarget && draft.steps.contains(.target) {
+                    benefit("chart.xyaxis.line", "Track your goal of \(draft.formattedWeight(draft.targetKg))")
+                } else {
+                    benefit("mappin.and.ellipse", "3D site history alongside your dose records")
                 }
             }.padding(.top, 20)
             MembershipPlans(selection: binding(\.plan), identifierPrefix: "setup.plan", showDebugExamples: true)
                 .padding(.top, 22)
-            if !draft.pausedOnFreePlan.isEmpty {
-                SetupNote(text: "On the free plan, \(FourWeekSummary.list(draft.pausedOnFreePlan)) \(draft.pausedOnFreePlan.count == 1 ? "is" : "are") paused, not deleted. Upgrade any time to resume \(draft.pausedOnFreePlan.count == 1 ? "it" : "them").",
-                          symbol: "pause.circle")
-                    .padding(.top, 16)
-                    .accessibilityIdentifier("setup.paywall.free-note")
-            }
             if let notice = billingNotice {
                 Text(notice).font(.footnote).foregroundStyle(SetupTheme.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 14)
                     .accessibilityIdentifier("setup.billing-notice")
@@ -750,9 +743,8 @@ struct SetupFlowView: View {
     private var paywallProtocolPreview: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 8) {
-                Text(draft.firstWeekSummary)
+                Text("Your first week")
                     .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Daybook.ink)
                 Spacer(minLength: 0)
             }
@@ -777,6 +769,16 @@ struct SetupFlowView: View {
                     .foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            HStack(spacing: 6) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Daybook.cobalt)
+                    .accessibilityHidden(true)
+                Text((draft.asksForSchedule ? draft.frequency?.title : nil) ?? "Set your schedule anytime in the Protocol tab")
+                    .font(.caption)
+                    .foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -784,24 +786,11 @@ struct SetupFlowView: View {
         .accessibilityIdentifier("setup.paywall.preview")
     }
 
-    private func benefit(_ symbol: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+    private func benefit(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
             Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Daybook.cobalt).frame(width: 24)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
-                Text(detail).font(.footnote).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
-            }
+            Text(text).font(.subheadline).foregroundStyle(Daybook.ink).fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Trial wording appears only when StoreKit reports a trial this person can use.
-    private var paywallCaption: String {
-        if let product = billing.product(for: draft.plan.billingPlan), let days = product.trialDays {
-            return "\(days) days free, then \(product.priceWithPeriod) · Cancel anytime"
-        }
-        return "Cancel anytime in App Store settings"
     }
 
     private var billingNotice: String? {
@@ -826,9 +815,7 @@ struct SetupFlowView: View {
         }
         if billing.isBusy || auth.isBusy { return FooterAction(title: "Please wait…", enabled: false) {} }
         let title: String
-        if let product = billing.product(for: draft.plan.billingPlan), let days = product.trialDays {
-            title = "Start \(days)-day free trial"
-        } else if let product = billing.product(for: draft.plan.billingPlan) {
+        if let product = billing.product(for: draft.plan.billingPlan) {
             title = "Subscribe for \(product.priceWithPeriod)"
         } else if billing.isConfigured {
             title = "Subscribe to Along"
@@ -862,11 +849,7 @@ struct SetupFlowView: View {
         destination.setup.step = .paywall
     }
 
-    private func completePaidSetup() async { await completeSetup(paid: true) }
-
-    /// Paid or free, setup finishes the same way: the account link is best effort and
-    /// the person lands on Today. Without Plus, extra peptides are paused when read.
-    private func completeSetup(paid: Bool) async {
+    private func completePaidSetup() async {
         guard !completingPurchase else { return }
         completingPurchase = true
         defer { completingPurchase = false }
@@ -875,8 +858,8 @@ struct SetupFlowView: View {
         let submitted = source.setup
         var destination = source
 
-        // Best-effort account link — never bounce back to Account or strand
-        // someone on the paywall.
+        // Best-effort account link after purchase — never bounce back to Account
+        // or strand someone on the paywall once membership is confirmed.
         if auth.user?.id == nil && auth.isConfigured {
             _ = await auth.ensureSignedInAfterPurchase(email: submitted.accountEmail)
         }

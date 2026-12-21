@@ -4,7 +4,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 cd "$(dirname "$0")/.."
 mkdir -p .build/ModuleCache
 backup_sources=(
-  apps/ios/Along/{Models,JournalInsights,DayIdentity,OnboardingModel,SetupModel,ProtocolModel,PlusModel}.swift
+  apps/ios/Along/{Models,JournalInsights,DayIdentity,OnboardingModel,SetupModel,ProtocolModel}.swift
   apps/ios/Along/{VaultModel,VaultSamples,InjectionSpot,PipProgression,JournalBackup}.swift
 )
 compile_backup() {

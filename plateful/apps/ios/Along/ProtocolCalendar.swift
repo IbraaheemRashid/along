@@ -8,7 +8,7 @@ struct ProtocolCalendar: View {
     @State private var day: String?
     @State private var edit: BreakEdit?
 
-    private var peptides: [TrackedPeptide] { store.scheduledPeptides }
+    private var peptides: [TrackedPeptide] { store.journal.protocolPeptides }
     private var focused: [TrackedPeptide] { peptides.filter { filter == nil || filter == $0.id } }
     private var breaks: [BreakEdit] {
         focused.flatMap { peptide in

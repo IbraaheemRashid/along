@@ -57,7 +57,7 @@ extension JournalStore {
                 answers[log.peptideID, default: [:]][log.dayKey, default: []].insert(time.minutes)
             }
         }
-        return scheduledPeptides.compactMap { peptide in
+        return journal.protocolPeptides.compactMap { peptide in
             guard var source = peptide.reminderSource else { return nil }
             source.id = "\(reminderProfile)_\(source.id)"
             source.answeredMinutes = answers[peptide.id] ?? [:]

@@ -39,12 +39,6 @@ struct VaultView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if !store.showsPlusFeatures {
-                        DaybookTitle(title: "Vault", motif: .book, titleID: "vault.title", showMotif: false).padding(.top, 8)
-                        let kept = store.journal.vault.count + store.journal.bottles.count
-                        PlusLockedCard(feature: .vials, note: kept == 0 ? nil
-                                       : "Your \(kept) saved \(kept == 1 ? "record is" : "records are") kept and come back with Plus.")
-                    } else {
                     header
                     if isEmpty {
                         if !(store.journal.vaultAlerts ?? []).isEmpty || store.journal.protocolPeptides.contains(where: { !$0.isSample }) {
@@ -66,7 +60,6 @@ struct VaultView: View {
                         } else {
                             bacWater
                         }
-                    }
                     }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 40)

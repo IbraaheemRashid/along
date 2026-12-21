@@ -26,7 +26,6 @@ struct JournalBackupView: View {
     /// brings its own stack and a Done button.
     var isPushed = false
     @Environment(\.dismiss) private var dismiss
-    @Environment(JournalStore.self) private var store
     @State private var document: JournalBackupDocument?
     @State private var showExporter = false
     @State private var showImporter = false
@@ -62,15 +61,9 @@ struct JournalBackupView: View {
             .foregroundStyle(Daybook.ink)
             Section("Save a backup") {
                 recordCounts(journal())
-                if store.hasPlus {
-                    Button { exportBackup() } label: {
-                        Label("Save backup to Files", systemImage: "square.and.arrow.up")
-                    }.accessibilityIdentifier("backup.export").disabled(isReading)
-                } else {
-                    // Restoring stays free: nobody is locked out of their own backup.
-                    PlusLockedCard(feature: .backup, note: "Restoring a backup you already have is always free.")
-                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                }
+                Button { exportBackup() } label: {
+                    Label("Save backup to Files", systemImage: "square.and.arrow.up")
+                }.accessibilityIdentifier("backup.export").disabled(isReading)
             }
             Section("Restore a backup") {
                 Text("Restoring replaces this device’s protocol, dose history, Vault and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")

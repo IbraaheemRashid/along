@@ -260,10 +260,10 @@ struct SettingsView: View {
     }
 
     private var membership: some View {
-        SettingsGroup(title: "Along Plus") {
+        SettingsGroup(title: "Membership") {
             SettingsRow(
-                title: billing.isEntitled ? "Along Plus" : "Free plan",
-                detail: billing.isEntitled ? "Active on this Apple ID" : "Free for one peptide · Plus adds the rest",
+                title: "Along membership",
+                detail: billing.isEntitled ? "Active on this Apple ID" : "Yearly or monthly · no free trial",
                 symbol: "creditcard"
             ) { showPaywall = true }
                 .accessibilityIdentifier("settings.membership")

@@ -82,16 +82,15 @@ final class AlongUITests: XCTestCase {
             let top = max(bounds.minY + 16, app.frame.minY + 100)
             var bottom = min(bounds.maxY - 16, app.frame.maxY - 100)
             if app.keyboards.firstMatch.exists { bottom = min(bottom, app.keyboards.firstMatch.frame.minY - 12) }
-            for identifier in ["setup.continue", "setup.subscribe", "setup.continue-free", "peptide.save"] {
+            for identifier in ["setup.continue", "setup.subscribe", "peptide.save"] {
                 let action = app.buttons[identifier]
                 if action.exists && action.isHittable { bottom = min(bottom, action.frame.minY - 16) }
             }
             // At the largest text sizes, the pinned membership disclosure
             // occupies several lines above the purchase button.
             if app.buttons["setup.subscribe"].exists {
-                let disclosure = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Cancel anytime")).allElementsBoundByIndex
-                    .filter { $0.frame.minY > app.frame.midY }.map(\.frame.minY).min()
-                if let disclosure { bottom = min(bottom, disclosure - 16) }
+                let disclosure = app.staticTexts["No free trial · Cancel anytime in App Store settings"]
+                if disclosure.exists { bottom = min(bottom, disclosure.frame.minY - 16) }
             }
             if centerInScroll && element.exists && element.isHittable && element.frame.midY > top && element.frame.midY < bottom { return }
             let height = max(80, bottom - top)
@@ -680,40 +679,6 @@ final class AlongUITests: XCTestCase {
         tap("fourweek.done")
     }
 
-    func testContinueFreeKeepsOnePeptideAndPausesExtrasWithoutDeleting() {
-        launchSandbox()
-        advanceThroughSetup()
-        XCTAssertTrue(app.staticTexts["Keep everything in one place"].exists)
-        let note = element("setup.paywall.free-note")
-        reveal(note)
-        XCTAssertTrue(note.label.contains("Tirzepatide") && note.label.contains("paused, not deleted"), note.label)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS[cd] %@", "trial")).count, 0,
-                       "Without a StoreKit trial offer, no trial wording appears")
-        capture("setup-paywall-free-note")
-        tap("setup.continue-free")
-        XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 10), "Continue free opens the app")
-        let paused = app.buttons["today.plus-paused"]
-        reveal(paused)
-        XCTAssertTrue(paused.label.contains("Tirzepatide") && paused.label.contains("Paused, Plus needed"), paused.label)
-        XCTAssertTrue(element("today.dose.BPC-157").exists, "The free peptide is still scheduled")
-        XCTAssertFalse(element("today.dose.Tirzepatide").exists, "The paused extra has no dose due")
-        capture("today-free-plan")
-
-        navigationTab("Protocol").tap()
-        XCTAssertTrue(element("protocol.plus-paused.Tirzepatide").waitForExistence(timeout: 5), "The extra is listed, not deleted")
-        capture("protocol-free-plan")
-        tap("protocol.add")
-        XCTAssertTrue(app.navigationBars["Along Plus"].waitForExistence(timeout: 5), "A second active peptide opens Along Plus")
-        XCTAssertFalse(app.buttons["membership.subscribe"].isEnabled, "No configured products means no checkout")
-        capture("plus-paywall-from-protocol")
-        app.navigationBars["Along Plus"].buttons["Close"].tap()
-
-        app.terminate()
-        launchSandbox(reset: false)
-        navigationTab("Protocol").tap()
-        XCTAssertTrue(element("protocol.plus-paused.Tirzepatide").waitForExistence(timeout: 5), "Still kept after relaunch")
-    }
-
     func testFullSetupStopsAtPaywallAndCanOpenExplicitDesignPreview() {
         launchSandbox()
         advanceThroughSetup()
@@ -788,8 +753,6 @@ final class AlongUITests: XCTestCase {
         let subscribe = app.buttons["setup.subscribe"]
         let loaded = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: subscribe)
         wait(for: [loaded], timeout: 25)
-        XCTAssertEqual(subscribe.label, "Start 7-day free trial", "StoreKit's yearly offer shows as a trial")
-        capture("local-storekit-trial-paywall")
         tap("setup.subscribe")
         XCTAssertTrue(navigationTab("Today").waitForExistence(timeout: 30))
         XCTAssertFalse(element("journal.preview").exists)
@@ -945,9 +908,7 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("paywall")
 
         for plan in ["setup.plan.monthly", "setup.plan.annual"] {
-            // The pinned footer is taller now that it offers Continue free.
-            reveal(app.buttons[plan], centerInScroll: true)
-            app.buttons[plan].tap()
+            tap(plan)
             XCTAssertTrue(app.buttons[plan].isSelected)
             XCTAssertFalse(app.buttons["setup.subscribe"].isEnabled, "No configured products means no checkout")
             XCTAssertFalse(navigationTab("Today").exists)

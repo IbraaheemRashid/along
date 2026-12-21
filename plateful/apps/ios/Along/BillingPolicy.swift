@@ -52,30 +52,6 @@ enum BillingPolicy {
                      isInGracePeriod: grace, environment: evidence.environment)
     }
 
-    /// What the App Store says about a product's introductory offer.
-    struct IntroOffer: Equatable, Sendable {
-        var isFreeTrial: Bool
-        /// Days in one offer period (a week is 7).
-        var periodDays: Int
-        var periodCount: Int
-        var totalDays: Int { periodDays * periodCount }
-    }
-
-    static let trialDays = 7
-
-    /// Only the yearly plan may carry an introductory offer, and only a 7-day
-    /// free trial. Anything else means the App Store setup needs attention.
-    static func accepts(_ offer: IntroOffer?, for plan: BillingPlan) -> Bool {
-        guard let offer else { return true }
-        return plan == .annual && offer.isFreeTrial && offer.totalDays == trialDays
-    }
-
-    /// Trial copy is shown only when StoreKit reports a valid offer this customer can use.
-    static func trialDays(for offer: IntroOffer?, plan: BillingPlan, eligible: Bool) -> Int? {
-        guard eligible, let offer, accepts(offer, for: plan) else { return nil }
-        return offer.totalDays
-    }
-
     static func strongest(_ entitlements: [BillingEntitlement], now: Date) -> BillingEntitlement? {
         entitlements.filter { $0.isActive(at: now) }.max { $0.expirationDate < $1.expirationDate }
     }
@@ -95,8 +71,6 @@ struct BillingProduct: Identifiable, Equatable, Sendable {
     let productID: String
     let displayName: String
     let displayPrice: String
-    /// Days of free trial StoreKit offers this customer, or nil for none.
-    var trialDays: Int? = nil
     var id: String { productID }
     var priceWithPeriod: String { "\(displayPrice)/\(plan.periodLabel)" }
 }

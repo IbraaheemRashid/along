@@ -193,7 +193,7 @@ struct RootView: View {
         Group {
             if (!billing.hasCheckedEntitlements && !previewAccess) || (cloudSync.isSyncing && !store.hasPersonalRecords) {
                 ProgressView("Opening your space…").frame(maxWidth: .infinity, maxHeight: .infinity).pageBackground()
-            } else if store.journal.hasOnboarded {
+            } else if store.journal.hasOnboarded && (billing.isEntitled || previewAccess) {
                 VStack(spacing: 0) {
                     if previewAccess || store.journal.hasSampleData {
                         let tutorialDimmed = store.journal.hasCompletedAppTutorial != true && tutorialStep != nil
@@ -248,7 +248,8 @@ struct RootView: View {
                     store.selectedTab = 0
                     reminderSheet = .slot(slot)
                 }
-            } else { SetupFlowView() }
+            } else if store.journal.hasOnboarded { MembershipView(canClose: false) }
+            else { SetupFlowView() }
         }
         .safeAreaInset(edge: .top) {
             if cloudSync.conflict != nil && !store.journal.hasOnboarded {
@@ -274,29 +275,20 @@ struct RootView: View {
         .onChange(of: store.journal) { _, _ in cloudSync.changed() }
         .onChange(of: store.journal, initial: true) { _, journal in
             if shouldSyncWidget {
-                AlongWidgetStore.sync(journal: journal, referenceDate: store.referenceDate, hasPlus: store.hasPlus)
+                AlongWidgetStore.sync(journal: journal, referenceDate: store.referenceDate)
             }
         }
         .onChange(of: store.referenceDate) { _, date in
             if shouldSyncWidget {
-                AlongWidgetStore.sync(journal: store.journal, referenceDate: date, hasPlus: store.hasPlus)
+                AlongWidgetStore.sync(journal: store.journal, referenceDate: date)
             }
         }
         .onChange(of: store.setup) { _, _ in cloudSync.changed() }
-        // Plus comes only from BillingStore's verified entitlement. Until billing has
-        // checked, nothing is paused, so a slow launch never hides doses or reminders.
-        .onChange(of: PlusMirror(entitled: billing.isEntitled, checked: billing.hasCheckedEntitlements, store: ObjectIdentifier(store)),
-                  initial: true) { _, mirror in
-            store.hasPlus = mirror.checked ? mirror.entitled : true
-            if shouldSyncWidget {
-                AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate, hasPlus: store.hasPlus)
-            }
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.referenceDate = .now
                 if shouldSyncWidget {
-                    AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate, hasPlus: store.hasPlus)
+                    AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate)
                 }
                 Task {
                     await cloudSync.prepare()
@@ -401,10 +393,4 @@ struct RootView: View {
         _ = store.completeAppTutorial()
     }
 
-}
-
-private struct PlusMirror: Equatable {
-    var entitled: Bool
-    var checked: Bool
-    var store: ObjectIdentifier
 }

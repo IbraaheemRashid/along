@@ -36,18 +36,6 @@ Not yet: the summary isn't gated to Along Plus (Phase 4). "Not this week" is rem
 
 Verified: `scripts/check.sh` passed (473 domain checks including 30 for check-ins and the summary: averages, pain direction, missing weeks, unlock rule, overlap, caveat, record order; 80 reminder checks). Debug simulator build passed. UI test `testWeeklyCheckInSavesEachTapAndFourWeekCardKeepsItsCaveat` passed on iPhone 18 Pro, along with a rerun of the full-setup test; the share sheet itself was not opened.
 
-### Phase 4: free plan and Along Plus, 21 December 2026
-
-Along is free with one active peptide, one-tap logging, dose details, reminders, history and weekly check-ins. Along Plus adds more peptides, the 4-week summary, saving backups, CSV export, vials and site history. Plus comes only from the verified StoreKit entitlement (`BillingStore.isEntitled`); the root view mirrors it into `JournalStore.hasPlus`, never saved. Until billing has checked, nothing is paused.
-
-Without Plus, the first active peptide (in the order added) stays scheduled and the others show as "Paused, Plus needed" (`AlongPlus`, worked out when read). They are paused from today on: past days keep their real schedule and logged doses, nothing in the saved file changes, and Plus resumes them. They drop out of due doses, reminders, adherence, the widget and the calendar. Adding or resuming a second active peptide opens Along Plus. Locked features show a card that opens the paywall. Clearly labelled sample journals see Plus features, since there's nothing to sell there.
-
-The setup paywall reads "Keep everything in one place", shows the person's setup ("Your first week: 2 peptides, reminders at 8:00 and 9:00."), lists the Plus features, and offers "Continue free" with a note naming the peptides that will be paused, not deleted. Trial wording ("Start 7-day free trial", "7 days free, then $29.99/year") appears only when StoreKit reports an intro offer the person can use. The app accepts only a 7-day free trial on the yearly plan; `Along.storekit` now has one. The old "membership required" gate after setup is gone. Superwall's `onboarding_end` placement and the SwiftUI fallback are unchanged.
-
-Deviations: restoring a backup stays free, so nobody is locked out of their own data; only saving new backups needs Plus. The existing PDF report stays in Export, behind Plus with CSV; no new PDF work. The web terms and landing copy now describe the free plan and the trial; the owner should review that legal wording.
-
-Verified: `scripts/check.sh` passed (490 domain checks including plan gating, expiry pausing without deleting, restore resuming, reminders dropping extras, and the paywall summary; 63 billing checks including the trial rules; 42 web/API tests). Debug simulator build passed. UI tests passed on iPhone 18 Pro: Continue free keeps one peptide and pauses Tirzepatide on Today and in Protocol (still there after relaunch), adding a second peptide opens Along Plus, full setup and preview, purchase and restore never unlocking without a product, dark mode and largest text, data controls, the Dev Lab catalogue, every setup screen, the weekly check-in, and a local StoreKit purchase that shows "Start 7-day free trial" and unlocks. Not verified: a real App Store trial or purchase, Superwall's dashboard paywall, and expiry of a real subscription.
-
 ## Returning accounts, 13 December 2026
 
 People can sign in from Welcome, the account step, Profile and the membership screen in a configured build. Returning email sign-in keeps its inputs separate from account creation at checkout. In builds without account configuration, Sign in is a disabled placeholder. Welcome and the account step offer Restore backup separately. Profile keeps Backup & restore in Your data.

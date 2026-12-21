@@ -148,7 +148,7 @@ struct FeelingHistory: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 let fourWeeks = store.fourWeekStatus
                 if case .ready(let summary) = fourWeeks {
-                    FourWeekCard(summary: summary, isExample: store.journal.hasSampleData, locked: !store.showsPlusFeatures)
+                    FourWeekCard(summary: summary, isExample: store.journal.hasSampleData)
                 } else {
                     FourWeekCountdown(status: fourWeeks)
                 }

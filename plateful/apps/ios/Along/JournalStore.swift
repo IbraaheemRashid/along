@@ -53,10 +53,6 @@ private struct OnboardingArchive: Codable {
         didSet { if !(0...3).contains(selectedTab) { selectedTab = 0 } }
     }
     var referenceDate = Date.now
-    /// Mirrors BillingStore.isEntitled, which reads only the verified StoreKit
-    /// entitlement. The root view sets it for whichever store is active; it is
-    /// never saved. True until then so nothing is paused before billing has checked.
-    var hasPlus = true
     /// A one-off request to open a Progress segment (e.g. from Dev Lab). Not saved.
     var progressSegmentRequest: String?
     /// Incremented on `along://today` deep links so HomeView resets its selected day to Today. Not saved.

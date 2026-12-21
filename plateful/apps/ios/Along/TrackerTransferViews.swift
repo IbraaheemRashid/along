@@ -181,9 +181,6 @@ struct TrackerExportView: View {
         Form {
             if store.journal.hasSampleData {
                 Text("Switch from sample data to share records.")
-            } else if !store.hasPlus {
-                PlusLockedCard(feature: .export)
-                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             } else {
                 Section {
                     Picker("Format", selection: $pdf) {

@@ -6,17 +6,8 @@ extension JournalStore {
     var todayKey: String { DayIdentity.key(for: referenceDate) ?? "" }
 
     func slots(on dayKey: String) -> [DoseSlot] {
-        ProtocolSchedule.slots(on: dayKey, peptides: scheduledPeptides, logs: journal.protocolLogs)
+        ProtocolSchedule.slots(on: dayKey, peptides: journal.protocolPeptides, logs: journal.protocolLogs)
     }
-
-    /// Peptides as schedules see them: without Plus, extras are paused from today on.
-    var scheduledPeptides: [TrackedPeptide] {
-        AlongPlus.scheduled(journal.protocolPeptides, hasPlus: hasPlus, today: todayKey)
-    }
-    var planPausedIDs: Set<UUID> { AlongPlus.pausedForPlan(journal.protocolPeptides, hasPlus: hasPlus) }
-    /// Plus features, or a clearly labelled sample journal, which has nothing to sell.
-    var showsPlusFeatures: Bool { hasPlus || journal.hasSampleData }
-    var canAddActivePeptide: Bool { AlongPlus.canAddActivePeptide(journal.protocolPeptides, hasPlus: hasPlus) }
 
     func peptide(_ id: UUID) -> TrackedPeptide? { journal.protocolPeptides.first { $0.id == id } }
 

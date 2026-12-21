@@ -120,7 +120,7 @@ struct MedalCollectionView: View {
                 }
                 Text("Days logged include check-ins, notes and doses marked taken or skipped. Each day counts once. Breaks never reset progress. Medals reflect your saved entries.")
                     .font(.footnote).foregroundStyle(Daybook.muted)
-                ProtocolAdherenceCard(adherence: ProtocolAdherence(peptides: store.scheduledPeptides,
+                ProtocolAdherenceCard(adherence: ProtocolAdherence(peptides: store.journal.protocolPeptides,
                                                                   logs: store.journal.protocolLogs, todayKey: store.todayKey))
             }
             .padding(20)

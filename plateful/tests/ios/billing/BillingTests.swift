@@ -53,18 +53,6 @@ import Foundation
         expect(evaluate({ $0.environment = .xcode }, allowXcode: true)?.environment == .xcode,
                "Explicit development policy marks local StoreKit transactions as Xcode")
         expect(BillingPolicy.strongest([], now: now) == nil, "An empty fresh entitlement snapshot locks access")
-
-        // Trials: only the yearly plan's 7-day free trial, and only when StoreKit offers it.
-        let week = BillingPolicy.IntroOffer(isFreeTrial: true, periodDays: 7, periodCount: 1)
-        expect(BillingPolicy.accepts(nil, for: .annual) && BillingPolicy.accepts(nil, for: .monthly), "No offer is always fine")
-        expect(BillingPolicy.accepts(week, for: .annual), "Yearly may carry a 7-day free trial")
-        expect(BillingPolicy.accepts(.init(isFreeTrial: true, periodDays: 1, periodCount: 7), for: .annual), "Seven one-day periods are still 7 days")
-        expect(!BillingPolicy.accepts(week, for: .monthly), "Monthly never carries a trial")
-        expect(!BillingPolicy.accepts(.init(isFreeTrial: true, periodDays: 30, periodCount: 1), for: .annual), "A longer trial than promised is rejected")
-        expect(!BillingPolicy.accepts(.init(isFreeTrial: false, periodDays: 7, periodCount: 1), for: .annual), "A paid intro price is rejected")
-        expect(BillingPolicy.trialDays(for: week, plan: .annual, eligible: true) == 7, "An eligible customer sees the 7-day trial")
-        expect(BillingPolicy.trialDays(for: week, plan: .annual, eligible: false) == nil, "Someone who already used a trial never sees trial copy")
-        expect(BillingPolicy.trialDays(for: nil, plan: .annual, eligible: true) == nil, "No offer from the App Store means no trial copy")
         let active = evaluate()!
         expect(!active.isActive(at: active.expirationDate), "In-memory access also checks the clock")
         let expired = BillingEntitlement(productID: base.productID, expirationDate: now, isInGracePeriod: false, environment: .production)

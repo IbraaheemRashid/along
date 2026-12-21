@@ -63,9 +63,7 @@ struct ProgressScreen: View {
                     case .history:
                         historyContent
                     case .sites:
-                        if !store.showsPlusFeatures {
-                            PlusLockedCard(feature: .siteHistory, note: "Sites you've recorded are kept. You can still choose a site when you log a dose.")
-                        } else if peptides.isEmpty {
+                        if peptides.isEmpty {
                             empty
                         } else {
                             if peptides.count > 1 {
@@ -687,7 +685,7 @@ private struct WeeklySummarySheet: View {
                         ProgressPeptideFilter(peptides: store.journal.protocolPeptides, selection: $selection,
                                               prefix: "summary.filter", alwaysMenu: true)
                     }
-                    WeeklySummaryCard(summary: WeeklyProtocolSummary(peptides: store.scheduledPeptides,
+                    WeeklySummaryCard(summary: WeeklyProtocolSummary(peptides: store.journal.protocolPeptides,
                                                                  logs: store.journal.protocolLogs,
                                                                  journalNotes: store.journal.journalNotes,
                                                                  todayKey: store.todayKey, period: period, peptideID: selection),

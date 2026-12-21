@@ -663,12 +663,12 @@ function LandingPage({ onNavigate }) {
           </p>
           <span className="early-label">iOS 17+ · Native SwiftUI + Widgets</span>
           <div className="price-preview">
-            <span>FREE TO START · ALONG PLUS</span>
+            <span>MEMBERSHIP STRUCTURE · NO FREE TRIAL</span>
             <strong>
               Yearly &amp; Monthly <small>via Apple App Store</small>
             </strong>
             <p>
-              Free with one peptide. Along Plus is yearly (7-day free trial when offered) or monthly. Preview only — no checkout, billing,
+              Paid auto-renewing membership with no free trial. Preview only — no checkout, billing,
               or payment is active on this website.
             </p>
           </div>
