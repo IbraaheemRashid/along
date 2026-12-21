@@ -1,37 +1,6 @@
 import Charts
 import SwiftUI
 
-struct FeelingShortcut: View {
-    @Environment(JournalStore.self) private var store
-    @State private var draft: FeelingEntry?
-
-    private var prompt: String {
-        let entry = store.journal.feelings?.first { $0.dayKey == store.todayKey }
-        if entry != nil { return "Edit today’s check-in" }
-        if store.journal.setupProfile?.obstacles.contains(.response) == true {
-            return "Log how you felt today"
-        }
-        return "How are you feeling?"
-    }
-
-    var body: some View {
-        let entry = store.journal.feelings?.first { $0.dayKey == store.todayKey }
-        Button { draft = entry ?? FeelingEntry(dayKey: store.todayKey) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "heart.text.square").font(.title3)
-                Text(prompt).font(.subheadline.bold())
-                Spacer()
-                Image(systemName: entry == nil ? "plus" : "checkmark.circle.fill")
-            }
-            .padding(.horizontal, 16).frame(minHeight: 50)
-            .foregroundStyle(Daybook.cobalt).daybookCard(fill: Daybook.sage, raised: false)
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("feeling.today")
-        .sheet(item: $draft) { FeelingEditor(entry: $0) }
-    }
-}
-
 private struct FeelingEditor: View {
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -127,6 +96,8 @@ private struct FeelingEditor: View {
 }
 
 struct FeelingHistory: View {
+    /// Inside Progress's own scroll view, without a navigation bar.
+    var embedded = false
     @Environment(JournalStore.self) private var store
     @State private var selected: FeelingEntry?
     @State private var date = Date.now
@@ -140,12 +111,34 @@ struct FeelingHistory: View {
     }
 
     var body: some View {
+        Group {
+            if embedded {
+                list
+            } else {
+                ScrollView { list.padding(20) }
+                    .appBackground().tint(Daybook.cobalt)
+                    .navigationTitle("Check-ins").navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.visible, for: .navigationBar)
+            }
+        }
+        .onAppear(perform: applyPreferredMeasure)
+        .sheet(item: $selected) { FeelingEditor(entry: $0) }
+    }
+
+    private func applyPreferredMeasure() {
+        guard !didApplyPreferredMeasure else { return }
+        didApplyPreferredMeasure = true
+        if let preferred = FeelingEntry.Measure(rawValue: store.journal.setupProfile?.preferredFeelingMeasure ?? "") {
+            measure = preferred
+        }
+    }
+
+    private var list: some View {
         let records = days
         let names = Set(records.flatMap { $0.symptoms.keys }).sorted()
         let active = symptom.flatMap { names.contains($0) ? $0 : nil }
         let points = records.reversed().filter { value($0, symptom: active) != nil }
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+        return LazyVStack(alignment: .leading, spacing: 16) {
                 let fourWeeks = store.fourWeekStatus
                 if case .ready(let summary) = fourWeeks {
                     FourWeekCard(summary: summary, isExample: store.journal.hasSampleData, locked: !store.showsPlusFeatures)
@@ -192,6 +185,7 @@ struct FeelingHistory: View {
                     Label("Add or edit check-in", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 48)
                         .background(Daybook.sage, in: Capsule())
                 }
+                .accessibilityIdentifier("feelings.add")
                 AppSectionTitle(title: "Check-ins", trailing: records.count == 1 ? "1 day" : "\(records.count) days")
                 ForEach(records) { item in
                     Button { selected = item } label: {
@@ -210,19 +204,6 @@ struct FeelingHistory: View {
                     }
                 }
             }
-            .padding(20)
-        }
-        .appBackground().tint(Daybook.cobalt)
-        .navigationTitle("How you felt").navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .onAppear {
-            guard !didApplyPreferredMeasure else { return }
-            didApplyPreferredMeasure = true
-            if let preferred = FeelingEntry.Measure(rawValue: store.journal.setupProfile?.preferredFeelingMeasure ?? "") {
-                measure = preferred
-            }
-        }
-        .sheet(item: $selected) { FeelingEditor(entry: $0) }
     }
 
     private func value(_ entry: FeelingEntry, symptom: String?) -> Int? {

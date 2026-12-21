@@ -587,7 +587,7 @@ struct SetupDraft: Codable, Equatable {
     var preferredProgressSegment: String? {
         switch horizon {
         case .moments: "history"
-        case .feelings: "recap"
+        case .feelings: "checkins"
         case .history: "history"
         case nil: nil
         }

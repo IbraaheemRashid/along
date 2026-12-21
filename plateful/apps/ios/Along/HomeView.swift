@@ -40,19 +40,17 @@ struct HomeView: View {
                     Label("\(peptide.name) · Planned break", systemImage: "pause.circle")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.muted)
                 }
+                // Today keeps to what's due, the weekly check-in when one is due,
+                // the next dose and the 4-week card once it's ready.
                 dosesSection
-                if isToday && !store.planPausedIDs.isEmpty { planPausedRow }
+                if isToday { WeeklyCheckInCard() }
                 if let next = upcomingDose {
                     nextDose(next.slot, at: next.at)
                 }
-                if isToday {
-                    WeeklyCheckInCard()
-                    if case .ready(let summary) = store.fourWeekStatus {
-                        FourWeekCard(summary: summary, isExample: store.journal.hasSampleData, locked: !store.showsPlusFeatures)
-                    }
-                    FeelingShortcut()
+                if isToday, case .ready(let summary) = store.fourWeekStatus {
+                    FourWeekCard(summary: summary, isExample: store.journal.hasSampleData, locked: !store.showsPlusFeatures)
                 }
-                if isToday, let medal = store.pinnedMedal { PinnedMedal(medal: medal) }
+                if isToday && !store.planPausedIDs.isEmpty { planPausedRow }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
@@ -206,7 +204,6 @@ struct HomeView: View {
                             skip: { record(slot, as: .skipped) },
                             undo: { if let log = slot.log { store.removeDose(log.id) } }
                         )
-                        .tutorialSpot(.entry, chrome: .doseRow, active: index == 0)
                     }
                 }
 
@@ -337,7 +334,6 @@ struct HomeView: View {
                 SetupPrimaryButton(title: "Add your first peptide", symbol: "plus", identifier: "today.add-peptide") { addPeptide = .add }
             }
         }
-        .tutorialSpot(.entry, chrome: .card)
     }
 
     private func lastSite(before slot: DoseSlot, in records: [DoseLog]) -> String? {

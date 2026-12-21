@@ -88,7 +88,7 @@ private struct VaultActivityView: View {
             .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 44)
         }
         .appBackground()
-        .navigationTitle("Vault activity")
+        .navigationTitle("Vial activity")
         .toolbar(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -256,7 +256,7 @@ private struct VaultAlertSettings: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    Text("Choose a count for each peptide. Vault shows an alert at or below that count, including zero. Mixed and unmixed vials count until marked used up. No push notifications.")
+                    Text("Choose a count for each peptide. Vials shows an alert at or below that count, including zero. Mixed and unmixed vials count until marked used up. No push notifications.")
                         .font(.subheadline).foregroundStyle(Daybook.muted)
                     if names.isEmpty {
                         Text("Add a vial or peptide to set an alert. Sample items don’t count.")

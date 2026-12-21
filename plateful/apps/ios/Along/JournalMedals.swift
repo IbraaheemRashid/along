@@ -121,7 +121,7 @@ struct JournalMedals: Equatable {
             }
         }
         award("site", .details, "On the map", "mappin.and.ellipse", "Save a site in a dose record.", 1, sites.min().map { [$0] } ?? [])
-        award("vault", .details, "Keeper", "shippingbox.fill", "Record a vial or bottle in your Vault.", 1, stock.min().map { [$0] } ?? [])
+        award("vault", .details, "Keeper", "shippingbox.fill", "Record a vial or bottle in Vials.", 1, stock.min().map { [$0] } ?? [])
         award("link", .details, "Connected", "link", "Link a saved vial to a dose record.", 1, links.min().map { [$0] } ?? [])
         items = result
     }

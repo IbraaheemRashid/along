@@ -29,7 +29,7 @@ extension Journal {
         let days = vault.compactMap { $0.state == .mixed && !$0.isSample ? $0.discardByKey : nil }
             + bottles.compactMap { $0.state == .open && !$0.isSample ? $0.discardByKey : nil }
         return protocolPeptides.compactMap(\.batchExpiryReminderSource) + Set(days).sorted().map { day in
-            BatchExpiryReminderSource(id: "vault.\(day)", name: "Vault", expiryKey: day, isVaultDate: true)
+            BatchExpiryReminderSource(id: "vault.\(day)", name: "Vials", expiryKey: day, isVaultDate: true)
         }
     }
 }

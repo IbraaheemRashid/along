@@ -89,7 +89,7 @@ extension JournalStore {
         let template = VaultVial(peptideID: peptideID, peptideName: name, color: color,
                                  labelAmount: labelAmount, labelUnit: unit, addedKey: addedKey, details: details?.normalized, note: trimmed)
         guard template.isValid() else { error = "Use the amount printed on the vial, a date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
-        guard journal.vault.count + count <= VaultVial.limit else { error = "Your Vault can hold up to \(VaultVial.limit) vials. Remove used-up vials to add more."; return false }
+        guard journal.vault.count + count <= VaultVial.limit else { error = "You can keep up to \(VaultVial.limit) vials. Remove used-up vials to add more."; return false }
         let added = (0..<count).map { _ in var copy = template; copy.id = UUID(); return copy }
         return recordEntry { $0.vaultVials = $0.vault + added }
     }
@@ -216,7 +216,7 @@ extension JournalStore {
         guard (1...VaultLimits.maximumBatch).contains(count) else { error = "Add between 1 and \(VaultLimits.maximumBatch) bottles at a time."; return false }
         let template = BacWaterBottle(sizeML: sizeML, addedKey: addedKey, details: details?.normalized, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
         guard template.isValid() else { error = "Use a bottle size up to \(Vault.ml(VaultLimits.maximumML)) ml, a date no later than today and a note of up to \(VaultLimits.noteLimit) characters."; return false }
-        guard journal.bottles.count + count <= BacWaterBottle.limit else { error = "Your Vault can hold up to \(BacWaterBottle.limit) bottles. Remove used-up bottles to add more."; return false }
+        guard journal.bottles.count + count <= BacWaterBottle.limit else { error = "You can keep up to \(BacWaterBottle.limit) bottles. Remove used-up bottles to add more."; return false }
         let added = (0..<count).map { _ in var copy = template; copy.id = UUID(); return copy }
         return recordEntry { $0.bacWaterBottles = $0.bottles + added }
     }

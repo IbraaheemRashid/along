@@ -1,36 +1,5 @@
 import SwiftUI
 
-struct PinnedMedal: View {
-    let medal: JournalMedal
-    @State private var showingDetail = false
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        Button { showingDetail = true } label: {
-            HStack(spacing: 12) {
-                MedalArt(medal: medal, size: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(medal.title).font(.headline).foregroundStyle(Daybook.ink)
-                    Text("Earned \(DayIdentity.formatted(key: medal.earnedKey, rawDate: .now))")
-                        .font(.footnote).foregroundStyle(Daybook.muted)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "pin.fill").foregroundStyle(Daybook.cobalt)
-            }
-            .padding(12)
-            .daybookCard()
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityLabel("Pinned medal, \(medal.title), earned \(DayIdentity.formatted(key: medal.earnedKey, rawDate: .now))")
-        .accessibilityIdentifier("today.medals")
-        .sheet(isPresented: $showingDetail) {
-            MedalDetail(medal: medal, sample: false)
-                .alongSheet(detents: size.isAccessibilitySize ? [.large] : [.medium, .large])
-        }
-    }
-}
-
 private struct MedalSummary: View {
     let collection: JournalMedals
     @Environment(\.dynamicTypeSize) private var size
@@ -171,17 +140,6 @@ struct MedalDetail: View {
                     }
                     if medal.earned && !sample {
                         if store.journal.setupProfile?.remindAtMilestones == true { FutureLetterButton() }
-                        let pinned = store.pinnedMedal?.id == medal.id
-                        Button {
-                            if store.pinMedal(pinned ? nil : medal.id) { dismiss() }
-                        } label: {
-                            Label(pinned ? "Unpin from Today" : "Pin to Today", systemImage: pinned ? "pin.slash" : "pin.fill")
-                                .font(.headline).foregroundStyle(Daybook.onCobalt)
-                                .padding(.horizontal, 20).frame(minHeight: 46)
-                                .background(Daybook.cobalt, in: Capsule())
-                        }
-                        .buttonStyle(SetupPressStyle())
-                        .accessibilityIdentifier("medals.pin")
                     }
                     if medal.series == .days || medal.series == .weeks {
                         Text("Check-ins, notes, taken doses and recorded skips all count. Breaks are fine.")

@@ -42,7 +42,7 @@ struct AskAlongView: View {
                         if turns.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
                                 DaybookArt(motif: .book, size: 96)
-                                Text("Look up your logged doses, pin sites, Vault stock, or how Along works.")
+                                Text("Look up your logged doses, pin sites, vial stock, or how Along works.")
                                     .font(.subheadline)
                                     .foregroundStyle(Daybook.muted)
                             }

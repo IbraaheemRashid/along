@@ -145,7 +145,7 @@ private struct VaultDiscardRows: View {
             VaultRow(title: "Your discard date") {
                 DatePicker("Your discard date", selection: $date, in: earliest..., displayedComponents: .date).labelsHidden()
             }
-            Text("For a private alert on this date, turn on Vault discard dates in Profile → Reminders.")
+            Text("For a private alert on this date, turn on Vial discard dates in Profile → Reminders.")
                 .font(.footnote).foregroundStyle(Daybook.muted)
         }
     }
@@ -159,23 +159,20 @@ private struct VaultDetailsFields: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            // Lot is the wedge: keep it on the card, not inside a disclosure.
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Lot or batch").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
-                TextField("Printed on the vial", text: $details.lot)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityIdentifier("vault.details.lot")
-                Text("Two vials with the same name stay distinct when their lots differ.")
-                    .font(.caption).foregroundStyle(Daybook.muted)
-            }
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .daybookCard(radius: 18)
-
             DisclosureGroup(isExpanded: $expanded) {
                 VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Lot or batch").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
+                        TextField("Printed on the vial", text: $details.lot)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .accessibilityIdentifier("vault.details.lot")
+                        Text("Two vials with the same name stay distinct when their lots differ.")
+                            .font(.caption).foregroundStyle(Daybook.muted)
+                    }
+                    .padding(.vertical, 8)
                     field("Source", $details.source, id: "source")
                     field("Storage location", $details.location, id: "location")
                     field("COA reference", $details.certificate, id: "certificate")
@@ -185,7 +182,7 @@ private struct VaultDetailsFields: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
                 }
             } label: {
-                Label("Source, storage & cost", systemImage: "tag")
+                Label("More details", systemImage: "tag")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
                     .frame(minHeight: 44)
             }
@@ -193,6 +190,8 @@ private struct VaultDetailsFields: View {
             .padding(.horizontal, 18).padding(.vertical, 6)
             .daybookCard(radius: 18)
             .accessibilityIdentifier("vault.details")
+            // A saved lot stays in view when editing.
+            .onAppear { if !details.lot.isEmpty { expanded = true } }
         }
         if !details.isValid {
             Text(details.validPrice ? "Use up to \(VaultDetails.limit) characters on one line per field." : "Use a price from 0 to 999999.99 with up to two decimal places.")
@@ -292,7 +291,7 @@ struct VaultAmountSheet: View {
         if let info {
             content(info)
         } else {
-            VStack(spacing: 12) { Text("This item is no longer in your Vault.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
+            VStack(spacing: 12) { Text("This item is no longer in Vials.").foregroundStyle(SetupTheme.muted); Button("Close") { dismiss() } }
                 .padding(40)
                 .appBackground()
                 .presentationDragIndicator(.visible)
@@ -894,7 +893,7 @@ struct VaultAddSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VaultSheetHeader(title: "Add to Vault") { dismiss() }
+            VaultSheetHeader(title: "Add a vial or bottle") { dismiss() }
             AppSegmentedPicker(options: [(Kind.vials, "Peptide vials", "vault.add.kind.vials"),
                                          (Kind.bacWater, "BAC water", "vault.add.kind.bac")],
                                selection: Binding(get: { current }, set: { kind = $0; count = 1 }))
@@ -980,7 +979,7 @@ struct VaultAddSheet: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("You’ll have \(existing + count) unmixed \(peptideName) \(existing + count == 1 ? "vial" : "vials")")
                                 .font(.system(.subheadline, weight: .semibold)).foregroundStyle(SetupTheme.ink)
-                            Text("\(existing) already in your Vault + \(count) new").font(.footnote).foregroundStyle(SetupTheme.muted)
+                            Text("\(existing) already saved + \(count) new").font(.footnote).foregroundStyle(SetupTheme.muted)
                         }
                         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                         .background(SetupTheme.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
