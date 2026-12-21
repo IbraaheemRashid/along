@@ -84,7 +84,7 @@ private enum BackupError: Error { case unavailable, invalid, changed }
             message = nil
             let checkpointURL = store.storageDirectory.appendingPathComponent("cloud-checkpoint.json")
             if remote == nil && FileManager.default.fileExists(atPath: checkpointURL.path) {
-                message = "Your previously synced backup was removed. Your Along data is still on this iPhone."
+                message = "Your previously synced backup was removed. Your journal is still on this iPhone."
                 return
             }
             if let remote {
@@ -105,7 +105,7 @@ private enum BackupError: Error { case unavailable, invalid, changed }
             ready = true
             changed()
         } catch {
-            message = "Couldn’t check your account backup. Your Along data is saved on this iPhone."
+            message = "Couldn’t check your account backup. Your journal is saved on this iPhone."
         }
     }
 
@@ -162,7 +162,7 @@ private enum BackupError: Error { case unavailable, invalid, changed }
             } catch {
                 guard !closed else { return }
                 ready = false
-                message = "Couldn’t update your account backup. Your Along data is saved on this iPhone."
+                message = "Couldn’t update your account backup. Your journal is saved on this iPhone."
                 return
             }
         }

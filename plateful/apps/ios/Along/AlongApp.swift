@@ -139,11 +139,11 @@ private struct DeviceJournalChoice: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Choose your data").setupTitleFont().foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
-                Text("Sign in for your account history, or open the separate Along data saved on this iPhone.")
+                Text("Open a journal").setupTitleFont().foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+                Text("Sign in for your account history, or open the separate journal saved on this iPhone.")
                     .font(.body).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
                 SetupPrimaryButton(title: "Sign in", identifier: "account.choose-sign-in") { showSignIn = true }
-                Button("Open data on this iPhone", action: openLocal)
+                Button("Open journal on this iPhone", action: openLocal)
                     .font(.body).foregroundStyle(Daybook.ink)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -205,7 +205,7 @@ struct RootView: View {
                                 Text("Along").font(.system(.subheadline, weight: .bold)).tracking(-0.2)
                                 Spacer(minLength: 4)
                             }
-                            Text(store.journal.hasSampleData ? "Sample data" : "Local preview")
+                            Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.cobalt)
                                 .padding(.horizontal, 10).padding(.vertical, 3)

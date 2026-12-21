@@ -6,7 +6,7 @@
 
 ---
 
-The app now offers optional read-only body weight import under Profile → Apple Health. A person reviews new measurements before importing. Signed-in account backups can include these entries and personal symptom notes. Before submission, review disclosures for health records and user-entered purchase costs, and test import on a physical iPhone.
+The app now offers optional read-only body weight import under Profile → Apple Health. A person reviews new measurements before importing. Signed-in journal backups can include these entries and personal symptom notes. Before submission, review disclosures for health records and user-entered purchase costs, and test import on a physical iPhone.
 
 ## 1. Ready-to-Paste App Store Connect Listing
 
@@ -16,9 +16,9 @@ The app now offers optional read-only body weight import under Profile → Apple
 | --- | --- | --- | --- |
 | **App Name** | `Along: Peptide & GLP-1 Tracker` | 30 / 30 | Hits top 3 search intents (`Peptide`, `GLP-1`, `Tracker`) + brand (`Along`). |
 | **Subtitle** | `Protocol Schedule & Dose Log` | 28 / 30 | Zero repeated words from App Name. Pure organizational framing. |
-| **Promotional Text** | `Your first peptide protocol, without the spreadsheet. Set up your week, get reminders, log a dose in one tap and see your own 4-week check-in trend.` | 148 / 170 | Editable anytime without an app update. |
-| **Keywords** | `injection,shot,site,rotation,vial,beginner,reminder,checkin,calendar,weight,semaglutide,tirzepatide` | 100 / 100 | No spaces after commas, no repeats of Name/Subtitle words, no trademarked brand names (`Ozempic`, `Mounjaro`, etc. excluded per Guideline 4.1 / 5.2.1). |
-| **Primary Category** | `Health & Fitness` | — | **Never** select `Medical` — Along is a personal tracking tool, not a medical device or clinical tool. |
+| **Promotional Text** | `One calm Daybook for your peptide protocol. Log doses in one tap, track 3D injection sites, keep a manual vial Vault, and stay on schedule — private on your iPhone.` | 164 / 170 | Editable anytime without an app update. |
+| **Keywords** | `injection,shot,site,rotation,vial,vault,reminder,journal,calendar,weight,semaglutide,tirzepatide,pin` | 100 / 100 | No spaces after commas, no repeats of Name/Subtitle words, no trademarked brand names (`Ozempic`, `Mounjaro`, etc. excluded per Guideline 4.1 / 5.2.1). |
+| **Primary Category** | `Health & Fitness` | — | **Never** select `Medical` — Along is a personal tracking journal, not a medical device or clinical tool. |
 | **Secondary Category** | `Productivity` | — | Reinforces schedule/organization positioning. |
 | **Support URL** | `https://propernoun.studio/support` | — | Must return HTTP 200 with a working support email (`support@propernoun.studio`). |
 | **Marketing URL** | `https://propernoun.studio/along` | — | Optional; keep aligned with zero-medical-claim copy. |
@@ -29,39 +29,34 @@ The app now offers optional read-only body weight import under Profile → Apple
 ### Full Description (Copy-Paste Ready)
 
 ```text
-Your first peptide protocol, without the spreadsheet.
+Keep your peptide and GLP-1 protocol organised in one calm, private Daybook.
 
-Along is for people running one to three peptides who aren't biohackers. It sets up your week, reminds you, logs a dose in one tap and, after four weeks, shows how your own check-ins have changed.
+Whether you are starting your first protocol or managing a multi-compound routine, Along keeps every scheduled dose, recorded injection site, vial inventory note, and optional weight entry in one clear place — without spreadsheets, noisy charts, or guesswork.
 
-SET UP YOUR FIRST WEEK
-• Choose your peptides and give each one its own schedule: every day, specific days, once a week or later.
-• Log your first dose, or see your first week, before you're asked to pay.
-• Quiet reminders at your own times. Notifications show only the name and amount.
-
-LOG IN ONE TAP
-• See what's due today and mark it taken or skipped in one tap.
-• Add the time, amount, injection site or a note when you want to, or leave them blank.
-• Unlogged days stay neutral. No streaks, no guilt.
-
-SEE YOUR OWN TREND
-• Tell Along what you're hoping to notice, then answer a quick weekly check-in.
-• After four weeks, your summary compares your own ratings before you started with the last few weeks. It describes your check-ins; it isn't a measure of whether a peptide works.
+BUILT FOR CALM, CONSISTENT TRACKING
+• One-Tap Dose Logging: See what is scheduled today and mark doses taken or skipped in a single tap. Add the exact time, amount, injection site, or a personal note whenever you want — or leave optional details blank.
+• Flexible Schedules You Control: Track weekly, multi-day, daily, interval, or unscheduled protocols across popular GLP-1 and peptide names or any custom compound you enter.
+• 3D Injection-Site History: Tap your recorded spot on an interactive 3D body map when logging a dose, and review your past site history anytime in Progress → Sites.
+• Manual Supply Vault: Keep a personal inventory of your unmixed, mixed, and finished vials alongside bacteriostatic water bottles — recorded strictly as you enter them.
+• Quiet Per-Peptide Reminders: Set optional local notifications for your scheduled doses and batch expiry dates. Notifications show only the name and amount — never notes or sites.
+• Home Screen & Lock Screen Widgets with Privacy Mode: Check today’s progress ring and next scheduled time at a glance, or switch on Privacy Mode to hide compound names on your Home Screen and Lock Screen.
+• Progress Without Shaming: Review your monthly calendar, dose history, notes, and optional weight log in kg or lb. Unlogged days stay neutral — never streak penalties or red failure marks.
+• Built-In Ask Along Guide: Quickly look up your own saved schedule, last logged dose, last recorded site, or how to use Along — processed on-device by default.
 
 PRIVATE BY DESIGN
-• Your protocol, doses and check-ins stay on your iPhone.
-• Optional account backup when you sign in with Apple, Google or email.
-• Export or delete your data any time in Settings.
+• Your protocol, dose logs, notes, and Vault stay on your iPhone in private app storage.
+• Optional cloud backup and cross-device sync when you choose to sign in with Apple, Google, or email.
+• Export a readable copy or full JSON backup anytime, or delete your local data or entire account directly in Settings — even without an active membership.
 
-FREE AND ALONG PLUS
-Along is free for one peptide, with logging, reminders, history and weekly check-ins.
-Along Plus adds unlimited peptides, your 4-week summary, backup and restore, CSV export and vials:
-• Along Plus Yearly: $29.99 / year, with a 7-day free trial for eligible new subscribers
-• Along Plus Monthly: $5.99 / month
+MEMBERSHIP & PRICING
+Along requires an active auto-renewable Along Membership to access the tracker:
+• Along Yearly: $29.99 / year
+• Along Monthly: $5.99 / month
 
-Payment is charged to your Apple Account at confirmation of purchase, or when a free trial ends. Your subscription renews automatically at the selected price unless cancelled at least 24 hours before the end of the current period. Manage or cancel it any time in your Apple Account settings.
+There is no free trial. Payment is charged to your Apple Account at confirmation of purchase. Your membership renews automatically at the selected price unless cancelled at least 24 hours before the end of the current billing period. You can manage or cancel your subscription anytime in your Apple Account Settings.
 
 IMPORTANT NOTICE
-Along is a personal protocol tracking tool for adults aged 18 and older. Along does not sell, supply, prescribe or recommend peptides, medications, dosages, schedules, mixing volumes or injection sites, and it does not calculate concentrations or doses remaining. Nothing in Along is medical advice, diagnosis or treatment. Always follow guidance from a qualified healthcare professional or prescriber.
+Along is a personal protocol tracking tool for adults aged 18 and older. Along does not sell, supply, prescribe, or recommend peptides, medications, dosages, schedules, mixing volumes, or injection sites, and it does not calculate concentrations or doses remaining. Nothing in Along is medical advice, diagnosis, or treatment. Always follow guidance from a qualified healthcare professional or prescriber.
 
 Terms of Service: https://propernoun.studio/legal/terms
 Privacy Policy: https://propernoun.studio/legal/privacy
@@ -71,12 +66,13 @@ EULA: https://propernoun.studio/legal/eula
 ### What’s New in Version 1.0.0
 
 ```text
-Welcome to Along 1.0: your first peptide protocol, without the spreadsheet.
+Welcome to Along 1.0 — a calm Daybook for tracking your peptide and GLP-1 protocol.
 
-• A schedule for each peptide, set up in your first minute
-• One-tap dose logging and quiet reminders
-• Weekly check-ins and a 4-week summary of your own ratings
-• Free for one peptide; Along Plus for more
+• One-tap dose logging with flexible per-peptide schedules
+• Interactive 3D body map for recording and reviewing injection-site history
+• Manual Vault for tracking vials and bacteriostatic water bottles
+• Home Screen and Lock Screen widgets with optional Privacy Mode
+• Private on-device storage with optional Apple, Google, or email cloud backup and full export/deletion controls
 ```
 
 ---
@@ -95,7 +91,7 @@ In App Store Connect → **App Privacy**, answer **"Yes, we collect data from th
 | **Contact Info** | Name | **Yes** (optional — returned by Apple/Google OAuth if user shares it) | **Yes** | **No** | App Functionality (account display name in Settings) | `AuthStore.swift:101,115,360` (`SettingsView.swift:68`) |
 | **Identifiers** | User ID | **Yes** (optional — Firebase Auth UID; Superwall anonymous app user ID) | **Yes** (Firebase UID) | **No** | App Functionality (cloud sync scoping at `users/{uid}/app/state`, subscription sync) | `AuthStore.swift:360`, `CloudSync.swift:190`, `SuperwallBillingBridge.swift:26` |
 | **Health & Fitness** | Health | **Yes** (optional — only when signed in for Firestore cloud backup; stays strictly on-device when signed out) | **Yes** | **No** | App Functionality (encrypted-in-transit cross-device protocol backup of peptide schedules, dose logs, injection sites, symptoms, check-ins, Vault records and weight records including confirmed Apple Health imports) | `CloudSync.swift:246-254` (`journalBase64`, `setupBase64` → Firestore `users/{uid}/app/state`) |
-| **User Content** | Other User Content | **Yes** (optional — personal dose notes and check-ins in cloud backup; typed question text if user explicitly opts into Ask Along Online AI for a chat session) | **Yes** (cloud backup) / Authenticated transient request (Ask Along; zero-data-retention `zdr: true`, not stored) | **No** | App Functionality (cloud backup; classifying an Ask Along help question into a static topic ID) | `CloudSync.swift:246-254`, `AskService.swift:83-94`, `apps/api/src/ask.mjs:80-86` |
+| **User Content** | Other User Content | **Yes** (optional — personal dose/journal notes in cloud backup; typed question text if user explicitly opts into Ask Along Online AI for a chat session) | **Yes** (cloud backup) / Authenticated transient request (Ask Along; zero-data-retention `zdr: true`, not stored) | **No** | App Functionality (cloud backup; classifying an Ask Along help question into a static topic ID) | `CloudSync.swift:246-254`, `AskService.swift:83-94`, `apps/api/src/ask.mjs:80-86` |
 | **Purchases** | Purchase History | **Yes** | **No** (anonymous StoreKit/Superwall entitlement sync unless identified) — *mark **Yes** if you ever call `Superwall.shared.identify(userId:)`* | **No** | App Functionality, Analytics (subscription status verification & paywall conversion reporting) | `BillingStore.swift:83,170`, `SuperwallBillingBridge.swift:24-26,64` |
 | **Usage Data** | Product Interaction | **Yes** (Superwall paywall events `.superwallOnly`; optional opt-in Tinybird milestones `app_opened`, `setup_completed`, `first_log`, `week_two_return`, `paywall_viewed`, `purchase_completed` with `platform: "ios"` only — zero health or account fields) | **No** | **No** | Analytics (aggregate funnel & paywall performance) | `AnalyticsClient.swift:3-14,80`, `apps/api/src/events.mjs:5-45`, `SuperwallBillingBridge.swift:24` |
 | **Diagnostics** | Crash Data | **Yes** (when `GoogleService-Info.plist` is bundled — Firebase Crashlytics) | **No** | **No** | App Functionality (crash stability diagnostics) | `CrashReporting.swift:16-26` |
@@ -165,7 +161,7 @@ Option B — Test full new-user onboarding:
 • Go to Settings → Account → Delete account (also available without a subscription via "Your data" on the paywall). Re-authentication permanently removes the Firestore cloud backup, local files, scheduled reminders, widget data, and Firebase Auth identity (and revokes Sign in with Apple tokens).
 
 3. STRICT NON-MEDICAL TRACKING ARCHITECTURE (Guideline 1.4.1)
-• Along is strictly a personal protocol logging tool for adults (18+). It never recommends, prescribes, sells, or calculates peptides, dosages, reconstitution volumes, concentrations, or injection sites.
+• Along is strictly a personal protocol logging journal for adults (18+). It never recommends, prescribes, sells, or calculates peptides, dosages, reconstitution volumes, concentrations, or injection sites.
 • Vault (Tab 3) is manual inventory only: logging a dose never deducts from a vial, and no calculator exists anywhere in the app.
 • Ask Along (accessible from Home) is a local-first help guide. Even when a signed-in user explicitly opts into "Use online AI" for a single chat session (with an inline consent dialog), the backend ONLY classifies the question into one of 17 predefined static topic keys and NEVER generates free-form medical text. Any symptom, dosing, mixing, or emergency query is intercepted locally with a static clinician/emergency referral.
 
@@ -179,18 +175,18 @@ Option B — Test full new-user onboarding:
 
 ---
 
-## 5. First-3-Screenshots Storyboard (High-Conversion Along Aesthetic)
+## 5. First-3-Screenshots Storyboard (High-Conversion Daybook Aesthetic)
 
-Per Playbook Ch. 11 ASO rules: **real UI, big scannable captions, consistent Along palette** (`#F6F2E8` warm paper background, `#172C2C` deep ink typography, `#203F9F` cobalt accent, serif headline + crisp SF Pro subcaption). Capture at **6.9" iPhone 16 Pro Max (1320 × 2868)** and **6.5" iPhone (1284 × 2778)**.
+Per Playbook Ch. 11 ASO rules: **real UI, big scannable captions, consistent Daybook palette** (`#F6F2E8` warm paper background, `#172C2C` deep ink typography, `#203F9F` cobalt accent, serif headline + crisp SF Pro subcaption). Capture at **6.9" iPhone 16 Pro Max (1320 × 2868)** and **6.5" iPhone (1284 × 2778)**.
 
 > **Compliance guardrail for all screenshots:** Add a discreet `"Example schedule"` footer label or use neutral routine labels so no screenshot implies dosing instructions for unapproved compounds.
 
 ### Screenshot 1 — Hero Value Prop (Home / Today)
 - **Top Caption (Serif, `#172C2C`, 2 lines max):**
-  **"Your first peptide protocol, without the spreadsheet."**
+  **"Your whole protocol, in one calm Daybook."**
 - **Subcaption (SF Pro Medium, `#51615A`):**
   *One-tap dose logs, clear schedules, and quiet reminders.*
-- **Device Frame UI:** `HomeView` showing Today's progress ring (e.g., 1 of 2 logged), crisp scheduled rows (e.g., `Semaglutide · Weekly · 8:00 AM` checked off in cobalt + next scheduled entry), and paper cards.
+- **Device Frame UI:** `HomeView` showing Today's Daybook progress ring (e.g., 1 of 2 logged), crisp scheduled rows (e.g., `Semaglutide · Weekly · 8:00 AM` checked off in cobalt + next scheduled entry), and Daybook paper cards.
 - **Visual Hook:** Immediately differentiates Along from sterile medical charts and busy grey-market calculators in under 2 seconds.
 
 ### Screenshot 2 — Interactive 3D Pin-Site History (Progress → Sites)
@@ -215,7 +211,7 @@ Per Playbook Ch. 11 ASO rules: **real UI, big scannable captions, consistent Alo
 - **Screenshot 6 — Built-In Ask Along & Own Your Data:** `"Your records belong to you."` — `AskAlongView` answering *"When was my last logged dose?"* on-device + badge callouts for *On-Device First · Optional Cloud Sync · 1-Tap Export*.
 
 ### 15–30s App Preview Video Script (Optional Slot 0 — Playbook Ch. 11)
-1. **0–3s:** Open `HomeView`, tap the circle beside today's scheduled entry → cobalt check + progress ring completes smoothly.
+1. **0–3s:** Open `HomeView`, tap the circle beside today's scheduled entry → Daybook cobalt check + progress ring completes smoothly.
 2. **3–9s:** Open Dose Sheet → tap the 3D body mannequin to drop a site pin → save with a quick note.
 3. **9–16s:** Switch to `Progress` → show calendar dots + `Sites` 3D history view.
 4. **16–22s:** Switch to `Vault` → tap a vial card showing clean manual status (`Mixed`).

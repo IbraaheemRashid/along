@@ -117,7 +117,7 @@ struct ProgressRecap: View {
                         }
                     }
                     .accessibilityHidden(true)
-                    Text("\(active.count) logged \(active.count == 1 ? "day" : "days") · \(feelings.count) \(feelings.count == 1 ? "check-in" : "check-ins")")
+                    Text("\(active.count) journal \(active.count == 1 ? "day" : "days") · \(feelings.count) \(feelings.count == 1 ? "check-in" : "check-ins")")
                         .font(.subheadline.bold())
                     Text("\(logs.filter { $0.status == .taken }.count) taken · \(logs.filter { $0.status == .skipped }.count) marked skipped")
                         .font(.footnote).foregroundStyle(Daybook.muted)

@@ -535,7 +535,7 @@ struct SetupSignInSheet: View {
             ScrollView {
                 VStack(spacing: 12) {
                     if auth.isConfigured {
-                        SetupHeading(title: "Welcome back", subtitle: "Sign in to open your Along data.", centered: true)
+                        SetupHeading(title: "Welcome back", subtitle: "Sign in to open your Along journal.", centered: true)
                             .padding(.bottom, 12)
                         Button {
                             Task {

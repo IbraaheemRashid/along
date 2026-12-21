@@ -18,14 +18,14 @@ export const legalDocuments = {
       {
         heading: '2. Optional account sign-in & cloud backup',
         paragraphs: [
-          'If you choose to sign in with Apple, Google, or email and password, Along uses Firebase Authentication to verify your account and Cloud Firestore to store an encrypted-in-transit backup scoped strictly to your account ID so you can restore your Along data across devices.',
+          'If you choose to sign in with Apple, Google, or email and password, Along uses Firebase Authentication to verify your account and Cloud Firestore to store an encrypted-in-transit backup scoped strictly to your account ID so you can restore your journal across devices.',
           'You can permanently delete your account and its cloud backup directly inside Along under Settings → Account. Deleting an account removes your cloud backup document, local account files, and authentication identity.',
         ],
       },
       {
         heading: '3. Optional Apple Health weight import',
         paragraphs: [
-          'Weight tracking is optional. When you request an import, Along asks for permission to read only body weight. Along never writes to Apple Health. Confirmed weigh-ins become entries that can appear in exports and account backups. Revoking permission stops new reads. You can remove previously imported entries in Along. HealthKit data is never used for advertising, profiling, or shared with data brokers.',
+          'Weight tracking is optional. When you request an import, Along asks for permission to read only body weight. Along never writes to Apple Health. Confirmed weigh-ins become journal entries that can appear in exports and account backups. Revoking permission stops new reads. You can remove previously imported entries in Along. HealthKit data is never used for advertising, profiling, or shared with data brokers.',
         ],
       },
       {
@@ -39,7 +39,7 @@ export const legalDocuments = {
         heading: '5. Optional Ask Along online mode',
         paragraphs: [
           'Ask Along works offline using the built-in guide and, on supported devices, Apple on-device Foundation Models. Online mode is disabled unless you explicitly consent for that conversation.',
-          'When online mode is enabled, only the typed question and the previous non-sensitive topic key are sent to classify the app help topic under a zero-data-retention provider configuration. Your records are never uploaded for topic routing; answers are assembled locally on your iPhone.',
+          'When online mode is enabled, only the typed question and the previous non-sensitive topic key are sent to classify the app help topic under a zero-data-retention provider configuration. Your journal entries are never uploaded for topic routing; answers are assembled locally on your iPhone.',
         ],
       },
       {

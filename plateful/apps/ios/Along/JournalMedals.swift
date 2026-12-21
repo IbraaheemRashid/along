@@ -6,7 +6,7 @@ struct JournalMedal: Identifiable, Equatable {
     enum Series: String, CaseIterable {
         case goal = "Your weight goal"
         case wellbeing = "Check-ins"
-        case days = "Days logged"
+        case days = "Journal days"
         case weeks = "Weeks remembered"
         case notes = "Reflections"
         case details = "Details"
@@ -27,7 +27,7 @@ struct JournalMedal: Identifiable, Equatable {
         switch series {
         case .goal: "Best recorded progress · \(progress)% of goal"
         case .wellbeing: "\(progress) of \(target) check-in days"
-        case .days: "\(progress) of \(target) logged \(target == 1 ? "day" : "days")"
+        case .days: "\(progress) of \(target) journal \(target == 1 ? "day" : "days")"
         case .weeks: "\(progress) of \(target) weeks"
         case .notes: "\(progress) of \(target) \(target == 1 ? "day" : "days") with notes"
         case .details: earned ? "Earned" : "Not yet earned"
@@ -105,7 +105,7 @@ struct JournalMedals: Equatable {
         for (count, title, symbol) in [(1, "First page", "book.fill"), (3, "Finding rhythm", "music.note"),
                                        (10, "Double digits", "10"), (30, "Chapter one", "30"),
                                        (60, "Page turner", "60"), (100, "Century", "100")] {
-            let text = count == 1 ? "Save your first check-in, note or dose record." : "Log something on \(count) different days."
+            let text = count == 1 ? "Save your first check-in, note or dose record." : "Keep a journal on \(count) different days."
             award("days\(count)", .days, title, symbol, text, count, entries)
         }
         for (count, title, symbol) in [(4, "Four weeks", "moon.stars.fill"), (12, "Season", "leaf.fill"), (52, "Full circle", "sun.max.fill")] {

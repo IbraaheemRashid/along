@@ -17,7 +17,7 @@ struct TrackerImportView: View {
     var body: some View {
         Form {
             if store.journal.hasSampleData {
-                Text("Switch from sample data before importing.")
+                Text("Switch to a personal journal before importing.")
             } else {
                 Section {
                     Button {
@@ -32,10 +32,10 @@ struct TrackerImportView: View {
                         Text("Use a UTF-8 CSV up to 4 MB with a Date header. Along recognises compatible Shotsy exports and spreadsheets.")
                         Text("Doses need a Time, Peptide or Medication, and Status (taken or skipped). Supply amounts with their units, or use a combined Shot column. Use a 24-hour time or include AM or PM. Times without an offset use this device’s time zone.")
                         Text("For check-ins, use an Along CSV with its original columns. Ratings run from 1 to 5. Symptom severity uses 1 for mild, 2 for moderate and 3 for severe.")
-                        Text("Use Weight (kg), Weight (lb) or a Weight and Weight unit column. Use Notes on its own for standalone notes. Use a decimal point for numbers.")
+                        Text("Use Weight (kg), Weight (lb) or a Weight and Weight unit column. Use Notes on its own for journal entries. Use a decimal point for numbers.")
                     }.font(.subheadline)
                 } footer: {
-                    Text("Imports add records to your history. Keep the original file. If account backup is on, it will include your imported records.")
+                    Text("Imports add records to this journal. Keep the original file. If account backup is on, it will include your imported records.")
                 }
                 if file != nil {
                     Section("Check file settings") {
@@ -59,7 +59,7 @@ struct TrackerImportView: View {
                         LabeledContent("Dose records", value: "\(preview.doseCount)")
                         LabeledContent("Weights", value: "\(preview.weightCount)")
                         if preview.feelingCount > 0 { LabeledContent("Check-ins", value: "\(preview.feelingCount)") }
-                        LabeledContent("Notes", value: "\(preview.noteCount)")
+                        LabeledContent("Journal notes", value: "\(preview.noteCount)")
                         if preview.weightCount > 0 && !store.journal.showWeight {
                             Text("Weight stays hidden until you enable it in Profile.").font(.footnote)
                         }
@@ -146,7 +146,7 @@ struct TrackerImportView: View {
             Button("Import records") { save() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This adds history to Along. There is no bulk undo.")
+            Text("This adds history to your journal. There is no bulk undo.")
         }
     }
 
@@ -180,7 +180,7 @@ struct TrackerExportView: View {
     var body: some View {
         Form {
             if store.journal.hasSampleData {
-                Text("Switch from sample data to share records.")
+                Text("Switch to a personal journal to share records.")
             } else {
                 Section {
                     Picker("Format", selection: $pdf) {
@@ -202,7 +202,7 @@ struct TrackerExportView: View {
                     if doses { Toggle("Injection sites", isOn: $sites) }
                     if store.journal.showWeight { Toggle("Weight", isOn: $weights) }
                     Toggle("Feelings and symptoms", isOn: $checkIns)
-                    Toggle("Notes and dose notes", isOn: $notes)
+                    Toggle("Journal and entry notes", isOn: $notes)
                 }
                 Section {
                     Button {
@@ -350,7 +350,7 @@ private struct ReportPDF: Transferable {
                 func label(_ value: String, y: CGFloat, font: UIFont, color: UIColor) {
                     value.draw(at: CGPoint(x: 40, y: y), withAttributes: [.font: font, .foregroundColor: color])
                 }
-                label("Along  /  History report", y: 36, font: .boldSystemFont(ofSize: 22), color: ink)
+                label("Along  /  Journal report", y: 36, font: .boldSystemFont(ofSize: 22), color: ink)
                 label("\(report.days.lowerBound) – \(report.days.upperBound)", y: 68, font: .systemFont(ofSize: 12), color: blue)
                 label("Private   ·   Self-reported entries   ·   Page \(number)", y: 802, font: .systemFont(ofSize: 10), color: ink)
                 let graphics = context.cgContext

@@ -34,7 +34,7 @@ struct WeekSummary {
         return DayIdentity.formatted(key: range.lowerBound, rawDate: .distantPast, style: style) + " – " + DayIdentity.formatted(key: range.upperBound, rawDate: .distantPast, style: style)
     }
     var reflection: String {
-        guard recordedDays > 0 else { return "There are no recorded days in this week. That doesn’t tell us how the week felt. Along is here whenever you want to add a moment." }
+        guard recordedDays > 0 else { return "There are no recorded days in this week. That doesn’t tell us how the week felt. Your journal is here whenever you want to add a moment." }
         return "You kept a record on \(recordedDays) \(recordedDays == 1 ? "day" : "days"), including \(checkIns.count) \(checkIns.count == 1 ? "check-in" : "check-ins") and \(routineCount) \(routineCount == 1 ? "routine moment" : "routine moments") in these seven days. Days without entries simply aren’t recorded."
     }
 }

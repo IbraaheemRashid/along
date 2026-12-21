@@ -60,7 +60,7 @@ private struct MedalSummary: View {
                         .accessibilityHidden(true)
                     Text(goal.progressText).font(.footnote).foregroundStyle(Daybook.muted)
                 } else {
-                    Text(collection.earned.count == collection.items.count ? "Collection complete" : "All goals reached")
+                    Text(collection.earned.count == collection.items.count ? "Collection complete" : "All journal goals reached")
                         .font(.headline).foregroundStyle(Daybook.ink)
                 }
             }
@@ -118,7 +118,7 @@ struct MedalCollectionView: View {
                         }
                     }
                 }
-                Text("Days logged include check-ins, notes and doses marked taken or skipped. Each day counts once. Breaks never reset progress. Medals reflect your saved entries.")
+                Text("Journal days include check-ins, notes and doses marked taken or skipped. Each day counts once. Breaks never reset progress. Medals reflect your saved entries.")
                     .font(.footnote).foregroundStyle(Daybook.muted)
                 ProtocolAdherenceCard(adherence: ProtocolAdherence(peptides: store.journal.protocolPeptides,
                                                                   logs: store.journal.protocolLogs, todayKey: store.todayKey))
