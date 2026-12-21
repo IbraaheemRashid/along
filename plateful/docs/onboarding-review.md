@@ -4,7 +4,7 @@ The native SwiftUI flow is implemented with no trial. The offer proposes US$29.9
 
 These simulator captures use example answers, not a customer's journey. Screens with more content scroll; each numbered image shows its opening position. The real flow saves the first entry before revealing it on screen 23.
 
-The latest pass applies the plum, cream and apricot palette, rounded choice cards and original 2D Pip throughout onboarding and the app. [Open the complete screen gallery](screenshots/whole-style/index.html) or use the individual captures below.
+The latest pass applies the plum, cream and apricot palette, rounded choice cards and original 2D Pip throughout onboarding and the app. Open the complete screen gallery or use the individual captures below.
 
 ## Review interactively
 
@@ -18,10 +18,10 @@ Start with **14-day sample journey** to explore the app immediately, or choose *
 
 **Reload saved state from disk** checks persistence without replacing your edits. **Reload this scenario** asks before discarding sandbox edits. **Resume last sandbox** reopens the most recent test session even after restarting the app. New scenarios create separate sessions; sample records are fictional.
 
-- [Dev Lab menu](screenshots/dev-lab/dev-lab-menu.png)
-- [Saved check-in after restart](screenshots/dev-lab/dev-resumed-sandbox.png)
-- [Empty journal](screenshots/dev-lab/dev-scenario-empty.png)
-- [30 recorded days](screenshots/dev-lab/dev-scenario-month.png)
+- Dev Lab menu
+- Saved check-in after restart
+- Empty journal
+- 30 recorded days
 
 The connection-status section identifies unconfigured services. Checkout and restore cannot charge or unlock access. Save-error preview exercises the alert UI; it does not simulate an actual disk failure. Dev Lab is excluded from Release builds.
 
@@ -29,37 +29,37 @@ The connection-status section identifies unconfigured services. Checkout and res
 
 | Screen | Design |
 | --- | --- |
-| 01 | [Your journey. A little company.](screenshots/whole-style/01.png) |
-| 02 | [First, what should we call you?](screenshots/whole-style/02.png) |
-| 03 | [Where are you in your journey?](screenshots/whole-style/03.png) |
-| 04 | [Every story has a beginning.](screenshots/whole-style/04.png) |
-| 05 | [What brings you here?](screenshots/whole-style/05.png) |
-| 06 | [What gets in the way?](screenshots/whole-style/06.png) |
-| 07 | [The little things tell a bigger story.](screenshots/whole-style/07.png) |
-| 08 | [What would you like to notice?](screenshots/whole-style/08.png) |
-| 09 | [Keep your why close by.](screenshots/whole-style/09.png) |
-| 10 | [Your journal. Your kind of progress.](screenshots/whole-style/10.png) |
-| 11 | [A starting point, if you’d like one.](screenshots/whole-style/11.png) |
-| 12 | [There’s room for all of your progress.](screenshots/whole-style/12.png) |
-| 13 | [Make room for a little routine.](screenshots/whole-style/13.png) |
-| 14 | [Make it your own.](screenshots/whole-style/14.png) |
-| 15 | [Find a rhythm that fits real life.](screenshots/whole-style/15.png) |
-| 16 | [A moment that works for you.](screenshots/whole-style/16.png) |
-| 17 | [A little time to look back.](screenshots/whole-style/17.png) |
-| 18 | [Your kind of encouragement.](screenshots/whole-style/18.png) |
-| 19 | [A little more personality.](screenshots/whole-style/19.png) |
-| 20 | [A name for your little companion.](screenshots/whole-style/20.png) |
-| 21 | [Let’s begin with today.](screenshots/whole-style/21.png) |
-| 22 | [One small moment. Worth remembering.](screenshots/whole-style/22.png) |
-| 23 | [Your first page. Already yours.](screenshots/whole-style/23.png) |
-| 24 | [A space that feels like you.](screenshots/whole-style/24.png) |
-| 25 | [One membership. Your whole journey.](screenshots/whole-style/25.png) |
-| 26 | [Your next chapter.](screenshots/whole-style/26.png) |
+| 01 | Your journey. A little company. |
+| 02 | First, what should we call you? |
+| 03 | Where are you in your journey? |
+| 04 | Every story has a beginning. |
+| 05 | What brings you here? |
+| 06 | What gets in the way? |
+| 07 | The little things tell a bigger story. |
+| 08 | What would you like to notice? |
+| 09 | Keep your why close by. |
+| 10 | Your journal. Your kind of progress. |
+| 11 | A starting point, if you’d like one. |
+| 12 | There’s room for all of your progress. |
+| 13 | Make room for a little routine. |
+| 14 | Make it your own. |
+| 15 | Find a rhythm that fits real life. |
+| 16 | A moment that works for you. |
+| 17 | A little time to look back. |
+| 18 | Your kind of encouragement. |
+| 19 | A little more personality. |
+| 20 | A name for your little companion. |
+| 21 | Let’s begin with today. |
+| 22 | One small moment. Worth remembering. |
+| 23 | Your first page. Already yours. |
+| 24 | A space that feels like you. |
+| 25 | One membership. Your whole journey. |
+| 26 | Your next chapter. |
 
 ## Accessibility captures
 
-- [Dark appearance with the largest text size](screenshots/whole-style/26-dark-xxxl-top.png)
-- [Monthly-plan review](screenshots/whole-style/26-dark-xxxl-monthly-price.png)
+- Dark appearance with the largest text size
+- Monthly-plan review
 
 ## Pip
 

@@ -76,7 +76,7 @@ Branch `feature/peptide-colours`: people pick a colour for each peptide from 10 
     - Health chart, Protocol tab and Dev Lab scenarios: known since 23 November. Protocol still taps the old "Your peptides" label.
     - `testWeightAndDataReset`: taps the retired Journey tab.
     - `testFullSetupStopsAtPaywallAndCanOpenExplicitDesignPreview` and `testUnconnectedPurchaseAndRestoreNeverUnlockApp`: setup changed with the account step.
-- An untouched peptide's badge is pixel-identical between `main` and this branch: 0 of 79,488 pixels differ. Screenshots are in `docs/screenshots/peptide-colours/`.
+- An untouched peptide's badge is pixel-identical between `main` and this branch: 0 of 79,488 pixels differ. Screenshots are in the branch (since removed).
 - Building and running needed two local-only patches, which are not committed. The project lists `GoogleService-Info.plist` as a build input, and `AuthStore.start()` calls `Auth.auth()` unguarded, which crashes at launch without that plist. Both affect `main`.
 - Already wrong on `main`: the Progress calendar's weekday headings start on Sunday while the grid starts on Monday.
 
@@ -88,7 +88,7 @@ Branch `feature/3d-injection-site-picker`: choosing a peptide in the dose sheet 
 
 - The patch compiled without changes: no errors and no warnings from the new files. `bash scripts/check.sh` passes: 30/30 Node tests, 194 domain, 81 protocol (including the new spot tests), 49 billing, 45 reminder, 60 + 61 backup and 66 day-identity checks. The web build was skipped because `apps/web` dependencies aren't installed.
 - `testTodayLogsDosesAndDoseSheetSavesDetails` passes, picking `abdomen.left.lower.1` through the picker. Full `AlongUITests`: 13 passed, 13 skipped (retired Pip tests), 4 failed. The same 4 fail identically on `main` (Health chart, Protocol tab, Journey and Dev Lab scenarios), so none comes from this branch.
-- Checked in the Simulator, using temporary UI-test drivers and screenshots (`docs/screenshots/3d-site-picker/`):
+- Checked in the Simulator, using temporary UI-test drivers and screenshots (since removed):
   - The body renders light grey with smooth lighting, no inverted faces and no z-fighting.
   - Drag spins it through Right side → Back → Left side.
   - Tapping a zone zooms in and fades the other zones. The spot counts are 16 abdomen, 3 ventroglute, 4 dorsoglute, 3 love handles, 2 delts, 2 triceps and 4 outer thigh.
@@ -121,7 +121,7 @@ Journal writes are transactional. Restores cannot grant membership or revive sta
 
 Current validation and exact result bundles are recorded in [release implementation](release-implementation.md). The final local check script passes **30 Node tests; 140 core Swift, 49 billing, 36 mocked-reminder, 56 Debug backup, 57 Release backup and 66 date checks; plus the Vite build**. The unsigned Release app compiles for iPhone hardware. Simulator integration and focused corrections provide passing evidence for all 24 UI cases across the recorded runs. The compact iPhone SE checks cover full onboarding, the largest-text dark paywall, earned rewards, preferences Save/Cancel/relaunch and historical reflections. The iPad mini whole-app/navigation and largest-text dark checks also pass after moving its Debug toolbar below content. Full physical-device/VoiceOver review remains open.
 
-[Review the app and 26-screen gallery](screenshots/release-refinement/index.html) · [Pip comparison](screenshots/release-refinement/pip-comparison.html).
+Review the app and 26-screen gallery · Pip comparison.
 
 This is a working local implementation, **not a public paid release**. Real App Store products/Superwall settings, signing, published legal/support information, sandbox subscriptions, physical-device accessibility/notification review and market validation remain open. No deployment, purchase, external message or submission occurred. Older sections below are historical and describe earlier prototype states.
 
@@ -282,7 +282,7 @@ Mobbin MCP became available on the latest retry. Inspected Finch home, wardrobe 
 - The room is drawn locally with SwiftUI. It adds no image service, package or animation. At accessibility text sizes, the speech moves above the room and keepsake choices become vertical rows.
 - The 26-screen onboarding, no-trial offer, journey records, weekly reflection and Dev Lab remain available. This pass changes Today and Pip; it does not redesign all 26 onboarding screens.
 
-Comparison files contain the actual simulator captures, embedded so the HTML opens independently: [Today light](screenshots/finch-refresh/today-light.html), [Pip light](screenshots/finch-refresh/pip-light.html), [Today dark](screenshots/finch-refresh/today-dark.html), [Pip dark](screenshots/finch-refresh/pip-dark.html).
+Comparison files contain the actual simulator captures, embedded so the HTML opens independently: Today light, Pip light, Today dark, Pip dark.
 
 Evidence limitation: the applied reference patterns come from one product, Finch. They are visual design references, not proof of retention, conversion or demand.
 
@@ -307,7 +307,7 @@ Pip now uses five original transparent 2D illustrations and a matching opaque ap
 
 References inspected through Mobbin: Finch’s [petting](https://mobbin.com/flows/3644cfb2-cfe3-42d4-b910-02eb4f8ce3b5), [chatting with a pet](https://mobbin.com/flows/6af44145-2846-4ab8-857a-3225dc3f8760), [outfit preview](https://mobbin.com/flows/8d11ddab-533c-4a91-aa43-1c5541c6fd33) and [onboarding](https://mobbin.com/flows/80ef83ef-f872-4825-b18d-6b193d60a9aa). Applied patterns are a visible companion, short story exchanges, saved discoveries and a character preview above visual choices. Artwork, writing, palette and room are Along’s. No Finch currency, energy or penalties were introduced. These are references from one product, not conversion or retention evidence.
 
-Review: [all 26 screens and app gallery](screenshots/whole-style/index.html), [onboarding review](onboarding-review.md), [2D artwork provenance and prompts](pip-art-direction.md).
+Review: all 26 screens and app gallery, [onboarding review](onboarding-review.md), [2D artwork provenance and prompts](pip-art-direction.md).
 
 Verification for this pass:
 
@@ -316,7 +316,7 @@ Verification for this pass:
 - Moved the Journey menu into its page header and the companion name field above Pip’s room. `.build/whole-style-fixed.xcresult`: **all four focused cases passed**, covering milestone creation, complete onboarding to the hard gate, weight entry/deletion and refreshed app screenshots. Across the initial and focused runs, all 17 UI cases have passing results.
 - `.build/whole-style-accessibility.xcresult`: the dark-mode/largest-text case passed again with stronger assertions that both annual and monthly plans can actually be selected. The test scrolls their centres into the usable content area before tapping; the selected price also appears in the fixed footer.
 - Debug and final Release simulator builds passed. Release log: `.build/whole-style-release-final.log`. Inspected all 26 opening screens, app screens, story states and dark/large-text captures. Also inspected Today, Journey’s corrected add button and Pip directly in the running Simulator. Native bars are intermittently absent from XCTest screenshots; the captures are preserved unchanged, and the running app was checked separately.
-- [Pip comparison](screenshots/whole-style/pip-comparison.html) and [welcome comparison](screenshots/whole-style/welcome-comparison.html) embed their before/after screenshots and open independently. The complete gallery keeps the original screenshot files alongside its HTML. Screen 20 and Journey captures were refreshed after their fixes.
+- Pip comparison and welcome comparison embed their before/after screenshots and open independently. The complete gallery keeps the original screenshot files alongside its HTML. Screen 20 and Journey captures were refreshed after their fixes.
 
 Pip remains Along’s original companion. Live billing, cloud accounts, reminder delivery, analytics, full VoiceOver and real-device review remain pending. No payment, deployment or external service was activated.
 
@@ -329,12 +329,11 @@ Native: Xcode 26.3, iPhone 17 Pro simulator, iOS 26.3. Project: `apps/ios/Along.
 - `swiftc apps/ios/Along/Models.swift tests/ios/CoreTests.swift ...` and the resulting binary passed **21 checks**: same-day replacement and identity, date boundaries, routine removal, note/title limits, kg/lb conversion, persistent cosmetic unlocks, sample provenance and Codable round-trip.
 - The weight UI test initially scrolled past the chart. Smaller bidirectional scrolling corrected the test. The chart was also updated to separate fictional sample records from personal records, with a dashed sample series and legend.
 - Today was visually inspected in light/dark appearance and accessibility-extra-large text. Serif titles now use SwiftUI `ScaledMetric`; original simulator settings were restored. Full VoiceOver and device testing is still pending.
-- Screenshots: [Today](screenshots/along-today.png), [Journey](screenshots/along-journey.png), [Pip](screenshots/along-companion.png), [Welcome](screenshots/along-welcome.png), [dark](screenshots/along-dark.png), [large text](screenshots/along-large-type.png).
+- Screenshots: Today, Journey, Pip, Welcome, dark, large text.
 
 API: 25 Node tests pass, including actual SQL migrations executed against in-memory SQLite. A parent-run localhost HTTP smoke test also passed: health 200 with `liveReady:false`, check-in response `stored:false`, disabled waitlist 503. No provider calls occurred. `apps/api/README.md` documents all activation boundaries.
 
 The app uses protected local JSON excluded from device backups. Failed reads do not silently overwrite the journal. Per-entry sample labels survive editing and export. Keychain/URLSession utilities exist as dormant seams; there is no account or cloud connection. Pricing is a non-purchasable preview. Live services, TestFlight and real market results remain unverified.
-
 
 Web: 5 Node checks pass; Vite 8.3.5 production bundle builds with pinned React/ReactDOM 19.3.1. Headless Chrome/Playwright verified desktop and 390px mobile layout, explicit mood/appetite choice, 500-character note cap, save/journey, same-day edit, milestone accuracy, reset cancellation/confirmation, disabled waitlist, no browser storage and no external requests. Screenshots were visually inspected. Browser-only state deliberately clears on refresh; native local persistence is separate. A test assertion was made case-insensitive to account for CSS text capitalisation.
 
@@ -399,12 +398,12 @@ Verification on iPhone 17 Pro simulator, iOS 26.3
 
 - New journals show Weight by default. Empty older setup journals that skipped the weight question can see the prompt. Previously hidden records stay hidden. A person can dismiss the prompt or hide the feature from Profile. Confirmed Health imports respect the visibility preference. Recap shows change from the first saved weigh-in once there are two entries.
 - Vault activity groups events by month, uses illustrated containers and shows the purchase cost on the addition row. Search still finds an item by its ID. Tap through to the specific container. Monthly totals use the date added and separate currencies. The bell opens threshold settings and a low-stock section appears only when needed.
-- The [interactive review](along-screen-review.html) and [research notes](onboarding-and-sites-review.md) cover setup, motion and Sites. These proposals do not change the live onboarding or 3D review. Captures use isolated local fixtures and development pricing.
+- The interactive review and [research notes](onboarding-and-sites-review.md) cover setup, motion and Sites. These proposals do not change the live onboarding or 3D review. Captures use isolated local fixtures and development pricing.
 - The full check script passed, including 342 core, 194 Vault, 273 protocol and 30 transfer checks. Debug builds for Along and its widget and seven targeted iOS 26.3 simulator tests passed. Inspected weight and Vault, opened an item and captured the 18 main setup steps and nine quick steps plus variants. No live account, Health permission, purchase or deployment was involved. Existing physical device and signing checks remain open.
 
 ## Birthday and age confirmation, 13 December 2026
 
-- Quick and guided setup now use the same [birthday wheel](screenshots/dec13-birthday/birthday-selected.png) and [age confirmation sheet](screenshots/dec13-birthday/birthday-confirm.png). The earlier screen gallery records the previous design. Both captures here use a fictional birthday.
+- Quick and guided setup now use the same birthday wheel and age confirmation sheet. The earlier screen gallery records the previous design. Both captures here use a fictional birthday.
 - The date stays in the current view. After confirmation, the draft stores only adult eligibility. Cancelling the sheet returns to the selected date. Leaving the step clears the selection. Older drafts with a saved birthday can still be opened and the date is removed on confirmation.
 - The full check script passed, including 350 core checks. Debug builds for Along and the widget passed. On the iPhone 17 Pro simulator with iOS 26.3, verified underage blocking, correcting a date and continuing after confirmation. No changes to account configuration, billing or production services.
 - Four targeted Xcode UI tests passed across both routes, including date correction, relaunch without confirmation, weekly scheduling, and dark mode at the largest accessibility text size.

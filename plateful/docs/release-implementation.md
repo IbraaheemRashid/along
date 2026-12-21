@@ -4,7 +4,7 @@ The active goal is to turn the approved adult GLP-1 progress companion into a us
 
 ## Screen decisions and reference evidence
 
-Baseline: `dedfb28`. Existing style screenshots remain in `docs/screenshots/whole-style`. The companion had petting and three immediate stories, three accessories, and no clear next milestone. Routine rows all opened a full check-in. Journey hid removal in a long-press menu. The paywall used illustrative prices and could not purchase.
+Baseline: `dedfb28`. Existing style screenshots remain in git history. The companion had petting and three immediate stories, three accessories, and no clear next milestone. Routine rows all opened a full check-in. Journey hid removal in a long-press menu. The paywall used illustrative prices and could not purchase.
 
 Five moves in the first refinement pass:
 
@@ -45,7 +45,7 @@ iPad mini (A17 Pro) / iOS 26.3: the first run exposed the development strip cove
 
 Final test-target compilation also passes in `.build/release-final-test-build.log`. Xcode printed an auxiliary diagnostic-collection warning about locating `simctl` after several completed runs; test result bundles still report their explicit outcomes above. No test success was inferred from that warning.
 
-Review artifacts: [screen gallery](screenshots/release-refinement/index.html), [Pip before/after](screenshots/release-refinement/pip-comparison.html). Captures are actual simulator output, with sample/Dev Lab labels retained. Finch is one example for Pip progression, not independent evidence of retention or conversion. The baseline captures remain unchanged.
+Review artifacts: screen gallery, Pip before/after. Captures are actual simulator output, with sample/Dev Lab labels retained. Finch is one example for Pip progression, not independent evidence of retention or conversion. The baseline captures remain unchanged.
 
 Recovery checks cover corrupt journals, failed disk writes, stale/missing setup files, interrupted restore, routine/check-in consolidation, stable IDs and sample provenance, date-line travel, DST, old archive migration and precision-preserving weight edits. Native reminder delivery, complete VoiceOver review, signed-device cold start/resume/offline checks and App Store sandbox purchases remain unverified.
 
