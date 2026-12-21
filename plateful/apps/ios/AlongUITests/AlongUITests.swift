@@ -142,53 +142,47 @@ final class AlongUITests: XCTestCase {
         tap("setup.age.confirm")
     }
 
-    private func selectCompound(_ name: String) {
-        let chip = app.buttons["setup.compound.\(name)"]
-        if chip.exists { if !chip.isSelected { tap(chip.identifier) }; return }
-        let search = app.textFields["setup.compounds.search"]
-        reveal(search)
-        search.tap()
-        search.typeText(name)
-        tap("setup.compound.\(name)")
-    }
-
-    /// Answers whatever the current screen asks, then continues. The guided
-    /// route sets up BPC-157 every day and Tirzepatide once a week on Sunday.
+    /// Answers whatever the current screen asks, then continues.
     private func answerAndContinue(_ step: String) {
         switch step {
         case "welcome": tap("setup.continue"); return
         case "birthday": confirmBirthday(); return
         case "experience": selectIfPresent("setup.experience.planning")
-        case "compounds":
-            selectCompound("BPC-157")
-            selectCompound("Tirzepatide")
-        case "schedules":
-            selectIfPresent("setup.schedule.BPC-157.daily")
-            selectIfPresent("setup.schedule.Tirzepatide.weekly")
-            selectIfPresent("setup.schedule.Tirzepatide.weekday.1")
         case "goals":
             selectIfPresent("setup.goal.weightLoss")
             selectIfPresent("setup.goal.recovery")
-        case "baseline":
-            for measure in ["Appetite", "Energy", "Recovery", "Sleep", "Mood", "Skin", "Pain", "Focus"] {
-                selectIfPresent("setup.baseline.\(measure).3")
-            }
+        case "motivation": selectIfPresent("setup.motivation.reset")
+        case "focus": selectIfPresent("setup.focus.family")
+        case "showcase": tap("setup.example.try")
+        case "horizon": selectIfPresent("setup.horizon.history")
+        case "compounds": selectIfPresent("setup.compound.BPC-157")
+        case "frequency": selectIfPresent("setup.frequency.fewPerWeek")
+        case "doseTime":
+            selectIfPresent("setup.weekday.2")
+            selectIfPresent("setup.weekday.4")
+        case "obstacles": selectIfPresent("setup.obstacle.forgetting")
         default: break
         }
         if step == "reminders" { tap("setup.reminders.skip") } else { tap("setup.continue") }
     }
 
-    private let setupOrder = ["welcome", "birthday", "experience", "compounds", "schedules", "goals", "baseline",
-                              "reminders", "firstDose", "account"]
+    private let setupOrder = ["welcome", "birthday", "experience", "goals", "motivation", "focus", "obstacles",
+                              "showcase", "horizon", "weight", "target", "commitment", "compounds", "frequency",
+                              "doseTime", "trust", "reminders"]
 
     /// Follow guided setup from the welcome screen to the membership offer.
     private func advanceThroughSetup(until last: String = "paywall") {
         for step in setupOrder {
             if step == last { assertSetupStep(step); return }
             assertSetupStep(step)
-            if step == "goals" || step == "firstDose" { capture("setup-\(step)") }
-            if step == "account" { fillAccountAndContinue() } else { answerAndContinue(step) }
+            if step == "goals" { capture("setup-\(step)") }
+            answerAndContinue(step)
         }
+        assertSetupStep("plan")
+        if last == "plan" { return }
+        tap("setup.continue")
+        assertSetupStep("account")
+        fillAccountAndContinue()
         assertSetupStep("paywall")
     }
 
@@ -504,13 +498,39 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("welcome")
     }
 
+    func testSetupConfirmationLayoutStaysAligned() {
+        var baseline: (heading: CGRect, action: CGRect)?
+        for (step, identifier) in [("commitment", "setup.goal-calendar"), ("trust", "setup.privacy")] {
+            launchSandbox(arguments: ["--setup-step", step])
+            assertSetupStep(step)
+            let heading = element(identifier)
+            XCTAssertTrue(heading.waitForExistence(timeout: 5))
+            let action = app.buttons["setup.continue"]
+            capture("setup-alignment-" + step)
+            if let baseline {
+                XCTAssertEqual(heading.frame.minY, baseline.heading.minY, accuracy: 1)
+                XCTAssertEqual(heading.frame.midX, baseline.heading.midX, accuracy: 1)
+                XCTAssertEqual(action.frame, baseline.action)
+            } else {
+                baseline = (heading.frame, action.frame)
+            }
+            app.terminate()
+        }
+    }
+
     func testEverySetupScreenHasReviewScreenshots() {
-        let screens = setupOrder + ["paywall"]
+        let screens = setupOrder + ["plan", "account", "paywall"]
         for (index, step) in screens.enumerated() {
             if index > 0 { app.terminate() }
             launchSandbox(arguments: ["--setup-step", step])
             assertSetupStep(step)
             capture(String(format: "setup-%02d-%@", index + 1, step))
+            if step == "plan" {
+                tap("setup.preview.progress")
+                capture("setup-plan-progress")
+                tap("setup.preview.vault")
+                capture("setup-plan-vault")
+            }
             if step == "paywall" {
                 app.swipeUp()
                 capture("setup-paywall-details")
@@ -521,7 +541,7 @@ final class AlongUITests: XCTestCase {
     func testSetupHeadingGrowsBeyondFirstAccessibilitySize() {
         func headingHeight(at category: String) -> CGFloat {
             launchSandbox(arguments: ["--setup-step", "goals", "-UIPreferredContentSizeCategoryName", category])
-            let heading = app.staticTexts["What are you hoping to notice?"].firstMatch
+            let heading = app.staticTexts["What are your peptides for?"].firstMatch
             XCTAssertTrue(heading.waitForExistence(timeout: 5))
             return heading.frame.height
         }
@@ -562,7 +582,7 @@ final class AlongUITests: XCTestCase {
 
     func testBirthdayRequiresAnAdultAndExplicitConfirmation() {
         launchSandbox()
-        tap("setup.continue")
+        tap("setup.quick")
         assertSetupStep("birthday")
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
         chooseBirthday(age: 17)
@@ -587,62 +607,110 @@ final class AlongUITests: XCTestCase {
         assertSetupStep("birthday")
         XCTAssertFalse(app.buttons["setup.continue"].isEnabled, "Unconfirmed birthdays must not persist")
         confirmBirthday()
-        assertSetupStep("experience")
-    }
-
-    func testRetiredStepsAdvanceToTheNewRoute() {
-        launchSandbox(arguments: ["--setup-step", "letter"])
-        assertSetupStep("baseline")
-        tap("setup.back")
-        assertSetupStep("goals")
-    }
-
-    func testEachPeptideGetsItsOwnScheduleBeforeTheFirstWeek() {
-        launchSandbox()
-        for step in ["welcome", "birthday", "experience"] { assertSetupStep(step); answerAndContinue(step) }
         assertSetupStep("compounds")
-        selectCompound("BPC-157")
-        selectCompound("Tirzepatide")
+    }
+
+    func testChosenTargetShowsCalendarAndOffersReflectionOnPlan() {
+        launchSandbox(arguments: ["--setup-step", "target"])
         tap("setup.continue")
-        assertSetupStep("schedules")
-        XCTAssertFalse(app.buttons["setup.continue"].isEnabled, "Nothing is chosen for the person")
-        tap("setup.schedule.BPC-157.daily")
-        XCTAssertFalse(app.buttons["setup.continue"].isEnabled, "One peptide's schedule is never applied to another")
-        tap("setup.schedule.Tirzepatide.weekly")
-        XCTAssertFalse(app.buttons["setup.continue"].isEnabled, "A weekly schedule needs its day")
-        tap("setup.schedule.Tirzepatide.weekday.1")
-        XCTAssertTrue(app.buttons["setup.continue"].isEnabled)
-        capture("setup-schedules-answered")
+        assertSetupStep("commitment")
+        XCTAssertTrue(element("setup.goal-calendar").label.contains("80"))
+        XCTAssertEqual(app.buttons["setup.continue"].label, "Continue")
         tap("setup.continue")
-        assertSetupStep("goals")
-        tap("setup.continue")
-        // No goals means no check-in measures, so the baseline is skipped.
-        assertSetupStep("reminders")
-        tap("setup.reminders.skip")
-        assertSetupStep("firstDose")
-        XCTAssertTrue(element("setup.first-week").waitForExistence(timeout: 5))
-        capture("setup-first-week")
+        assertSetupStep("compounds")
         app.terminate()
-        launchSandbox(reset: false)
-        assertSetupStep("firstDose")
+        launchSandbox(arguments: ["--setup-step", "plan"])
+        let option = app.switches["setup.plan.reflection"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        let control = option.descendants(matching: .switch).firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertEqual(control.value as? String, "1")
+        control.tap()
+        let off = NSPredicate(format: "value == %@", "0")
+        expectation(for: off, evaluatedWith: control)
+        waitForExpectations(timeout: 5)
         tap("setup.continue")
         assertSetupStep("account")
-        fillAccountAndContinue()
-        assertSetupStep("paywall")
+        tap("setup.back")
+        assertSetupStep("plan")
+        XCTAssertEqual(option.value as? String, "0")
     }
 
-    func testSetupCanDeferAddingAPeptide() {
+    func testSkippingTargetSkipsGoalCalendar() {
+        launchSandbox(arguments: ["--setup-step", "target"])
+        tap("setup.target.skip")
+        assertSetupStep("compounds")
+    }
+
+    func testRetiredNotesStepsAdvanceToTrust() {
+        launchSandbox(arguments: ["--setup-step", "letter"])
+        assertSetupStep("trust")
+        tap("setup.back")
+        assertSetupStep("doseTime")
+    }
+
+    func testQuickSetupReviewsAWeeklyScheduleBeforeAccount() {
+        launchSandbox()
+        assertSetupStep("welcome")
+        capture("setup-quick-welcome")
+        tap("setup.quick")
+        assertSetupStep("birthday")
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
+        capture("setup-quick-age")
+        confirmBirthday()
+        assertSetupStep("compounds")
+        tap("setup.compound.BPC-157")
+        capture("setup-quick-compounds")
+        tap("setup.continue")
+        tap("setup.frequency.weekly")
+        capture("setup-quick-frequency")
+        tap("setup.continue")
+        assertSetupStep("doseTime")
+        XCTAssertFalse(app.buttons["setup.continue"].isEnabled)
+        tap("setup.weekday.2")
+        let mondaySelected = NSPredicate(format: "selected == true")
+        expectation(for: mondaySelected, evaluatedWith: app.buttons["setup.weekday.2"])
+        waitForExpectations(timeout: 3)
+        XCTAssertTrue(app.buttons["setup.continue"].isEnabled)
+        capture("setup-quick-days")
+        tap("setup.continue")
+        assertSetupStep("reminders")
+        capture("setup-quick-reminders")
+        tap("setup.reminders.skip")
+        assertSetupStep("plan")
+        XCTAssertTrue(element("setup.next.BPC-157").waitForExistence(timeout: 5))
+        capture("setup-quick-plan")
+        tap("setup.edit-schedule")
+        tap("setup.frequency.later")
+        tap("setup.continue")
+        assertSetupStep("plan")
+        XCTAssertFalse(element("setup.next.BPC-157").exists)
+        XCTAssertTrue(app.staticTexts["BPC-157 · No schedule yet"].exists)
+        capture("setup-quick-no-schedule")
+        app.terminate()
+        launchSandbox(reset: false)
+        assertSetupStep("plan")
+        tap("setup.continue")
+        assertSetupStep("account")
+        capture("setup-quick-account")
+        fillAccountAndContinue()
+        assertSetupStep("paywall")
+        capture("setup-quick-paywall")
+    }
+
+    func testQuickSetupCanDeferAddingAPeptide() {
         launchSandbox(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "--dark-review"])
-        for step in ["welcome", "birthday", "experience"] { assertSetupStep(step); answerAndContinue(step) }
+        tap("setup.quick")
+        assertSetupStep("birthday")
+        confirmBirthday()
         assertSetupStep("compounds")
         XCTAssertEqual(app.buttons["setup.continue"].label, "Add a peptide later")
         tap("setup.continue")
-        // Without a peptide there is nothing to schedule, remind or log.
-        assertSetupStep("goals")
+        assertSetupStep("plan")
         tap("setup.back")
         assertSetupStep("compounds")
         tap("setup.continue")
-        assertSetupStep("goals")
+        assertSetupStep("plan")
         tap("setup.continue")
         assertSetupStep("account")
         fillAccountAndContinue()
@@ -661,9 +729,6 @@ final class AlongUITests: XCTestCase {
         tap("setup.skip-paywall")
         XCTAssertTrue(element("journal.preview").waitForExistence(timeout: 10))
         tap("today.log-extra")
-        // Two peptides: the extra dose names which one, never guessed.
-        XCTAssertFalse(app.buttons["dose.save"].isEnabled)
-        tap("dose.peptide.BPC-157")
         tap("dose.save")
         navigationTab("Progress").tap()
         tap("progress.segment.history")
@@ -693,21 +758,18 @@ final class AlongUITests: XCTestCase {
 
     }
 
-    func testGoalsChooseTheBaselineMeasures() {
+    func testSetupWithoutWeightGoalSkipsWeightScreens() {
         launchSandbox()
-        for step in ["welcome", "birthday", "experience", "compounds", "schedules"] { assertSetupStep(step); answerAndContinue(step) }
+        for step in ["welcome", "birthday", "experience"] { assertSetupStep(step); answerAndContinue(step) }
         assertSetupStep("goals")
+        // Goals start empty. Pick a non-weight goal and leave weight loss unselected.
         XCTAssertFalse(app.buttons["setup.goal.weightLoss"].isSelected, "No goal is preselected")
         selectIfPresent("setup.goal.skin")
         tap("setup.continue")
-        assertSetupStep("baseline")
-        XCTAssertTrue(element("setup.baseline.Skin").waitForExistence(timeout: 5))
-        XCTAssertFalse(element("setup.baseline.Appetite").exists, "Only the chosen goal's measures are asked")
-        XCTAssertEqual(app.buttons["setup.continue"].label, "Skip for now")
-        tap("setup.baseline.Skin.3")
-        XCTAssertEqual(app.buttons["setup.continue"].label, "Continue")
+        for step in ["motivation", "focus", "obstacles", "showcase", "horizon"] { assertSetupStep(step); answerAndContinue(step) }
+        assertSetupStep("compounds")
         tap("setup.back")
-        assertSetupStep("goals")
+        assertSetupStep("horizon")
     }
 
     func testLocalStoreKitCheckoutAndRelaunch() throws {
@@ -892,18 +954,16 @@ final class AlongUITests: XCTestCase {
         app.terminate()
         launchSandbox(reset: false)
         assertSetupStep("paywall")
-        // Back from the paywall passes through the account gate before the first week.
+        // Back from the paywall passes through the account gate before the plan.
         tap("setup.back")
         assertSetupStep("account")
         tap("setup.back")
-        assertSetupStep("firstDose")
+        assertSetupStep("plan")
         tap("setup.back")
         assertSetupStep("reminders")
         tap("setup.reminders.skip")
-        assertSetupStep("firstDose")
+        assertSetupStep("plan")
         tap("setup.continue")
-        assertSetupStep("account")
-        fillAccountAndContinue()
         assertSetupStep("paywall")
     }
 
@@ -964,22 +1024,21 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(custom.waitForExistence(timeout: 5) && custom.isSelected, "A custom peptide can be added from search")
         capture("setup-compounds-custom")
         tap("setup.continue")
-        assertSetupStep("schedules")
-        XCTAssertTrue(element("setup.schedule.card.My blend").exists, "Every chosen peptide gets its own schedule")
+        assertSetupStep("frequency")
     }
 
     func testIncompleteSetupResumesAtSavedStep() {
         launchSandbox()
-        advanceThroughSetup(until: "baseline")
+        advanceThroughSetup(until: "showcase")
         app.terminate()
         launchSandbox(reset: false)
-        assertSetupStep("baseline")
+        assertSetupStep("showcase")
         tap("setup.back")
-        assertSetupStep("goals")
-        XCTAssertTrue(app.buttons["setup.goal.recovery"].isSelected, "Answers survive a relaunch")
+        assertSetupStep("obstacles")
+        XCTAssertTrue(app.buttons["setup.obstacle.forgetting"].isSelected)
         tap("setup.back")
-        assertSetupStep("schedules")
-        XCTAssertTrue(app.buttons["setup.schedule.BPC-157.daily"].isSelected)
+        assertSetupStep("focus")
+        XCTAssertTrue(app.buttons["setup.focus.family"].isSelected, "Answers survive a relaunch")
     }
 
     func testSampleJourneyCheckInAndPersistence() throws {
@@ -1207,6 +1266,17 @@ final class AlongUITests: XCTestCase {
         tap("dose.save")
         XCTAssertTrue(entry.label.contains("Calendar correction"))
         capture("calendar-corrected-dose")
+    }
+
+    func testPlanPreviewsStayInSetup() {
+        launchSandbox(arguments: ["--setup-step", "plan"])
+        assertSetupStep("plan")
+        for tab in ["progress", "vault", "today"] {
+            let identifier = "setup.preview.\(tab)"
+            tap(identifier)
+            XCTAssertTrue(app.buttons[identifier].isSelected)
+            assertSetupStep("plan")
+        }
     }
 
     func testWeightInvitationAndHiding() {

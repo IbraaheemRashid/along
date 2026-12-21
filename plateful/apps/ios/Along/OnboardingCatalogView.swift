@@ -81,17 +81,14 @@ extension SetupStep {
         case .frequency: "Dose frequency"
         case .doseTime: "Usual dose time"
         case .obstacles: "What gets in the way"
-        case .trust: "Privacy note (retired)"
+        case .trust: "Thank you for trusting us"
         case .reminders: "Dose reminders"
         case .referral: "Referral code"
         case .ready: "Time to build"
         case .building: "Building your protocol"
-        case .plan: "Your protocol (retired)"
+        case .plan: "Your protocol"
         case .account: "Create account"
         case .paywall: "Paywall"
-        case .schedules: "A schedule for each peptide"
-        case .baseline: "Before you start (baseline check-in)"
-        case .firstDose: "Log your first dose or see your week"
         }
     }
 }

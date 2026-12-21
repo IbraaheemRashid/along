@@ -72,9 +72,8 @@ import Foundation
         planPreview.peptideSchedules = ["BPC-157": .every(3, at: morning)]
         let shown = planPreview.previewWeek(starting: "2026-12-30")
         expect(shown.count == 7 && shown.filter(\.scheduled).map(\.key) == ["2026-12-30", "2027-01-02", "2027-01-05"], "Setup preview starts on today's date and respects intervals across year boundaries")
-        planPreview.peptideSchedules["BPC-157"] = .unscheduled
-        expect(planPreview.previewWeek(starting: "2026-12-30").allSatisfy { !$0.scheduled }
-               && planPreview.firstScheduledDose(from: "2026-12-30") == nil, "Setting a schedule later never previews a dose")
+        planPreview.frequency = .later
+        expect(planPreview.previewWeek(starting: "2026-12-30").allSatisfy { !$0.scheduled }, "Deferring scheduling never previews a dose")
         let rest = PlannedBreak(startKey: "2026-11-03", endKey: "2026-11-05")
         let interrupted = interval.replacingBreak(nil, with: rest)!
         expect(!ProtocolSchedule.isDue(interrupted, on: "2026-11-04") && ProtocolSchedule.isDue(interrupted, on: "2026-11-07"), "Breaks do not shift interval schedules")
@@ -456,7 +455,7 @@ import Foundation
 
         var goalBook = Journal()
         goalBook.startDate = now.addingTimeInterval(-10 * 86_400)
-        goalBook.setupProfile = { var draft = SetupDraft.example(at: .paywall); draft.usesMetric = true; draft.weightKg = 88.4; draft.targetKg = 80; draft.hasChosenTarget = true; return draft }() // A profile from before weight left setup.
+        goalBook.setupProfile = SetupDraft.example(at: .paywall)
         goalBook.showWeight = true
         func reading(_ kg: Double, _ daysAgo: Int, sample: Bool = false) -> WeightEntry {
             let date = now.addingTimeInterval(-Double(daysAgo) * 86_400)

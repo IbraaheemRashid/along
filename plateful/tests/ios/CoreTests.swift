@@ -84,7 +84,7 @@ import Foundation
                "Import is repeatable without duplication or backfill celebrations")
         store.error = nil
         store.journal.weights.append(reading(-4, 84))
-        store.journal.setupProfile = { var draft = SetupDraft.example(at: .paywall); draft.usesMetric = true; draft.weightKg = 88.4; draft.targetKg = 80; draft.hasChosenTarget = true; return draft }() // A profile from before weight left setup.
+        store.journal.setupProfile = SetupDraft.example(at: .paywall)
         let profile = store.journal.setupProfile
         let peptide = TrackedPeptide(name: "Example", schedule: .daily(at: DoseTime(hour: 8, minute: 0)), startKey: day(-10))
         expect(store.savePeptide(peptide), "Save a protocol before changing goals")
@@ -482,70 +482,47 @@ import Foundation
 
         var setup = SetupDraft()
         expect(setup.step == .welcome && setup.progress == 0, "Peptide setup starts on the welcome screen")
-        expect(SetupDraft.route.first == .welcome && SetupDraft.route.last == .paywall, "Peptide setup ends on the paywall")
-        expect(SetupStep.flowOrder.count == SetupStep.allCases.count && Set(SetupStep.flowOrder) == Set(SetupStep.allCases),
-               "Every screen, retired or not, has exactly one place in the flow order")
-        expect(SetupDraft.route.allSatisfy { !SetupDraft.retiredSteps.contains($0) }
-               && Set(SetupDraft.route).union(SetupDraft.retiredSteps) == Set(SetupStep.allCases),
-               "Every screen is either on the one route or retired")
-        expect(SetupDraft.route.count == 11, "One route of about ten screens replaces quick and guided setup")
+        expect(SetupStep.allCases.first == .welcome && SetupStep.allCases.last == .paywall, "Peptide setup ends on the paywall")
         expect(setup.goals.isEmpty, "No goal is preselected before the user chooses")
-        expect(!setup.canContinue(at: .experience) && !setup.canContinue(at: .birthday), "Required setup choices need an explicit answer")
-        expect(setup.canContinue(at: .goals) && setup.canContinue(at: .baseline), "Goals and the baseline check-in are optional")
-        expect(setup.steps == [.welcome, .birthday, .experience, .compounds, .goals, .account, .paywall],
-               "With no peptides or goals there is nothing to schedule, rate, remind or log")
-        expect(setup.step(after: .welcome) == .birthday && setup.step(after: .birthday) == .experience
-               && setup.step(after: .experience) == .compounds, "Age, experience, then peptides: the peptide question is fourth")
-        setup.toggleCompound("Tirzepatide"); setup.toggleCompound("BPC-157")
-        expect(setup.step(after: .compounds) == .schedules && !setup.canContinue(at: .schedules), "Each chosen peptide needs its own schedule answer")
-        setup.peptideSchedules["Tirzepatide"] = .on([1], at: DoseTime(hour: 9, minute: 0))
-        expect(!setup.canContinue(at: .schedules) && setup.schedule(for: "BPC-157") == .unscheduled,
-               "One peptide's schedule is never applied to another")
-        setup.peptideSchedules["BPC-157"] = .daily(at: DoseTime(hour: 8, minute: 0))
-        expect(setup.canContinue(at: .schedules) && setup.hasScheduledPeptides && setup.isValid, "Daily and weekly answers are both valid draft schedules")
-        setup.goals = [.weightLoss, .recovery]
-        expect(setup.checkInMeasures == [.appetite, .energy, .recovery], "Goals map to check-in measures, capped at three")
-        expect(setup.steps == [.welcome, .birthday, .experience, .compounds, .schedules, .goals, .baseline, .reminders, .firstDose, .account, .paywall],
-               "The full route asks about peptides, schedules, goals and a baseline before the first dose and price")
-        expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .firstDose
-               && setup.step(before: .firstDose) == .reminders && setup.step(before: .reminders) == .baseline,
-               "Going back from the paywall retraces the route")
-        setup.step = .schedules
-        let scheduleProgress = setup.progress
-        setup.step = .firstDose
-        expect(scheduleProgress > 0 && scheduleProgress < setup.progress && setup.progress < 1, "The progress bar follows the shorter route")
-        setup.peptideSchedules["Tirzepatide"] = .unscheduled; setup.peptideSchedules["BPC-157"] = .unscheduled
-        expect(setup.canContinue(at: .schedules) && !setup.steps.contains(.reminders) && setup.steps.contains(.firstDose),
-               "“Set later” is an answer; reminders drop out when nothing is scheduled")
-        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) }, "Retired screens are never shown")
-        expect(setup.step(after: .source) == .compounds && setup.step(after: .shelf) == .schedules
-               && setup.step(after: .frequency) == .schedules && setup.step(after: .doseTime) == .schedules,
-               "Drafts saved on attribution, shelf or shared-frequency screens resume at the next new screen")
-        expect(setup.step(after: .motivation) == .baseline && setup.step(after: .weight) == .baseline
-               && setup.step(after: .trust) == .firstDose && setup.step(after: .plan) == .firstDose
-               && setup.step(after: .building) == .firstDose && setup.step(after: .referral) == .firstDose,
-               "Drafts saved on retired personal, weight, trust or plan screens move forward")
-        setup.baselineRatings = ["Recovery": 2, "Appetite": 4]
-        expect(setup.isValid && setup.canContinue(at: .baseline), "Baseline ratings are saved in the draft")
-        setup.baselineRatings["Pain"] = 6
-        expect(!setup.isValid && !setup.canContinue(at: .baseline), "Ratings outside 1–5 are rejected")
-        setup.baselineRatings = ["Unknown": 3]
-        expect(!setup.isValid, "Unknown measures are rejected")
-        setup.baselineRatings = ["Recovery": 2]
-        expect(try JSONDecoder().decode(SetupDraft.self, from: JSONEncoder().encode(setup)) == setup, "Per-peptide schedules and the baseline survive relaunch")
-        setup.baselineRatings = [:]
-        setup.compounds = []
+        expect(!setup.canContinue(at: .experience) && !setup.canContinue(at: .goals) && !setup.canContinue(at: .birthday)
+               && !setup.canContinue(at: .frequency), "Required setup choices need an explicit answer")
+        expect(setup.canContinue(at: .source) && setup.canContinue(at: .obstacles), "Guided personalisation and attribution questions are optional")
         setup.goals = [.recovery]
+        setup.focus = .walking
+        expect(setup.step(after: .welcome) == .birthday && setup.step(after: .birthday) == .experience, "Ask age before personal questions")
+        expect(!setup.steps.contains(.weight) && !setup.steps.contains(.target) && setup.step(after: .horizon) == .compounds, "Weight and memorable-notes screens stay out without a weight goal")
+        expect(setup.step(after: .weight) == .compounds, "Leaving a retired or hidden screen moves forward")
+        setup.goals.insert(.weightLoss)
+        expect(setup.step(after: .weight) == .target && setup.step(before: .compounds) == .target, "Weight goals add the goal-weight screen; commitment waits for a chosen target")
+        expect(!setup.steps.contains(.frequency) && !setup.steps.contains(.reminders) && !setup.steps.contains(.shelf), "Guided onboarding skips shelf, frequency and reminders when no peptides are selected")
+        expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .trust, "With no peptides, going back from paywall visits account, plan, then trust")
+        setup.toggleCompound("BPC-157")
+        setup.frequency = .daily
+        expect(setup.steps.contains(.shelf) && setup.steps.contains(.frequency) && setup.steps.contains(.doseTime) && setup.steps.contains(.reminders), "Selecting a peptide and schedule adds shelf, frequency, dose time, and reminders in guided onboarding")
+        expect(setup.step(before: .paywall) == .account && setup.step(before: .account) == .plan && setup.step(before: .plan) == .reminders, "Going back from the paywall lands on account, plan, then reminders")
+        expect(setup.schedule(for: "BPC-157") == .daily(at: DoseTime(hour: setup.doseHour, minute: setup.doseMinute)), "Guided daily setup uses the chosen dose time")
+        setup.frequency = .later
+        expect(setup.schedule(for: "BPC-157") == .unscheduled && !setup.steps.contains(.reminders), "Deferring schedule leaves peptides unscheduled and skips empty reminders")
+        setup.frequency = nil
+        setup.toggleCompound("BPC-157")
+        expect(SetupDraft.retiredSteps.allSatisfy { !setup.steps.contains($0) } && setup.step(after: .reminders) == .plan
+               && setup.step(after: .building) == .plan && setup.step(after: .plan) == .account
+               && setup.step(after: .account) == .paywall, "Retired steps are skipped and plan advances cleanly to account then paywall")
+        expect(setup.step(after: .referral) == .plan, "A draft saved on a retired screen moves forward")
         do {
             var guided = SetupDraft()
             guided.confirmedAdult = true
             guided.goals = [.weightLoss]
             guided.compounds = ["Tirzepatide"]
-            expect(guided.step(after: .compounds) == .schedules && guided.step(after: .glpSurvey) == .baseline,
-                   "Schedules follow peptides; old survey drafts move forward")
+            expect(guided.step(after: .compounds) == .shelf && guided.step(after: .shelf) == .frequency && guided.step(after: .glpSurvey) == .frequency, "Shelf sits after compounds; existing survey drafts skip the retired step")
+            expect(guided.step(after: .source) == .motivation, "Old attribution drafts resume with motivation")
+            expect(guided.weeklyQuestion == nil && !guided.steps.contains(.commitment), "Skipping the personal focus leaves no pretend example")
             guided.hasChosenTarget = true
-            expect(!guided.steps.contains(.weight) && !guided.steps.contains(.target) && !guided.steps.contains(.commitment),
-                   "Nothing about goal weight appears in setup, even with a weight-loss goal")
+            expect(guided.showsGoalCalendar && guided.step(after: .target) == .commitment && guided.weeklyQuestion == nil,
+                   "A chosen target shows the calendar without inventing a personal question")
+            guided.goals = [.recovery]
+            expect(!guided.showsGoalCalendar && !guided.steps.contains(.commitment), "Removing weight hides a previously set target")
+            guided.goals = [.weightLoss]
             guided.hasChosenTarget = false
             guided.motivation = .reset
             guided.focus = .walking
@@ -563,9 +540,7 @@ import Foundation
             let personal = JournalStore(directory: testRoot.appendingPathComponent("opening-page"), arguments: [], clearCredentials: {})
             personal.setup = resumed
             expect(personal.finishSetup(now: now, calendar: calendar), "Setup can finish without inventing Notes entries")
-            expect(personal.journal.weights.isEmpty, "A weight-loss goal never creates a weight record during setup")
-            expect(personal.progressSegmentRequest == "history" && personal.selectedTab == 0, "An old horizon still queues History, while setup lands on Today")
-            expect(personal.journal.hasCompletedAppTutorial == true, "Finishing setup never opens the Vault tour over Today")
+            expect(personal.progressSegmentRequest == "history" && personal.selectedTab == 3, "Horizon queues History while landing on Vault")
             expect(personal.journal.journalNotes.isEmpty, "Retired opening-page answers are not written into Notes")
             expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
             expect(personal.journal.setupProfile?.letter.isEmpty == true && personal.journal.setupProfile?.remindAtMilestones != true, "Setup no longer keeps a future letter on the profile")
@@ -585,19 +560,20 @@ import Foundation
         do {
             var quick = SetupDraft()
             quick.quickSetup = true
-            expect(quick.steps == SetupDraft().steps, "An old quick-setup draft follows the same single route")
+            expect(quick.steps == [.welcome, .birthday, .compounds, .plan, .account, .paywall], "A new journal with no peptides has no shelf, schedule, reminder or history questions")
             expect(!quick.isAdult() && quick.birthDate == nil, "An untouched draft never invents a birthday or adult consent")
             quick.confirmedAdult = true
             quick.step = .compounds
             expect(quick.progress > 0 && quick.progress < 1, "Progress reflects visible questionnaire steps")
             quick.toggleCompound("My peptide")
-            quick.peptideSchedules["My peptide"] = .on([2], at: DoseTime(hour: 8, minute: 0))
-            expect(quick.steps == [.welcome, .birthday, .experience, .compounds, .schedules, .goals, .reminders, .firstDose, .account, .paywall],
-                   "A weekly peptide with no goals adds schedules, reminders and the first dose")
-            quick.peptideSchedules["My peptide"] = .unscheduled
-            expect(!quick.steps.contains(.reminders) && quick.steps.contains(.firstDose), "Setting a schedule later skips reminders")
-            expect(quick.initialPeptides(startKey: "2026-11-01").allSatisfy { $0.schedule == .unscheduled }, "“Set later” leaves the resulting peptide unscheduled")
-            quick.step = .account
+            quick.frequency = .weekly
+            quick.sharedWeekdays = [2]
+            expect(quick.steps == [.welcome, .birthday, .compounds, .shelf, .frequency, .doseTime, .reminders, .plan, .account, .paywall], "A weekly quick setup visits the shelf and only relevant steps")
+            expect(quick.step(after: .reminders) == .plan && quick.step(before: .plan) == .reminders, "Reminders open the plan, and Back returns to reminders")
+            quick.frequency = .later
+            expect(quick.steps.contains(.shelf) && !quick.steps.contains(.doseTime) && !quick.steps.contains(.reminders) && !quick.steps.contains(.ready), "Deferring a schedule keeps the shelf and skips dose time, reminders and a past injection")
+            expect(quick.initialPeptides(startKey: "2026-11-01").allSatisfy { $0.schedule == .unscheduled }, "Deferring clears a previously selected weekly schedule from the resulting protocol")
+            quick.step = .plan
             let data = try JSONEncoder().encode(quick)
             let restored = try JSONDecoder().decode(SetupDraft.self, from: data)
             expect(restored == quick && restored.isAdult() && restored.birthDate == nil, "A quick setup resumes with age confirmation and no date of birth")
@@ -610,8 +586,7 @@ import Foundation
             legacyStore.setup = legacy
             _ = legacyStore.saveSetup()
             let reopened = JournalStore(directory: legacyStore.storageDirectory, arguments: [], clearCredentials: {})
-            expect(!reopened.setup.quickSetup && reopened.setup.step == .account && reopened.setup.birthDate == legacy.birthDate,
-                   "A draft stopped on retired building advances to the next visible screen")
+            expect(!reopened.setup.quickSetup && reopened.setup.step == .plan && reopened.setup.birthDate == legacy.birthDate, "A guided draft stopped on retired building advances cleanly to plan")
             var accountDraft = legacy
             accountDraft.step = .account
             let accountStore = JournalStore(directory: testRoot.appendingPathComponent("guided-account-step"), arguments: [], clearCredentials: {})
@@ -645,7 +620,7 @@ import Foundation
             expect(archive.setupProfile?.confirmedAdult == true && archive.setupProfile?.birthDate == nil, "Backup restores a confirmed adult without requiring a birthday")
         }
         setup.goals = [.recovery]
-        expect(setup.step(before: .target) == .goals, "Back from a retired step lands on the nearest visible screen")
+        expect(setup.step(before: .target) == .horizon, "Back from a hidden step lands on the nearest visible screen")
         setup.goals = [.weightLoss]; setup.weightKg = 90
         setup.prepareTarget()
         expect(setup.targetKg == setup.weightKg && setup.targetDirection == "Maintain weight", "Target weight starts neutrally at current weight without assuming weight loss")
@@ -701,9 +676,8 @@ import Foundation
 
         let setupRoot = testRoot.appendingPathComponent("peptide-setup")
         let setupStore = JournalStore(directory: setupRoot, arguments: [], clearCredentials: {})
-        let eight = DoseTime(hour: 8, minute: 0)
-        for name in setup.compounds { setup.peptideSchedules[name] = .daily(at: eight) }
-        setup.step = .schedules
+        setup.frequency = .daily
+        setup.step = .frequency
         setupStore.setup = setup
         let resumedSetup = JournalStore(directory: setupRoot, arguments: [], clearCredentials: {})
         expect(resumedSetup.setup == setup && !resumedSetup.journal.hasOnboarded, "Incomplete setup resumes at the saved screen")
@@ -714,14 +688,14 @@ import Foundation
         ]
         expect(resumedSetup.finishSetup(now: now, calendar: calendar), "A valid setup completes")
         expect(resumedSetup.journal.hasOnboarded && resumedSetup.journal.setupProfile?.weightKg == 88.4, "Setup answers are saved to the journal")
-        expect(resumedSetup.selectedTab == 0, "Finishing setup lands on Today")
+        expect(resumedSetup.selectedTab == 3, "Finishing setup lands on the Vault shelf")
         expect(resumedSetup.journal.vault.count == 2
                && resumedSetup.journal.vault.contains { $0.peptideName == "BPC-157" && $0.details?.lot == "BPC-22" && $0.state == .unmixed }
                && resumedSetup.journal.vault.contains { $0.peptideName == "TB-500" && $0.labelAmount == 10 && $0.details == nil },
                "Labeled setup vials become sealed shelf records with optional lots")
         expect(resumedSetup.setup.setupVials.isEmpty, "Transient shelf drafts are cleared after handoff")
-        expect(resumedSetup.journal.weights.isEmpty, "An old draft's weight answer stays on the profile and never becomes a weigh-in")
-        expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.weights.isEmpty && resumedSetup.journal.vault.count == 2, "Finishing twice never duplicates shelf vials")
+        expect(resumedSetup.journal.weights.count == 1 && resumedSetup.journal.weights[0].kilograms == 88.4 && resumedSetup.journal.showWeight, "Starting weight becomes the first weight record")
+        expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.weights.count == 1 && resumedSetup.journal.vault.count == 2, "Finishing twice never duplicates the starting weight or shelf vials")
         let noWeightGoal = JournalStore(directory: testRoot.appendingPathComponent("skin-setup"), arguments: [], clearCredentials: {})
         noWeightGoal.setup = setup
         noWeightGoal.setup.goals = [.skin]
@@ -737,16 +711,16 @@ import Foundation
         expect(handover.allSatisfy { $0.amount == nil && $0.startKey == "2026-11-01" }, "Setup never fills in a dose amount")
         expect(handover.allSatisfy { $0.schedule == .daily(at: DoseTime(hour: setup.doseHour, minute: setup.doseMinute)) }, "Onboarding carries forward the chosen daily schedule")
         expect(resumedSetup.finishSetup(now: now, calendar: calendar) && resumedSetup.journal.protocolPeptides.count == handover.count, "Finishing twice never duplicates peptides")
-        var weeklySetup = setup; weeklySetup.quickSetup = true; weeklySetup.frequency = .weekly; weeklySetup.peptideSchedules = [:]
+        var weeklySetup = setup; weeklySetup.quickSetup = true; weeklySetup.frequency = .weekly
         let morning = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
         expect(weeklySetup.initialPeptides(startKey: "2026-11-04").allSatisfy { $0.schedule == .unscheduled }, "Old weekly drafts never infer a weekday from completion")
         weeklySetup.sharedWeekdays = [6]
         expect(weeklySetup.initialPeptides(startKey: "2026-11-04").first?.schedule == .on([6], at: morning), "Weekly setup uses the selected weekday")
-        var fewSetup = setup; fewSetup.quickSetup = true; fewSetup.frequency = .fewPerWeek; fewSetup.peptideSchedules = [:]
+        var fewSetup = setup; fewSetup.quickSetup = true; fewSetup.frequency = .fewPerWeek
         expect(!fewSetup.canContinue(at: .doseTime), "Several dose days must be selected explicitly")
         fewSetup.sharedWeekdays = [3, 7]
         expect(fewSetup.canContinue(at: .doseTime) && fewSetup.initialPeptides(startKey: "2026-11-04").allSatisfy { $0.schedule == .on([3, 7], at: morning) }, "Shared weekdays match the user's choices")
-        var varied = setup; varied.quickSetup = true; varied.frequency = .varies; varied.peptideSchedules = [:]
+        var varied = setup; varied.quickSetup = true; varied.frequency = .varies
         let evening = DoseTime(hour: 20, minute: 45)
         varied.peptideSchedules[setup.compounds[0]] = .on([3], at: evening)
         varied.peptideSchedules[setup.compounds[1]] = .on([2, 6], at: morning)
@@ -764,7 +738,6 @@ import Foundation
         expect(varied.peptideSchedules[setup.compounds[0]] == nil, "Removing a peptide clears its draft schedule")
         do {
             var weeklySetup = setup
-            weeklySetup.peptideSchedules = [:]
             weeklySetup.quickSetup = true
             weeklySetup.frequency = .weekly
             expect(!weeklySetup.canContinue(at: .doseTime) && weeklySetup.schedule(for: setup.compounds[0]) == .unscheduled, "Weekly setup waits for the person to choose a day")
@@ -774,7 +747,6 @@ import Foundation
             let nextMonday = ProtocolSchedule.nextDose(after: friday, peptides: confirmed, logs: [], timeZone: calendar.timeZone)
             expect(nextMonday?.slot.dayKey == "2026-11-09", "Finishing on Friday preserves the selected Monday")
             var mixed = setup
-            mixed.peptideSchedules = [:]
             mixed.quickSetup = true
             mixed.frequency = .varies
             mixed.peptideSchedules[mixed.compounds[0]] = .on([2], at: DoseTime(hour: 8, minute: 0))
@@ -807,95 +779,6 @@ import Foundation
             expect(persisted.setup.lastInjections.isEmpty, "Completed setup keeps a single copy in the journal")
             intake.toggleCompound(name)
             expect(intake.lastInjections[name] == nil, "Removing a peptide clears only its draft injection")
-        }
-
-        do {
-            // The December 2026 acceptance case: two peptides, two different schedules.
-            let sunday = "2026-11-01"
-            expect(ProtocolSchedule.weekday(of: sunday) == 1, "The fixture day is a Sunday")
-            let nine = DoseTime(hour: 9, minute: 0), eight = DoseTime(hour: 8, minute: 0)
-            var draft = SetupDraft()
-            draft.confirmedAdult = true
-            draft.experience = .planning
-            draft.toggleCompound("Tirzepatide"); draft.toggleCompound("BPC-157")
-            draft.peptideSchedules["Tirzepatide"] = .on([1], at: nine)
-            draft.peptideSchedules["BPC-157"] = .daily(at: eight)
-            draft.goals = [.weightLoss, .recovery]
-            draft.baselineRatings = ["Appetite": 3, "Energy": 2, "Recovery": 2]
-            let week = draft.firstWeek(starting: sunday)
-            expect(week.count == 7 && week[0].slots.map(\.peptide.name) == ["BPC-157", "Tirzepatide"]
-                   && week[1].slots.map(\.peptide.name) == ["BPC-157"] && week.filter { $0.slots.contains { $0.peptide.name == "Tirzepatide" } }.count == 1,
-                   "The first week shows BPC-157 every day and Tirzepatide once, in time order")
-            expect(draft.firstScheduledDose(from: sunday)?.peptide.name == "BPC-157" && draft.firstScheduledDose(from: sunday)?.time == eight,
-                   "The first dose is the earliest scheduled one")
-            draft.markTakenToday("Tirzepatide", at: now, timeZone: calendar.timeZone)
-            draft.markTakenToday("Not chosen", at: now, timeZone: calendar.timeZone)
-            expect(draft.lastInjections.keys.sorted() == ["Tirzepatide"] && draft.isValid, "“Log it now” is kept in the draft for chosen peptides only")
-            draft.step = .paywall
-            let store = JournalStore(directory: testRoot.appendingPathComponent("tirzepatide-bpc"), arguments: [], clearCredentials: {})
-            store.setup = draft
-            expect(store.journal.protocolLogs.isEmpty && store.journal.feelings == nil, "Nothing is written to the saved data before setup finishes")
-            expect(store.finishSetup(now: now, calendar: calendar), "The acceptance setup finishes")
-            let tracked = store.journal.protocolPeptides
-            expect(tracked.map(\.name) == ["Tirzepatide", "BPC-157"]
-                   && tracked[0].schedule == DoseSchedule(kind: .weekdays, weekdays: [1], times: [nine])
-                   && tracked[1].schedule == DoseSchedule(kind: .daily, times: [eight]),
-                   "Tirzepatide weekly on Sunday 09:00 and BPC-157 daily at 08:00 produce exactly those two schedules")
-            let tirzepatideSlot = store.slots(on: sunday).first { $0.peptide.name == "Tirzepatide" }
-            let expected = DoseLog(answering: DoseSlot(peptide: tracked[0], dayKey: sunday, time: nine), at: now)
-            let logged = store.journal.protocolLogs
-            expect(logged.count == 1 && tirzepatideSlot?.isTaken == true && logged[0].peptideID == expected.peptideID
-                   && logged[0].dayKey == expected.dayKey && logged[0].scheduledTime == expected.scheduledTime
-                   && logged[0].takenAt == expected.takenAt && logged[0].amount == expected.amount && logged[0].status == .taken,
-                   "“Log it now” becomes the same record Today's one-tap log creates, answering today's slot")
-            expect(store.slots(on: sunday).first { $0.peptide.name == "BPC-157" }?.log == nil, "Other peptides are not marked taken")
-            let baseline = store.journal.feelings?.first
-            expect(store.journal.feelings?.count == 1 && baseline?.dayKey == sunday && baseline?.baseline == true
-                   && baseline?.ratings == ["Appetite": 3, "Energy": 2, "Recovery": 2], "Before-you-start ratings become today's baseline check-in")
-            expect(store.finishSetup(now: now, calendar: calendar) && store.journal.protocolLogs.count == 1 && store.journal.feelings?.count == 1,
-                   "Finishing twice never duplicates the first dose or the baseline")
-            let restored = try JournalBackup.decode(JournalBackup.make(from: store.journal).encoded()).restoring(into: Journal())
-            expect(restored.feelings?.first?.baseline == true && restored.protocolPeptides == tracked, "The baseline flag and both schedules survive backup")
-
-            var existing = Journal()
-            existing.feelings = [FeelingEntry(dayKey: sunday, ratings: ["Energy": 4])]
-            expect(existing.adoptSetupBaseline(["Energy": 1, "Appetite": 3], dayKey: sunday, now: now)
-                   && existing.feelings?.count == 1 && existing.feelings?[0].ratings == ["Energy": 4, "Appetite": 3] && existing.feelings?[0].baseline == true,
-                   "A same-day check-in keeps its own ratings and gains the missing baseline ones")
-            expect(!existing.adoptSetupBaseline(["Energy": 9], dayKey: sunday, now: now) || existing.feelings?[0].ratings["Energy"] == 4,
-                   "An invalid baseline never overwrites saved ratings")
-            let legacyFeeling = try JSONDecoder().decode(FeelingEntry.self, from: Data(#"{"dayKey":"2026-10-01","ratings":{"Mood":3},"symptoms":{},"symptomFree":false,"note":""}"#.utf8))
-            expect(legacyFeeling.baseline == nil && legacyFeeling.isValid(now: now), "Check-ins saved before baselines decode unchanged")
-            expect(String(data: try JSONEncoder().encode(legacyFeeling), encoding: .utf8)?.contains("baseline") == false,
-                   "Re-saving an old check-in adds no baseline key")
-        }
-        do {
-            let table: [(SetupGoal, [FeelingEntry.Measure])] = [
-                (.weightLoss, [.appetite, .energy]), (.recovery, [.recovery, .pain]), (.skin, [.skin]),
-                (.longevity, [.energy, .sleep]), (.muscle, [.recovery, .energy]), (.energy, [.energy, .sleep]),
-            ]
-            expect(table.count == SetupGoal.allCases.count
-                   && table.allSatisfy { FeelingEntry.Measure.measures(for: $0.0) == $0.1 && FeelingEntry.Measure.measures(for: [$0.0]) == $0.1 },
-                   "Every goal maps to its agreed check-in measures")
-            expect(FeelingEntry.Measure.measures(for: [.longevity, .energy]) == [.energy, .sleep], "Duplicate measures are removed")
-            expect(FeelingEntry.Measure.measures(for: Set(SetupGoal.allCases)).count == 3 && FeelingEntry.Measure.measures(for: []).isEmpty,
-                   "At most three measures, and none without a goal")
-            expect(FeelingEntry.Measure.pain.scale == ["None", "Mild", "Moderate", "Strong", "Severe"] && FeelingEntry.Measure.pain.lowerMeansLess
-                   && FeelingEntry.Measure.allCases.filter(\.lowerMeansLess) == [.pain], "Only pain is scored so that lower means less")
-            expect(FeelingEntry(dayKey: "2026-10-01", ratings: ["Skin": 4, "Pain": 1]).isValid(now: now), "Skin and pain ratings are valid check-ins")
-        }
-        for retired in [SetupStep.source, .showcase, .weight, .target, .commitment, .obstacles, .trust, .shelf, .plan,
-                        .motivation, .focus, .horizon, .frequency, .doseTime] {
-            expect(SetupDraft.retiredSteps.contains(retired), "\(retired.rawValue) is retired")
-            let json = #"{"step":"\#(retired.rawValue)","confirmedAdult":true,"compounds":["BPC-157"],"frequency":"daily","doseHour":7,"doseMinute":30}"#
-            let decoded = try JSONDecoder().decode(SetupDraft.self, from: Data(json.utf8))
-            expect(decoded.step == retired && decoded.isValid, "A draft saved on \(retired.rawValue) still decodes")
-            let saved = JournalStore(directory: testRoot.appendingPathComponent("retired-\(retired.rawValue)"), arguments: [], clearCredentials: {})
-            saved.setup = decoded
-            let reopened = JournalStore(directory: saved.storageDirectory, arguments: [], clearCredentials: {})
-            let resumeAt: SetupStep = retired == .source ? .compounds : .schedules
-            expect(reopened.setup.step == resumeAt && reopened.setup.compounds == ["BPC-157"] && reopened.setup.frequency == .daily,
-                   "A draft saved on \(retired.rawValue) resumes at \(resumeAt.rawValue) with its answers intact")
         }
 
         let protocolStore = resumedSetup

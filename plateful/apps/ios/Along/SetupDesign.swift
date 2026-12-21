@@ -337,6 +337,70 @@ struct SetupPasswordField: UIViewRepresentable {
     }
 }
 
+/// Horizontal ruler. `value` is in display units; `anchor` shades the span
+/// between a starting value and the current selection.
+struct SetupRuler: View {
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    var step: Double
+    var anchor: Double?
+    var accessibilityLabel: String
+    var unit: String
+    @State private var position: Int?
+    private let spacing: CGFloat = 9
+
+    private var count: Int { Int(((range.upperBound - range.lowerBound) / step).rounded()) }
+    private func index(for value: Double) -> Int { min(count, max(0, Int(((value - range.lowerBound) / step).rounded()))) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(0...count, id: \.self) { tick($0).id($0) }
+                }.scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, proxy.size.width / 2 - spacing / 2, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $position, anchor: .center)
+            .overlay {
+                Capsule().fill(Daybook.cobalt).frame(width: 3, height: 76).allowsHitTesting(false)
+            }
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18), .init(color: .black, location: 0.82), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
+        }
+        .frame(height: 80)
+        .onAppear { position = index(for: value) }
+        .onChange(of: position) { _, new in
+            // Only a scroll writes back, so a typed value between ticks is kept.
+            guard let new, new != index(for: value) else { return }
+            value = ((range.lowerBound + Double(new) * step) * 10).rounded() / 10
+        }
+        .sensoryFeedback(.selection, trigger: position)
+        .accessibilityElement()
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue("\(value.formatted(.number.precision(.fractionLength(1)))) \(unit)")
+        .accessibilityAdjustableAction { direction in
+            let current = index(for: value)
+            position = direction == .increment ? min(count, current + 1) : max(0, current - 1)
+        }
+    }
+
+    private func tick(_ index: Int) -> some View {
+        let major = index % 10 == 0, mid = index % 5 == 0
+        let shaded: Bool = {
+            guard let anchor, let position else { return false }
+            let start = self.index(for: anchor)
+            return (min(start, position)...max(start, position)).contains(index)
+        }()
+        return ZStack(alignment: .center) {
+            if shaded { Rectangle().fill(SetupTheme.tile) }
+            Rectangle().fill(major ? SetupTheme.ink : SetupTheme.muted.opacity(mid ? 0.8 : 0.45))
+                .frame(width: major ? 1.5 : 1, height: major ? 56 : mid ? 40 : 30)
+        }
+        .frame(width: spacing, height: 76)
+    }
+}
+
 /// Wraps chips onto as many lines as needed.
 struct SetupFlowLayout: Layout {
     var spacing: CGFloat = 8

@@ -61,14 +61,7 @@ import Foundation
         let redacted = try TrackerTransfer.preview(checkIns.csv, journal: empty)
         expect(redacted.feelingCount == 1 && redacted.result.orderedFeelings.first?.note == "" &&
                redacted.result.orderedFeelings.first?.symptoms["Nausea"] == 1, "Redacted check-in CSV preserves structured symptoms")
-        let legacyCSV = """
-        Date,Time,Peptide,Dose,Dose unit,Status,Site,Weight,Weight unit,Notes,Type,Mood,Energy,Sleep quality,Recovery,Appetite,No symptoms,Symptom severity
-        \(day),,,,,,,,,,Check-in,,4,,,,,"{""Nausea"":1}"
-        """
-        let legacy = try TrackerTransfer.preview(Data(legacyCSV.utf8), journal: empty)
-        expect(legacy.feelingCount == 1 && legacy.result.orderedFeelings.first?.ratings == ["Energy": 4]
-               && legacy.result.orderedFeelings.first?.symptoms["Nausea"] == 1, "Exports from before Skin and Pain still import their check-ins")
-        real.feelings?.append(FeelingEntry(dayKey: "2025-01-15", ratings: ["Skin": 3, "Pain": 1], symptomFree: true))
+        real.feelings?.append(FeelingEntry(dayKey: "2025-01-15", symptomFree: true))
         let mixed = try TrackerTransfer.Report(journal: real, days: day..."2025-01-15", doses: true, weights: true, notes: true, sites: true, checkIns: true)
         let reviewed = try TrackerTransfer.preview(mixed.csv, journal: empty, zone: zone)
         let restored = try reviewed.confirmed(against: empty)

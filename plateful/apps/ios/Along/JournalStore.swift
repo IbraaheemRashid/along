@@ -199,10 +199,9 @@ private struct OnboardingArchive: Codable {
                index > ageIndex, !setup.isAdult() {
                 setup.step = .birthday
             } else if let index = setup.steps.firstIndex(of: setup.step),
-               let scheduleIndex = setup.steps.firstIndex(of: .schedules),
-               index > scheduleIndex, !setup.canContinue(at: .schedules) {
-                // Drafts from the shared-frequency route re-check each peptide's schedule.
-                setup.step = .schedules
+               let scheduleIndex = setup.steps.firstIndex(of: .doseTime),
+               index > scheduleIndex, !setup.canContinue(at: .doseTime) {
+                setup.step = .doseTime
             }
         }
         loadingDraft = false
@@ -482,17 +481,15 @@ private struct OnboardingArchive: Codable {
         if setup.quickSetup { candidate.setupProfile?.clearGuidedAnswers() }
         candidate.weightUnit = setup.weightUnit
         if let today = DayIdentity.key(for: now, timeZone: calendar.timeZone) {
-            candidate.adoptSetupPeptides(setup.initialPeptides(startKey: today))
+            var incoming = setup.initialPeptides(startKey: today)
+            if !setup.asksForSchedule { for index in incoming.indices { incoming[index].schedule = .unscheduled } }
+            candidate.adoptSetupPeptides(incoming)
             if !journal.hasOnboarded, !candidate.adoptSetupInjections(setup.lastInjections, now: now) {
                 error = "Your last injection couldn’t be saved. Check its date and available history space."
                 return nil
             }
             if !journal.hasOnboarded {
                 candidate.adoptSetupVials(from: setup, addedKey: today, now: now)
-                if !candidate.adoptSetupBaseline(setup.baselineRatings, dayKey: today, now: now) {
-                    error = "Your first check-in couldn’t be saved. Check its ratings and available history space."
-                    return nil
-                }
             }
         }
         guard setup.tracksWeightGoal, setup.steps.contains(.weight) else { return candidate }
@@ -507,8 +504,7 @@ private struct OnboardingArchive: Codable {
         guard var candidate = journalAfterSetup(now: now, calendar: calendar) else { return false }
         candidate.hasOnboarded = true
         candidate.isDesignPreview = false
-        // The first-run tour points at Vault. A new person lands on Today and their first week instead.
-        candidate.hasCompletedAppTutorial = true
+        candidate.hasCompletedAppTutorial = false
         candidate.reconcileProgress(now: now)
         guard persist(candidate) else { return false }
         journal = candidate
@@ -517,7 +513,8 @@ private struct OnboardingArchive: Codable {
         setup.firstPage = nil
         setup.setLetter("")
         _ = saveSetup()
-        selectedTab = 0
+        selectedTab = 3
+        // Applied when Progress mounts; Vault landing still wins the first tab.
         progressSegmentRequest = setup.preferredProgressSegment
             ?? journal.setupProfile?.preferredProgressSegment
         return true
@@ -529,8 +526,7 @@ private struct OnboardingArchive: Codable {
         guard var candidate = journalAfterSetup(now: now) else { return false }
         candidate.hasOnboarded = true
         candidate.isDesignPreview = true
-        // The first-run tour points at Vault. A new person lands on Today and their first week instead.
-        candidate.hasCompletedAppTutorial = true
+        candidate.hasCompletedAppTutorial = false
         candidate.reconcileProgress(now: now)
         guard persist(candidate) else { return false }
         journal = candidate
@@ -539,7 +535,7 @@ private struct OnboardingArchive: Codable {
         setup.firstPage = nil
         setup.setLetter("")
         _ = saveSetup()
-        selectedTab = 0
+        selectedTab = 3
         progressSegmentRequest = setup.preferredProgressSegment
             ?? journal.setupProfile?.preferredProgressSegment
         return true

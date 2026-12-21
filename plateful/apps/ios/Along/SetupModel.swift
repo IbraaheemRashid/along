@@ -4,19 +4,7 @@ enum SetupStep: String, Codable, CaseIterable, Identifiable {
     case welcome, birthday, experience, goals, source, motivation, focus, obstacles, showcase, horizon
     case pinMap, weight, target, commitment, compounds, shelf, glpSurvey, frequency, doseTime, firstPage, letter
     case trust, reminders, referral, ready, building, plan, account, paywall
-    // December 2026 route. Appended so existing raw values and drafts are untouched.
-    case schedules, baseline, firstDose
     var id: String { rawValue }
-
-    /// Every screen in the order a person meets it, retired ones placed where
-    /// their answers used to be collected. A saved draft that stopped on a
-    /// retired screen resumes at the next screen in this order.
-    static let flowOrder: [SetupStep] = [
-        .welcome, .birthday, .experience, .source, .compounds, .shelf, .frequency, .doseTime, .schedules,
-        .goals, .motivation, .focus, .horizon, .obstacles, .showcase, .weight, .target, .commitment,
-        .pinMap, .glpSurvey, .firstPage, .letter, .baseline, .trust, .reminders, .referral, .ready,
-        .building, .plan, .firstDose, .account, .paywall,
-    ]
 
     /// Steps that count towards the progress bar. The welcome, loader, reveal,
     /// account gate and paywall sit outside the questionnaire.
@@ -431,10 +419,7 @@ struct SetupDraft: Codable, Equatable {
     var step: SetupStep = .welcome
     var quickSetup = false
     var experience: PeptideExperience?
-    var goals: Set<SetupGoal> = [] {
-        // Baseline ratings only exist for measures the current goals ask about.
-        didSet { baselineRatings = baselineRatings.filter { key, _ in checkInMeasures.contains { $0.rawValue == key } } }
-    }
+    var goals: Set<SetupGoal> = []
     var motivation: SetupMotivation?
     var focus: SetupFocus?
     var horizon: SetupHorizon?
@@ -467,8 +452,6 @@ struct SetupDraft: Codable, Equatable {
     var doseMinute = 0
     var obstacles: Set<SetupObstacle> = []
     var remindersRequested: Bool?
-    /// "Before you start" ratings keyed by `FeelingEntry.Measure` raw value. Optional.
-    var baselineRatings: [String: Int] = [:]
     var referralCode = ""
     var plan: OnboardingPlan = .annual
     /// Collected before paywall; Firebase account is created on successful purchase.
@@ -513,7 +496,6 @@ struct SetupDraft: Codable, Equatable {
         doseMinute = try c.decodeIfPresent(Int.self, forKey: .doseMinute) ?? base.doseMinute
         obstacles = Set(((try? c.decodeIfPresent([String].self, forKey: .obstacles)) ?? nil ?? []).compactMap(SetupObstacle.init(rawValue:)))
         remindersRequested = try c.decodeIfPresent(Bool.self, forKey: .remindersRequested)
-        baselineRatings = (try? c.decodeIfPresent([String: Int].self, forKey: .baselineRatings)) ?? nil ?? [:]
         referralCode = try c.decodeIfPresent(String.self, forKey: .referralCode) ?? ""
         plan = try c.decodeIfPresent(OnboardingPlan.self, forKey: .plan) ?? .annual
         accountEmail = try c.decodeIfPresent(String.self, forKey: .accountEmail) ?? ""
@@ -549,7 +531,6 @@ struct SetupDraft: Codable, Equatable {
         try c.encode(doseMinute, forKey: .doseMinute)
         try c.encode(obstacles.map(\.rawValue).sorted(), forKey: .obstacles)
         try c.encodeIfPresent(remindersRequested, forKey: .remindersRequested)
-        if !baselineRatings.isEmpty { try c.encode(baselineRatings, forKey: .baselineRatings) }
         try c.encode(referralCode, forKey: .referralCode)
         try c.encode(plan, forKey: .plan)
         try c.encode(accountEmail, forKey: .accountEmail)
@@ -560,19 +541,11 @@ struct SetupDraft: Codable, Equatable {
         case motivation, focus, horizon, includeReflection, firstPage, letter, remindAtMilestones
         case sharedWeekdays, peptideSchedules, lastInjections, setupVials
         case compounds, frequency, doseHour, doseMinute, obstacles, remindersRequested, referralCode, plan, accountEmail
-        case baselineRatings
     }
 
     // MARK: Flow
 
     var tracksWeightGoal: Bool { goals.contains(.weightLoss) }
-
-    /// True when this saved profile came through the retired guided route that
-    /// asked for a current and goal weight. Read the profile, never the current
-    /// route: setup no longer shows those screens, but old goals still count.
-    var legacyRouteAskedForWeight: Bool { tracksWeightGoal && !quickSetup }
-    /// A goal weight the person chose in the retired guided route.
-    var recordedWeightTarget: Bool { hasChosenTarget && legacyRouteAskedForWeight }
 
     var showsGoalCalendar: Bool { !quickSetup && tracksWeightGoal && hasChosenTarget }
 
@@ -593,12 +566,13 @@ struct SetupDraft: Codable, Equatable {
         }
     }
 
-    /// The weekly check-in measures this person chose through their goals.
-    var checkInMeasures: [FeelingEntry.Measure] { FeelingEntry.Measure.measures(for: goals) }
-
     /// Default feelings measure from goals, so non-weight goals still shape Progress.
     var preferredFeelingMeasure: String {
-        (checkInMeasures.first ?? .energy).rawValue
+        if goals.contains(.recovery) { return FeelingEntry.Measure.recovery.rawValue }
+        if goals.contains(.energy) { return FeelingEntry.Measure.energy.rawValue }
+        if goals.contains(.muscle) || goals.contains(.weightLoss) { return FeelingEntry.Measure.energy.rawValue }
+        if goals.contains(.skin) || goals.contains(.longevity) { return FeelingEntry.Measure.mood.rawValue }
+        return FeelingEntry.Measure.energy.rawValue
     }
 
     var letterIdeas: [String] {
@@ -620,29 +594,31 @@ struct SetupDraft: Codable, Equatable {
 
     /// Screens no longer shown in onboarding. The cases stay so a saved draft
     /// that stopped on one of them decodes cleanly and moves to the next screen.
-    /// December 2026: one route built around the first week. Attribution,
-    /// weight goals, vials, the shared frequency question and the unused
-    /// motivation/focus/horizon/obstacle questions are retired.
+    /// Notes / “first page” / future-letter steps are retired — Along’s spine is
+    /// lots, doses and schedule, not a journaling funnel.
     static let retiredSteps: Set<SetupStep> = [
-        .source, .pinMap, .glpSurvey, .referral, .ready, .building, .firstPage, .letter,
-        .showcase, .weight, .target, .commitment, .obstacles, .trust, .shelf, .plan,
-        .motivation, .focus, .horizon, .frequency, .doseTime,
+        .source, .pinMap, .glpSurvey, .referral, .ready, .building, .firstPage, .letter
     ]
-    /// The one setup route, in order. Some screens drop out depending on answers.
-    static let route: [SetupStep] = [
-        .welcome, .birthday, .experience, .compounds, .schedules, .goals, .baseline,
-        .reminders, .firstDose, .account, .paywall,
-    ]
-    /// Every screen setup can show, in order.
-    static var shownSteps: [SetupStep] { route }
+    /// Every screen guided onboarding can show, in order.
+    static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }
+
+    private var route: [SetupStep] {
+        if quickSetup {
+            return [.welcome, .birthday, .compounds, .shelf, .frequency, .doseTime, .reminders, .plan, .account, .paywall]
+        }
+        return Self.shownSteps
+    }
 
     var steps: [SetupStep] {
-        Self.route.filter { candidate in
+        route.filter { candidate in
             switch candidate {
-            case .schedules, .firstDose: !compounds.isEmpty
-            case .baseline: !checkInMeasures.isEmpty
+            case .weight, .target: tracksWeightGoal
+            // Weight goal calendar only — drop the memorable-moment / Notes path.
+            case .commitment: showsGoalCalendar
+            case .shelf, .frequency: !compounds.isEmpty
+            case .doseTime: asksForSchedule
             // True only with a peptide and a schedule to list, so Reminders is
-            // never an empty screen.
+            // never an empty screen, including "different days" left blank.
             case .reminders: hasScheduledPeptides
             default: true
             }
@@ -650,7 +626,7 @@ struct SetupDraft: Codable, Equatable {
     }
 
     func step(after current: SetupStep) -> SetupStep? {
-        let visible = steps, all = SetupStep.flowOrder
+        let visible = steps, all = SetupStep.allCases
         guard let index = visible.firstIndex(of: current) else {
             let position = all.firstIndex(of: current) ?? 0
             return visible.first { (all.firstIndex(of: $0) ?? 0) > position }
@@ -659,7 +635,7 @@ struct SetupDraft: Codable, Equatable {
     }
 
     func step(before current: SetupStep) -> SetupStep? {
-        let visible = steps, all = SetupStep.flowOrder
+        let visible = steps, all = SetupStep.allCases
         guard let index = visible.firstIndex(of: current) else {
             let position = all.firstIndex(of: current) ?? 0
             return visible.last { (all.firstIndex(of: $0) ?? 0) < position }
@@ -679,14 +655,11 @@ struct SetupDraft: Codable, Equatable {
     func canContinue(at step: SetupStep, now: Date = .now) -> Bool {
         switch step {
         case .experience: experience != nil
-        // Optional: without goals there is simply no weekly check-in.
-        case .goals: true
+        case .goals: !goals.isEmpty
         case .birthday: isAdult(now: now)
         case .weight: Self.weightRange.contains(weightKg)
         case .target: Self.weightRange.contains(targetKg)
         case .frequency: frequency != nil
-        case .schedules: compounds.allSatisfy { peptideSchedules[$0]?.isValid == true }
-        case .baseline: baselineRatings.allSatisfy { (1...5).contains($0.value) }
         case .shelf: setupVials.values.allSatisfy(\.isValid)
         case .doseTime:
             if compounds.isEmpty { true }
@@ -751,10 +724,7 @@ struct SetupDraft: Codable, Equatable {
     /// so Along never applies a schedule they didn't choose.
     var asksForSchedule: Bool { !compounds.isEmpty && frequency != nil && frequency != .later }
 
-    /// Each peptide's own schedule. Drafts saved before per-peptide schedules
-    /// fall back to their shared answer, which setup now asks them to re-check.
     func schedule(for name: String) -> DoseSchedule {
-        if let own = peptideSchedules[name], own.isValid { return own }
         guard asksForSchedule else { return .unscheduled }
         let time = DoseTime(hour: doseHour, minute: doseMinute)
         switch frequency {
@@ -825,13 +795,17 @@ struct SetupDraft: Codable, Equatable {
         var draft = SetupDraft()
         draft.step = step
         draft.confirmedAdult = true
-        draft.experience = .planning; draft.goals = [.weightLoss, .recovery]
-        draft.compounds = ["Tirzepatide", "BPC-157"]
-        draft.peptideSchedules = [
-            "Tirzepatide": .on([1], at: DoseTime(hour: 9, minute: 0)),
-            "BPC-157": .daily(at: DoseTime(hour: 8, minute: 0)),
+        draft.motivation = .reset; draft.focus = .family; draft.horizon = .moments
+        draft.includeReflection = true; draft.firstPage = .hopeful
+        draft.setLetter(draft.letterIdeas[0]); draft.remindAtMilestones = true
+        draft.experience = .starting; draft.goals = [.weightLoss, .recovery]; draft.heardFrom = .tiktok
+        draft.usesMetric = true; draft.weightKg = 88.4; draft.targetKg = 80; draft.hasChosenTarget = true
+        draft.compounds = ["Tirzepatide", "BPC-157"]; draft.frequency = .fewPerWeek; draft.obstacles = [.forgetting, .schedules]
+        draft.sharedWeekdays = [2, 4, 6]
+        draft.setupVials = [
+            "Tirzepatide": SetupVial(labelAmount: 10, labelUnit: .mg, lot: "TZ-104"),
+            "BPC-157": SetupVial(labelAmount: 5, labelUnit: .mg, lot: "BPC-22"),
         ]
-        draft.baselineRatings = ["Appetite": 3, "Energy": 2, "Recovery": 2]
         return draft
     }
     #endif
@@ -843,9 +817,7 @@ struct SetupDraft: Codable, Equatable {
             && compounds.count <= Self.compoundLimit && compounds.allSatisfy(Self.validCompound)
             && Set(compounds.map { $0.lowercased() }).count == compounds.count
             && sharedWeekdays.isSubset(of: Set(1...7))
-            && peptideSchedules.allSatisfy { compounds.contains($0.key) && $0.value.isValid }
-            && baselineRatings.count <= 3
-            && baselineRatings.allSatisfy { FeelingEntry.Measure(rawValue: $0.key) != nil && (1...5).contains($0.value) }
+            && peptideSchedules.allSatisfy { compounds.contains($0.key) && $0.value.kind == .weekdays && $0.value.isValid }
             && lastInjections.allSatisfy { compounds.contains($0.key) && DayIdentity.isPlausible($0.value.dayKey, for: $0.value.takenAt) }
             && Set(lastInjections.values.map(\.id)).count == lastInjections.count
             && setupVials.keys.allSatisfy { compounds.contains($0) }

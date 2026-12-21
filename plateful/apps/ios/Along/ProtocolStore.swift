@@ -88,7 +88,8 @@ extension JournalStore {
 
     /// One-tap answer to a scheduled slot, using the protocol's own amount.
     @discardableResult func logDose(_ slot: DoseSlot, status: DoseLog.Status = .taken, at moment: Date = .now) -> Bool {
-        var log = slot.log ?? DoseLog(answering: slot, at: moment)
+        var log = slot.log ?? DoseLog(peptideID: slot.peptide.id, dayKey: slot.dayKey, scheduledTime: slot.time, takenAt: moment,
+                                     amount: slot.peptide.amount, unit: slot.peptide.unit)
         log.status = status
         log.takenAt = min(moment, Date.now.addingTimeInterval(60))
         return saveDose(log)

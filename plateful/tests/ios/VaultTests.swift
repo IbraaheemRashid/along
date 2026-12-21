@@ -430,7 +430,7 @@ import Foundation
         expect(sampleStore.removeNote(standalone.id) && sampleStore.newMedals.isEmpty && sampleStore.medals.earned.isEmpty, "Undo immediately withdraws the celebration and credit")
 
         expect(sampleStore.pinnedMedal == nil, "A pin cannot display a withdrawn medal")
-        sampleStore.journal.setupProfile = { var draft = SetupDraft.example(at: .paywall); draft.usesMetric = true; draft.weightKg = 88.4; draft.targetKg = 80; draft.hasChosenTarget = true; return draft }() // A profile from before weight left setup.
+        sampleStore.journal.setupProfile = SetupDraft.example(at: .paywall)
         sampleStore.journal.showWeight = true
         expect(sampleStore.addWeight(value: 80, unit: .kg, date: now) && sampleStore.newMedals.map(\.id) == ["goal100"], "Crossing several weight milestones celebrates just the furthest one")
         expect(sampleStore.pinMedal("goal100"), "Personal goal can be pinned")

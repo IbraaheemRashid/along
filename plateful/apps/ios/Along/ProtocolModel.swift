@@ -353,15 +353,6 @@ struct DoseLog: Codable, Identifiable, Equatable {
     }
 }
 
-extension DoseLog {
-    /// A one-tap record for a slot, carrying the protocol's own amount. Today's
-    /// check circle and setup's "Log it now" both build their record here.
-    init(answering slot: DoseSlot, at moment: Date) {
-        self.init(peptideID: slot.peptide.id, dayKey: slot.dayKey, scheduledTime: slot.time, takenAt: moment,
-                  amount: slot.peptide.amount, unit: slot.peptide.unit)
-    }
-}
-
 /// One scheduled dose on one day, with the record that answered it, if any.
 struct DoseSlot: Identifiable, Equatable {
     var peptide: TrackedPeptide
@@ -820,38 +811,13 @@ struct SetupInjection: Codable, Equatable {
         // A single, scheduled occurrence on this day can be answered even when
         // the person logged a different actual time. Never guess between slots.
         let times = peptide.schedule.sortedTimes
-        let time = times.count == 1 && ProtocolSchedule.isDue(peptide, on: dayKey) ? times.first : nil
-        var log = DoseLog(answering: DoseSlot(peptide: peptide, dayKey: dayKey, time: time), at: takenAt)
-        log.id = id
-        log.site = site
-        return log
+        let slot = times.count == 1 && ProtocolSchedule.isDue(peptide, on: dayKey) ? times.first : nil
+        return DoseLog(id: id, peptideID: peptide.id, dayKey: dayKey, scheduledTime: slot,
+                       takenAt: takenAt, site: site)
     }
 }
 
 extension SetupDraft {
-    /// Scheduled doses for the 7 days from `key`, using the same engine and
-    /// start day the protocol will have after setup.
-    func firstWeek(starting key: String) -> [(key: String, slots: [DoseSlot])] {
-        let peptides = initialPeptides(startKey: key)
-        return (0..<7).compactMap { offset in
-            guard let day = ProtocolSchedule.key(key, adding: offset) else { return nil }
-            return (day, ProtocolSchedule.slots(on: day, peptides: peptides, logs: [])
-                .filter { !$0.isExtra }.sorted { ($0.time?.minutes ?? 0) < ($1.time?.minutes ?? 0) })
-        }
-    }
-
-    /// The first scheduled dose on or after `key`, if any peptide has a schedule.
-    func firstScheduledDose(from key: String) -> DoseSlot? {
-        firstWeek(starting: key).lazy.compactMap(\.slots.first).first
-    }
-
-    /// Records "I've taken it" for a setup peptide today. The record becomes a
-    /// real dose log, answering today's slot when there is one, when setup finishes.
-    mutating func markTakenToday(_ name: String, at moment: Date = .now, timeZone: TimeZone = .current) {
-        guard compounds.contains(name), let key = DayIdentity.key(for: moment, timeZone: timeZone) else { return }
-        lastInjections[name] = SetupInjection(takenAt: moment, dayKey: key)
-    }
-
     /// The preview uses the same schedule engine and start day as setup.
     func previewWeek(starting key: String) -> [(key: String, scheduled: Bool)] {
         let peptides = initialPeptides(startKey: key)
