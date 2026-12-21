@@ -1,5 +1,3 @@
-> **Historical.** This brief describes the retired GLP-1 journal and Pip. The current product is in [peptide-tracker-plan.md](peptide-tracker-plan.md) and [AGENTS.md](../AGENTS.md).
-
 # Along — prototype brief
 
 Updated 1 November 2026. Working name only; brand and store availability have not been cleared. Pip is an original companion character.
