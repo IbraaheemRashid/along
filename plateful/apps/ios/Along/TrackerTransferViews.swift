@@ -67,7 +67,7 @@ struct TrackerImportView: View {
                             Text("New paused protocols · \(preview.addedNames.joined(separator: ", "))")
                         }
                         if preview.doseCount > 0 {
-                            Text("These doses appear in history as unscheduled entries. Existing scheduled slots, reminders and vial amounts stay unchanged.")
+                            Text("These doses appear in history as unscheduled entries. Existing scheduled slots, reminders and Vault amounts stay unchanged.")
                                 .font(.footnote)
                         }
                         ForEach(preview.examples.indices, id: \.self) { index in
@@ -215,7 +215,7 @@ struct TrackerExportView: View {
                     }
                     .accessibilityIdentifier("transfer.share")
                 } footer: {
-                    Text("Exports contain unencrypted personal records. Your account details, vial records and reminders are excluded. Only share with people you trust.")
+                    Text("Exports contain unencrypted personal records. Your account details, Vault records and reminders are excluded. Only share with people you trust.")
                 }
                 if let problem { Text(problem) }
             }

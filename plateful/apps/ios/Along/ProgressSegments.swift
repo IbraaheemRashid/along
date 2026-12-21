@@ -1000,7 +1000,7 @@ struct WeeklySummaryCard: View {
             Toggle(isOn: $includeTimeline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Include dose history").font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink)
-                    Text("Dates, taken or skipped, recorded amounts and sites. Vial details stay private.")
+                    Text("Dates, taken or skipped, recorded amounts and sites. Vault details stay private.")
                         .font(.caption).foregroundStyle(Daybook.muted)
                 }
             }

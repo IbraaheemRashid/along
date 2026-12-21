@@ -102,7 +102,7 @@ private enum DevScenario: String, CaseIterable, Identifiable {
 }
 
 private enum DevSheet: String, Identifiable {
-    case membership, data, weight, syringe, settings, vials
+    case membership, data, weight, syringe, settings
     var id: String { rawValue }
 }
 
@@ -159,11 +159,11 @@ struct DevLabView: View {
                     feature("Today", symbol: "house.fill", tab: 0)
                     feature("Protocol", symbol: "list.bullet.rectangle.portrait", tab: 1)
                     feature("Progress", symbol: "chart.bar.xaxis", tab: 2)
-                    ForEach([("History", "history", "calendar"), ("Check-ins", "checkins", "heart.text.square"), ("Weight", "weight", "scalemass")], id: \.1) { title, segment, symbol in
+                    ForEach([("Weight", "weight", "scalemass"), ("History", "history", "calendar"), ("Sites", "sites", "figure.stand"), ("Notes", "notes", "note.text")], id: \.1) { title, segment, symbol in
                         Button { launch = DevLaunch(scenario: .sample, tab: 2, progressSegment: segment) } label: { Label("Progress · \(title)", systemImage: symbol) }
                             .accessibilityIdentifier("dev.feature.progress.\(segment)")
                     }
-                    feature("Vials", symbol: "testtube.2", tab: 1, sheet: .vials)
+                    feature("Vault", symbol: "archivebox", tab: 3)
                     feature("Profile & settings", symbol: "person.crop.circle", sheet: .settings)
                     feature("Membership offer", symbol: "lock", sheet: .membership)
                     feature("Syringe prototype", symbol: "syringe", sheet: .syringe)
@@ -304,7 +304,6 @@ private struct DevSandboxView: View {
         case .weight: WeightLogSheet()
         case .syringe: SyringePrototypeView()
         case .settings: SettingsView().alongSheet()
-        case .vials: NavigationStack { VaultView() }
         case .data: DevJournalInspector(journal: store.journal, draft: store.onboardingDraft, setup: store.setup)
         }
     }

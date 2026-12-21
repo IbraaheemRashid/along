@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Vials: the vials and BAC water the person has on hand, with amounts they
-/// enter themselves. Opens from Protocol, inside its navigation stack. Storage only — nothing here is calculated from doses,
+/// Vault: the vials and BAC water the person has on hand, with amounts they
+/// enter themselves. Storage only — nothing here is calculated from doses,
 /// and Along never works out concentration or how much BAC water to add.
 struct VaultView: View {
     enum Segment: Hashable { case peptides, bac }
@@ -36,11 +36,11 @@ struct VaultView: View {
     private var isEmpty: Bool { store.journal.vault.isEmpty && store.journal.bottles.isEmpty }
 
     var body: some View {
-        Group {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if !store.showsPlusFeatures {
-                        DaybookTitle(title: "Vials", motif: .book, titleID: "vault.title", showMotif: false).padding(.top, 8)
+                        DaybookTitle(title: "Vault", motif: .book, titleID: "vault.title", showMotif: false).padding(.top, 8)
                         let kept = store.journal.vault.count + store.journal.bottles.count
                         PlusLockedCard(feature: .vials, note: kept == 0 ? nil
                                        : "Your \(kept) saved \(kept == 1 ? "record is" : "records are") kept and come back with Plus.")
@@ -74,9 +74,8 @@ struct VaultView: View {
             .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .appBackground()
-            .navigationTitle("Vials")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
+            .navigationTitle("Vault")
+            .toolbar(.hidden, for: .navigationBar)
         }
         .sensoryFeedback(.success, trigger: finishFeedback)
         .sheet(item: $sheet) { item in
@@ -125,13 +124,13 @@ struct VaultView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            DaybookTitle(title: "Vials", motif: .file, titleID: "vault.title", showMotif: false)
+            DaybookTitle(title: "Vault", motif: .file, titleID: "vault.title", showMotif: false)
             if !isEmpty {
                 Button {
                     searchVisible.toggle()
                     if !searchVisible { query = "" }
                 } label: {
-                    Label(searchVisible ? "Close search" : "Search vials", systemImage: searchVisible ? "xmark" : "magnifyingglass")
+                    Label(searchVisible ? "Close search" : "Search Vault", systemImage: searchVisible ? "xmark" : "magnifyingglass")
                         .labelStyle(.iconOnly).foregroundStyle(Daybook.ink)
                         .frame(width: 44, height: 44).background(Daybook.surface, in: Circle())
                 }
@@ -144,8 +143,9 @@ struct VaultView: View {
                     .background(Daybook.cobalt, in: Capsule())
             }
             .buttonStyle(SetupPressStyle())
-            .accessibilityLabel("Add a vial or bottle")
+            .accessibilityLabel("Add to Vault")
             .accessibilityIdentifier("vault.add")
+            .tutorialSpot(.shelf, chrome: .addControl, active: isEmpty)
         }
         .padding(.top, 8)
     }
@@ -153,9 +153,9 @@ struct VaultView: View {
     private var emptyState: some View {
         AppCard(padding: 22) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("No vials yet. Add the vials and BAC water you have so you can keep track of what’s left.")
+                Text("Nothing in your Vault yet. Add the vials and BAC water you have so you can keep track of what’s left.")
                     .font(.subheadline).foregroundStyle(SetupTheme.muted).fixedSize(horizontal: false, vertical: true)
-                AppCapsuleButton(title: "Add a vial or bottle", primary: true, identifier: "vault.empty.add") { sheet = .add }
+                AppCapsuleButton(title: "Add to Vault", primary: true, identifier: "vault.empty.add") { sheet = .add }
             }
         }
         .accessibilityIdentifier("vault.empty")
@@ -177,6 +177,7 @@ struct VaultView: View {
                 AppSectionTitle(title: "Mixed, in use", trailing: "\(mixedVials.count)")
                 ForEach(Array(mixedVials.enumerated()), id: \.element.id) { index, vial in
                     mixedCard(vial)
+                        .tutorialSpot(.shelf, chrome: .card, active: unmixedGroups.isEmpty && index == 0)
                 }
             }
         }
@@ -187,6 +188,7 @@ struct VaultView: View {
                 // daybook chrome outline the person sees — not a row inside a list.
                 ForEach(Array(unmixedGroups.enumerated()), id: \.element[0].id) { index, group in
                     sealedLotCard(group, first: index == 0)
+                        .tutorialSpot(.shelf, chrome: .card, active: index == 0)
                 }
             }
         }

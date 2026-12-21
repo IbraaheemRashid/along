@@ -132,7 +132,7 @@ struct ReminderSettingsView: View {
             if draft.enabled {
                 Toggle(isOn: $draft.vaultDates) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Vial discard dates").font(.body.weight(.medium)).foregroundStyle(Daybook.ink)
+                        Text("Vault discard dates").font(.body.weight(.medium)).foregroundStyle(Daybook.ink)
                         Text("One private alert at 9 AM on each date you enter for a mixed vial or open bottle.")
                             .font(.caption).foregroundStyle(Daybook.muted)
                     }
@@ -155,7 +155,7 @@ struct ReminderSettingsView: View {
                     planned.contains { $0.id.hasPrefix("\(ReminderPlanner.batchPrefix)\(batch.id).") }
                 }
                 if sources.isEmpty && upcoming.isEmpty {
-                    Text("No upcoming reminders. Add a schedule or track a date in Vials.")
+                    Text("No upcoming reminders. Add a schedule or track a date in Vault.")
                         .font(.caption).foregroundStyle(SetupTheme.muted)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {

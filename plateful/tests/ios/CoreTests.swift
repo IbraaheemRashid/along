@@ -201,7 +201,7 @@ import Foundation
         datedStock.bacWaterBottles?[0].isSample = false
         datedStock.bacWaterBottles?[0].discardByKey = sample.vault[0].discardByKey
         let dates = datedStock.batchExpiryReminderSources.filter(\.isVaultDate)
-        expect(dates.count == 1 && dates.first?.expiryKey == sample.vault[0].discardByKey && dates.first?.name == "Vials", "One private alert per saved date")
+        expect(dates.count == 1 && dates.first?.expiryKey == sample.vault[0].discardByKey && dates.first?.name == "Vault", "One private alert per saved date")
         datedStock.vaultVials?[0].state = .finished
         datedStock.bacWaterBottles?[0].state = .finished
         expect(!datedStock.batchExpiryReminderSources.contains(where: \.isVaultDate), "Finishing removes the last alert source")
@@ -565,15 +565,7 @@ import Foundation
             expect(personal.finishSetup(now: now, calendar: calendar), "Setup can finish without inventing Notes entries")
             expect(personal.journal.weights.isEmpty, "A weight-loss goal never creates a weight record during setup")
             expect(personal.progressSegmentRequest == "history" && personal.selectedTab == 0, "An old horizon still queues History, while setup lands on Today")
-            expect(personal.journal.hasCompletedAppTutorial == true, "Finishing setup never opens the retired vial tour over Today")
-            expect(!personal.journal.showWeight, "A weight-loss goal still leaves Weight off until the person turns it on")
-            personal.selectedTab = 2
-            expect(personal.selectedTab == 2, "Progress is the third tab")
-            personal.selectedTab = 3
-            expect(personal.selectedTab == 0, "The retired fourth tab falls back to Today")
-            var feelingsFirst = SetupDraft()
-            feelingsFirst.horizon = .feelings
-            expect(feelingsFirst.preferredProgressSegment == "checkins", "A feelings answer opens Check-ins in Progress")
+            expect(personal.journal.hasCompletedAppTutorial == true, "Finishing setup never opens the Vault tour over Today")
             expect(personal.journal.journalNotes.isEmpty, "Retired opening-page answers are not written into Notes")
             expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
             expect(personal.journal.setupProfile?.letter.isEmpty == true && personal.journal.setupProfile?.remindAtMilestones != true, "Setup no longer keeps a future letter on the profile")
@@ -633,15 +625,8 @@ import Foundation
             mayNotFinish.setup = restored
             expect(mayNotFinish.finishSetup(now: now) && mayNotFinish.journal.weights.isEmpty, "Quick setup creates a journal without an invented weight")
             let archive = try JournalBackup.decode(JournalBackup.make(from: mayNotFinish.journal).encoded()).restoring(into: Journal())
-            expect(!archive.showWeight && !archive.offersStartingWeight && archive.weightPromptDismissed == false,
-                   "Weight stays out of Progress after setup, and the hidden choice survives a backup")
-            var optedIn = archive
-            optedIn.migrateWeightPreference()
-            expect(!optedIn.showWeight, "Reopening never turns Weight on by itself")
-            optedIn.setWeightHidden(false)
-            expect(optedIn.showWeight && optedIn.offersStartingWeight, "Turning Weight on shows it, ready for a first reading")
+            expect(archive.offersStartingWeight && archive.showWeight, "Quick setup makes the first weight easy to add")
             var oldQuick = archive
-            oldQuick.weightPromptDismissed = nil
             oldQuick.showWeight = false
             oldQuick.migrateWeightPreference()
             expect(oldQuick.offersStartingWeight, "Empty older quick journals gain the weight invitation")

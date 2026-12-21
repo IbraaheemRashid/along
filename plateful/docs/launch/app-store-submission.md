@@ -155,7 +155,7 @@ Along uses a hard paywall (Yearly $29.99/yr and Monthly $5.99/mo, auto-renewable
 Option A — Test with our pre-seeded Demo Account (fastest way to inspect all 4 tabs):
 • Email: review@propernoun.studio
 • Password: <INSERT_DEMO_PASSWORD_BEFORE_SUBMIT>
-• Steps: On the Welcome screen, tap "Already have an account? Sign in" → "Continue with email" → sign in with the credentials above. Because this account has completed setup, you will see the three tabs (Today, Protocol, Progress). Along is free for one peptide. To review Along Plus (more peptides, the 4-week summary, backups, export, vials and site history), open Profile & settings → Along Plus and complete a free Sandbox purchase.
+• Steps: On the Welcome screen, tap "Already have an account? Sign in" → "Continue with email" → sign in with the credentials above. Because this account has completed setup, you will see the Membership screen. Tap "Subscribe" to complete a free Sandbox purchase and unlock all four tabs (Home, Progress, Vault, Settings) pre-populated with fictional sample records.
 
 Option B — Test full new-user onboarding:
 • Tap "Set up my tracker" (or "Walk me through Along"), confirm 18+, pick any compound(s) and schedule, create an account (Apple, Google, or email), and complete a Sandbox purchase on the paywall.
@@ -166,7 +166,7 @@ Option B — Test full new-user onboarding:
 
 3. STRICT NON-MEDICAL TRACKING ARCHITECTURE (Guideline 1.4.1)
 • Along is strictly a personal protocol logging tool for adults (18+). It never recommends, prescribes, sells, or calculates peptides, dosages, reconstitution volumes, concentrations, or injection sites.
-• Vials (Protocol → Vials, Along Plus) is manual inventory only: logging a dose never deducts from a vial, and no calculator exists anywhere in the app.
+• Vault (Tab 3) is manual inventory only: logging a dose never deducts from a vial, and no calculator exists anywhere in the app.
 • Ask Along (accessible from Home) is a local-first help guide. Even when a signed-in user explicitly opts into "Use online AI" for a single chat session (with an inline consent dialog), the backend ONLY classifies the question into one of 17 predefined static topic keys and NEVER generates free-form medical text. Any symptom, dosing, mixing, or emergency query is intercepted locally with a static clinician/emergency referral.
 
 4. WIDGETS & PRIVACY MODE
@@ -193,32 +193,32 @@ Per Playbook Ch. 11 ASO rules: **real UI, big scannable captions, consistent Alo
 - **Device Frame UI:** `HomeView` showing Today's progress ring (e.g., 1 of 2 logged), crisp scheduled rows (e.g., `Semaglutide · Weekly · 8:00 AM` checked off in cobalt + next scheduled entry), and paper cards.
 - **Visual Hook:** Immediately differentiates Along from sterile medical charts and busy grey-market calculators in under 2 seconds.
 
-### Screenshot 2 — Weekly check-ins and the 4-week card (Progress → Check-ins)
+### Screenshot 2 — Interactive 3D Pin-Site History (Progress → Sites)
 - **Top Caption (Serif, `#172C2C`):**
-  **"See how your own check-ins changed."**
+  **"Remember every spot you logged."**
 - **Subcaption (SF Pro Medium, `#51615A`):**
-  *A weekly check-in in three taps, and a 4-week summary of your own ratings.*
-- **Device Frame UI:** The 4-week card (`FourWeekSummaryView`): one sentence per measure ("Your recovery check-ins averaged 2.1 before you started and 3.4 over the last 4 weeks."), the weekly sparkline and the full caveat: "Based on N of your check-ins. Many things affect how you feel, so this isn’t a measure of whether a peptide works." If the capture uses Dev Lab data, keep its "Example data" badge visible.
-- **Guardrail:** The caption and card describe the person's ratings only. Never imply a peptide caused a change, and never crop out the caveat.
+  *Interactive 3D body map for effortless injection-site history.*
+- **Device Frame UI:** `BodyMapView` (`Progress → Sites`) showing the minimalist SceneKit 3D mannequin with recent logged pin markers and clean site history cards underneath (e.g., "Left abdomen · 3 days ago").
+- **Visual Hook:** Highest "thumb-stopping" visual feature in the app — immediately answers *"Where did I pin last time?"*
 
-### Screenshot 3 — Privacy-First Widgets & Manual Vials
+### Screenshot 3 — Privacy-First Widgets & Manual Vault
 - **Top Caption (Serif, `#172C2C`):**
   **"Private by design. Even on your Lock Screen."**
 - **Subcaption (SF Pro Medium, `#51615A`):**
-  *Home Screen widgets with Privacy Mode, manual vial records, and on-device storage.*
-- **Device Frame UI:** Split / layered composition showing the iOS Home Screen `Along Today` medium widget with the **Privacy Mode lock icon ON** (`Next dose · 8:00 PM · Scheduled dose`) floating subtly over the clean Vials list (`VaultView`, Protocol → Vials) behind it.
+  *Home Screen widgets with Privacy Mode, manual vial Vault, and on-device storage.*
+- **Device Frame UI:** Split / layered composition showing the iOS Home Screen `Along Today` medium widget with the **Privacy Mode lock icon ON** (`Next dose · 8:00 PM · Scheduled dose`) floating subtly over the clean `VaultView` card list behind it.
 - **Visual Hook:** Hits the #1 unspoken objection of peptide/GLP-1 users ("I don't want anyone glancing at my phone to see what I take").
 
 ### Optional Supporting Screenshots (Slots 4–6)
 - **Screenshot 4 — Progress & Adherence Without Shaming:** `"See your rhythm, never red streaks."` — `ProgressScreen` monthly calendar + adherence view + optional weight trend card.
-- **Screenshot 5 — Manual Supply Vault:** `"Track vials & BAC water your way."` — Vials (`VaultView`, Protocol → Vials, Along Plus) showing Unmixed / Mixed / Finished sections with clean manual status pills.
+- **Screenshot 5 — Manual Supply Vault:** `"Track vials & BAC water your way."` — `VaultView` showing Unmixed / Mixed / Finished sections with clean manual status pills.
 - **Screenshot 6 — Built-In Ask Along & Own Your Data:** `"Your records belong to you."` — `AskAlongView` answering *"When was my last logged dose?"* on-device + badge callouts for *On-Device First · Optional Cloud Sync · 1-Tap Export*.
 
 ### 15–30s App Preview Video Script (Optional Slot 0 — Playbook Ch. 11)
 1. **0–3s:** Open `HomeView`, tap the circle beside today's scheduled entry → cobalt check + progress ring completes smoothly.
 2. **3–9s:** Open Dose Sheet → tap the 3D body mannequin to drop a site pin → save with a quick note.
 3. **9–16s:** Switch to `Progress` → show calendar dots + `Sites` 3D history view.
-4. **16–22s:** Open Protocol → Vials → tap a vial card showing clean manual status (`Mixed`).
+4. **16–22s:** Switch to `Vault` → tap a vial card showing clean manual status (`Mixed`).
 5. **22–28s:** Cut to iOS Home Screen → show `Along Today` widget toggling **Privacy Mode ON** → lock icon appears, compound names hide cleanly. End card: **Along** serif wordmark on warm paper.
 
 ---

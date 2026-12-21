@@ -54,7 +54,7 @@ struct JournalBackupView: View {
                     .foregroundStyle(Daybook.muted)
             }
             Section("Your private information") {
-                Text("The backup is an unencrypted JSON file. It contains your peptide protocol, dose logs, pin sites, notes, vials, optional weight records and preferences. Anyone who can open the file can read it.")
+                Text("The backup is an unencrypted JSON file. It contains your peptide protocol, dose logs, pin sites, notes, Vault inventory, optional weight records and preferences. Anyone who can open the file can read it.")
                 Text("Choose a trusted place in Files. If you choose a cloud provider, that provider will store your copy. Along does not enable automatic cloud or device backup here.")
                 Text("Membership, sign-in credentials and payment information are not included. Deleting data in Along will not remove copies you saved elsewhere.")
             }
@@ -73,7 +73,7 @@ struct JournalBackupView: View {
                 }
             }
             Section("Restore a backup") {
-                Text("Restoring replaces this device’s protocol, dose history, vials and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")
+                Text("Restoring replaces this device’s protocol, dose history, Vault and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")
                     .font(.subheadline)
                     .foregroundStyle(Daybook.muted)
                 Button { pending = nil; showImporter = true } label: {
@@ -86,7 +86,7 @@ struct JournalBackupView: View {
                     LabeledContent("Saved", value: pending.exportedAt.formatted(date: .abbreviated, time: .shortened))
                     LabeledContent("Peptides", value: "\(pending.content.peptides?.count ?? 0)")
                     LabeledContent("Dose logs", value: "\(pending.content.doseLogs?.count ?? 0)")
-                    LabeledContent("Vials and bottles", value: "\((pending.content.vaultVials?.count ?? 0) + (pending.content.bacWaterBottles?.count ?? 0))")
+                    LabeledContent("Vault items", value: "\((pending.content.vaultVials?.count ?? 0) + (pending.content.bacWaterBottles?.count ?? 0))")
                     LabeledContent("Notes", value: "\(pending.content.notes?.count ?? 0)")
                     LabeledContent("Weight records", value: "\(pending.content.weights.count)")
                     if pending.content.hasSampleData {
@@ -151,7 +151,7 @@ struct JournalBackupView: View {
     @ViewBuilder private func recordCounts(_ value: Journal) -> some View {
         LabeledContent("Peptides", value: "\(value.protocolPeptides.count)")
         LabeledContent("Dose logs", value: "\(value.protocolLogs.count)")
-        LabeledContent("Vials and bottles", value: "\(value.vault.count + value.bottles.count)")
+        LabeledContent("Vault items", value: "\(value.vault.count + value.bottles.count)")
         LabeledContent("Notes", value: "\(value.journalNotes.count)")
         LabeledContent("Weight records", value: "\(value.weights.count)")
     }

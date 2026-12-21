@@ -1,25 +1,17 @@
 import SwiftUI
 
-/// History and Check-ins. Weight appears only once the person turns it on.
+/// Start with a personal recap and respect the person’s
+/// choice for the rest of the session.
 struct ProgressScreen: View {
-    enum Segment: String, Hashable {
-        case history, checkins, weight
-        /// Older requests named segments that now live inside these two.
-        init?(request: String) {
-            switch request {
-            case "recap", "feelings", "checkins": self = .checkins
-            case "history", "sites", "notes": self = .history
-            case "weight": self = .weight
-            default: return nil
-            }
-        }
-    }
+    enum Segment: String, Hashable { case recap, history, sites, notes, weight }
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(JournalStore.self) private var store
     @State private var segment: Segment?
     @State private var monthOffset = 0
     @State private var selectedPeptide: UUID?
+    @State private var sitesPeptide: UUID?
+    @State private var showAllAreas = false
     @State private var showWeight = false
     @State private var showSummary = false
     @State private var selectedDay: HistoryDay?
@@ -43,15 +35,19 @@ struct ProgressScreen: View {
     /// Weight is hidden entirely, not disabled, when the person turned it off.
     private var shownSegment: Segment {
         if let segment { return segment == .weight && !showsWeight ? .history : segment }
-        return .history
+        return .recap
     }
 
     private var segmentOptions: [(value: Segment, title: String, identifier: String)] {
         var options: [(Segment, String, String)] = [
             (.history, "History", "progress.segment.history"),
-            (.checkins, "Check-ins", "progress.segment.checkins")
+            (.sites, "Sites", "progress.segment.sites"),
+            (.notes, "Notes", "progress.segment.notes")
         ]
-        if showsWeight { options.append((.weight, "Weight", "progress.segment.weight")) }
+        if showsWeight {
+            options.insert((.weight, "Weight", "progress.segment.weight"), at: store.medals.weightGoal == nil ? 1 : 0)
+        }
+        options.insert((.recap, "Recap", "progress.segment.recap"), at: 0)
         return options
     }
 
@@ -62,11 +58,23 @@ struct ProgressScreen: View {
                     header
                     AppSegmentedPicker(options: segmentOptions, selection: Binding(get: { shownSegment }, set: { segment = $0 }))
                     switch shownSegment {
+                    case .recap:
+                        ProgressRecap(open: { segment = $0 }, logWeight: { showWeight = true })
                     case .history:
                         historyContent
-                    case .checkins:
-                        FeelingHistory(embedded: true)
-                        if !showsWeight { weightOptIn }
+                    case .sites:
+                        if !store.showsPlusFeatures {
+                            PlusLockedCard(feature: .siteHistory, note: "Sites you've recorded are kept. You can still choose a site when you log a dose.")
+                        } else if peptides.isEmpty {
+                            empty
+                        } else {
+                            if peptides.count > 1 {
+                                ProgressPeptideFilter(peptides: peptides, selection: $sitesPeptide, prefix: "progress.sites.filter")
+                            }
+                            sitesSection
+                        }
+                    case .notes:
+                        ProgressNotesView()
                     case .weight:
                         ProgressWeightView { showWeight = true }
                     }
@@ -82,14 +90,14 @@ struct ProgressScreen: View {
         }
         .sheet(isPresented: $showWeight) { WeightLogSheet() }
         .sheet(isPresented: $showSummary) {
-            WeeklySummarySheet(selection: shownSegment == .history ? selectedPeptide : nil)
+            WeeklySummarySheet(selection: shownSegment == .history ? selectedPeptide : shownSegment == .sites ? sitesPeptide : nil)
         }
         .sheet(item: $editingDose) { DoseSheet(mode: $0) }
         .sheet(item: $selectedDay) { selection in
             CalendarDaySheet(dayKey: selection.id, today: today, selectedPeptide: selectedPeptide)
         }
         .onChange(of: store.progressSegmentRequest, initial: true) { _, request in
-            guard let request, let value = Segment(request: request) else { return }
+            guard let request, let value = Segment(rawValue: request) else { return }
             segment = value
             store.progressSegmentRequest = nil
         }
@@ -165,53 +173,8 @@ struct ProgressScreen: View {
                 }
                 calendar
             }
-            if !searching {
-                recentDoses(historyLogs, searching: false)
-                lastSites
-            }
+            if !searching { recentDoses(historyLogs, searching: false) }
         }
-        notesLink
-    }
-
-    /// Weight is opt-in. Turning it on here is the same as the Profile switch.
-    private var weightOptIn: some View {
-        Button {
-            store.updateJournal { $0.setWeightHidden(false) }
-            segment = .weight
-        } label: {
-            Label("Track weight in Progress", systemImage: "scalemass")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Daybook.cobalt)
-                .frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("progress.weight.opt-in")
-    }
-
-    /// Notes sit inside History rather than in a tab of their own.
-    private var notesLink: some View {
-        NavigationLink {
-            ScrollView { ProgressNotesView().padding(.horizontal, 20).padding(.vertical, 12) }
-                .scrollDismissesKeyboard(.interactively)
-                .appBackground()
-                .navigationTitle("Notes").navigationBarTitleDisplayMode(.inline)
-                .toolbar(.visible, for: .navigationBar)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "note.text").font(.headline).foregroundStyle(Daybook.cobalt).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Notes").font(.headline).foregroundStyle(Daybook.ink)
-                    Text("Your notes and dose notes").font(.footnote).foregroundStyle(Daybook.muted)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted).accessibilityHidden(true)
-            }
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .daybookCard()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("progress.notes")
     }
 
     // MARK: Search or ask
@@ -219,6 +182,7 @@ struct ProgressScreen: View {
     private var askBar: some View {
         VStack(alignment: .leading, spacing: 8) {
             DaybookSearchField(placeholder: "Search lot, peptide, site, or ask", text: $query, identifier: "progress.ask.field", focus: $asking)
+                .tutorialSpot(.week, chrome: .search)
             if asking && query.isEmpty {
                 SetupFlowLayout(spacing: 8) {
                     quickAsk("Last dose", .lastLogged)
@@ -464,46 +428,81 @@ struct ProgressScreen: View {
 
     // MARK: Sites
 
-    /// The five most recent sites recorded with a dose. Along Plus.
-    @ViewBuilder private var lastSites: some View {
-        let recent = Array(historyLogs.filter { $0.status == .taken && ($0.spot != nil || $0.site != nil) }.prefix(5))
-        VStack(alignment: .leading, spacing: 10) {
-            AppSectionTitle(title: "Last 5 sites")
-            if !store.showsPlusFeatures {
-                PlusLockedCard(feature: .siteHistory, note: "Sites you’ve recorded are kept. You can still choose a site when you log a dose.")
-            } else if recent.isEmpty {
-                AppCard(padding: 18) {
-                    Text("Sites you choose when you log a dose appear here.")
+    private var sitesSection: some View {
+        let heat = ProtocolSchedule.spotHeat(logs: logs, peptideID: sitesPeptide, lastDays: 30, today: today)
+        let areas = heat.areas
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Where you’ve injected")
+                        .font(.system(.headline, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text("Last 30 days")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Daybook.muted)
+                }
+                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 10)
+                // The same SceneKit body as the dose sheet's picker, read-only.
+                InjectionSitePicker(
+                    peptideName: sitesPeptide.flatMap(store.peptide)?.name ?? "All peptides",
+                    heat: heat, lastSpot: nil, initial: nil, isReview: true,
+                    onFinish: { _ in }, onCancel: {}
+                )
+                .id(sitesPeptide)
+                .frame(minHeight: 460)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .daybookCard(radius: 22)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("progress.sites")
+            if areas.isEmpty {
+                AppCard(padding: 20) {
+                    Text("Doses you log with a site appear here. Heat shows history only.")
                         .font(.subheadline).foregroundStyle(Daybook.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(recent.enumerated()), id: \.element.id) { index, log in
+                    ForEach(Array(areas.prefix(showAllAreas ? areas.count : 5).enumerated()), id: \.element.id) { index, use in
                         if index > 0 { Divider().overlay(Daybook.edge) }
-                        let title = log.spot?.title ?? log.site?.title ?? ""
-                        let name = store.peptide(log.peptideID)?.name ?? "Peptide"
-                        let date = DayIdentity.formatted(key: log.dayKey, rawDate: log.takenAt, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(title).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Daybook.ink)
-                                Text(name).font(.footnote).foregroundStyle(Daybook.muted)
+                                Text(use.title)
+                                    .font(.system(.subheadline, weight: .semibold))
+                                    .foregroundStyle(Daybook.ink)
+                                Text("Last used \(use.lastUsed.formatted(.dateTime.month(.abbreviated).day()))")
+                                    .font(.footnote)
+                                    .foregroundStyle(Daybook.muted)
+                                    .monospacedDigit()
                             }
-                            Spacer(minLength: 8)
-                            Text(date).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Daybook.muted)
+                            Spacer()
+                            Text("\(use.count)×")
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Daybook.cobalt)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .frame(minWidth: 44)
+                                .background(Daybook.sage, in: Capsule())
                         }
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 13)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(title), \(name), \(date)")
-                        .accessibilityIdentifier("progress.sites.recent.\(index)")
+                        .accessibilityLabel("\(use.title), \(use.count) \(use.count == 1 ? "log" : "logs"), last used \(use.lastUsed.formatted(.dateTime.month(.wide).day()))")
+                        .accessibilityIdentifier("progress.sites.area.\(use.areaID)")
+                    }
+                    if areas.count > 5 {
+                        Divider().overlay(Daybook.edge)
+                        Button(showAllAreas ? "Show fewer" : "Show all \(areas.count)") { showAllAreas.toggle() }
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("progress.sites.show-all")
                     }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 4)
                 .daybookCard(radius: 22)
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("progress.sites")
     }
 
     private var monthAnchor: Date {

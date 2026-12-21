@@ -5,8 +5,6 @@ import UIKit
 final class AlongUITests: XCTestCase {
     private var app: XCUIApplication!
     private var journalSession = UUID()
-    /// Xcode's local StoreKit session, for tests that need Along Plus.
-    private var plusSession: SKTestSession?
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -15,8 +13,6 @@ final class AlongUITests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
-        plusSession?.clearTransactions()
-        plusSession = nil
         if (testRun?.failureCount ?? 0) > 0 {
             capture("failure-\(name)")
             let hierarchy = XCTAttachment(string: app.debugDescription)
@@ -26,7 +22,7 @@ final class AlongUITests: XCTestCase {
         app = nil
     }
 
-    /// The three shipping tabs. Profile & settings opens from the monogram avatar on Today.
+    /// The four shipping tabs. Profile & settings opens from the monogram avatar on Today.
     private func navigationTab(_ title: String) -> XCUIElement {
         let name = title == "Home" ? "Today" : title
         if UIDevice.current.userInterfaceIdiom != .pad { return app.tabBars.buttons[name] }
@@ -34,33 +30,10 @@ final class AlongUITests: XCTestCase {
         let icons = [
             "Today": "house.fill",
             "Protocol": "list.bullet.rectangle.portrait",
-            "Progress": "chart.bar.xaxis"
+            "Progress": "chart.bar.xaxis",
+            "Vault": "archivebox"
         ]
         return app.buttons.matching(identifier: icons[name] ?? name).matching(NSPredicate(format: "label == %@", name)).firstMatch
-    }
-
-    /// Vials live inside Protocol.
-    private func openVials(file: StaticString = #filePath, line: UInt = #line) {
-        navigationTab("Protocol").tap()
-        // Protocol keeps its place, so Vials may already be open.
-        if element("vault.title").waitForExistence(timeout: 1) { return }
-        let link = app.buttons["protocol.vials"]
-        XCTAssertTrue(link.waitForExistence(timeout: 8), "Protocol links to Vials", file: file, line: line)
-        reveal(link, file: file, line: line)
-        link.tap()
-    }
-
-    /// Launches with a real Along Plus subscription bought in Xcode's local
-    /// StoreKit test session. Nothing is faked: the app verifies it as usual.
-    private func launchWithPlus(arguments: [String]) throws {
-        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Along", withExtension: "storekit"))
-        let session = try SKTestSession(contentsOf: file)
-        session.resetToDefaultState()
-        session.clearTransactions()
-        session.disableDialogs = true
-        try session.buyProduct(productIdentifier: "dev.along.membership.annual")
-        plusSession = session
-        launchSandbox(arguments: arguments + ["--local-storekit-test"])
     }
 
     /// Opens the Profile & settings sheet from the monogram avatar on Today.
@@ -1305,31 +1278,42 @@ final class AlongUITests: XCTestCase {
         capture("calendar-corrected-dose")
     }
 
-    func testWeightIsOptInAndCanBeHiddenAgain() {
-        launchSandbox(arguments: ["--setup-complete"])
+    func testWeightInvitationAndHiding() {
+        launchSandbox(arguments: ["--setup-complete", "--quick-no-weight"])
         navigationTab("Progress").tap()
-        XCTAssertTrue(app.buttons["progress.segment.history"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["progress.segment.weight"].exists, "A new setup keeps Weight hidden")
-        for show in [true, false] {
+        XCTAssertTrue(app.buttons["progress.segment.weight"].waitForExistence(timeout: 5))
+        tap("recap.weight.add")
+        tap("progress.weight.close")
+        tap("recap.weight.dismiss")
+        XCTAssertTrue(app.buttons["recap.weight.add"].waitForNonExistence(timeout: 3))
+        launchSandbox(reset: false)
+        navigationTab("Progress").tap()
+        XCTAssertFalse(app.buttons["recap.weight.add"].exists)
+        tap("progress.segment.weight")
+        tap("progress.weight.log")
+        let field = app.textFields["progress.weight.value"]
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        field.typeText("76")
+        tap("progress.weight.save")
+        tap("progress.segment.recap")
+        XCTAssertTrue(app.buttons["recap.weight"].waitForExistence(timeout: 4))
+        for hide in [true, false] {
             openSettings()
             let setting = app.switches["settings.hideWeight"].firstMatch
             reveal(setting, centerInScroll: true)
             setting.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
             closeSettings()
             navigationTab("Progress").tap()
-            XCTAssertTrue(app.buttons["progress.segment.history"].waitForExistence(timeout: 4))
-            XCTAssertEqual(app.buttons["progress.segment.weight"].waitForExistence(timeout: show ? 4 : 1), show)
+            XCTAssertTrue(app.buttons["progress.segment.recap"].waitForExistence(timeout: 4))
+            XCTAssertEqual(app.buttons["progress.segment.weight"].exists, !hide)
+            XCTAssertEqual(app.buttons["recap.weight"].exists, !hide)
         }
-        app.terminate()
-        launchSandbox(reset: false)
-        navigationTab("Progress").tap()
-        XCTAssertTrue(app.buttons["progress.segment.history"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["progress.segment.weight"].exists, "Hiding Weight survives relaunch")
     }
 
     func testVaultActivityOpensItem() {
         launchSandbox(arguments: ["--sample-journey"])
-        openVials()
+        navigationTab("Vault").tap()
         tap("vault.activity")
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'vault.event.' AND label CONTAINS 'A2219'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 6))
@@ -1345,9 +1329,9 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Bottle details"].waitForExistence(timeout: 5))
     }
 
-    func testStockAlertWithEmptyShelf() throws {
-        try launchWithPlus(arguments: ["--setup-complete"])
-        openVials()
+    func testStockAlertWithEmptyShelf() {
+        launchSandbox(arguments: ["--setup-complete"])
+        navigationTab("Vault").tap()
         tap("vault.activity")
         tap("vault.alerts")
         tap("vault.alert.BPC-157")
@@ -1378,32 +1362,26 @@ final class AlongUITests: XCTestCase {
         capture("calendar-saved-break")
     }
 
-    func testCheckInAppearsInProgressCheckIns() {
+    func testCheckInAppearsInRecapAndHistory() {
         launchSandbox(arguments: ["--setup-complete"])
-        navigationTab("Progress").tap()
-        tap("progress.segment.checkins")
-        let add = app.buttons["feelings.add"]
-        reveal(add); add.tap()
+        tap("feeling.today")
         let none = app.switches["feeling.none"].firstMatch
         XCTAssertTrue(none.waitForExistence(timeout: 4))
         none.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.5)).tap()
         tap("feeling.save")
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "No symptoms")).firstMatch
-        reveal(row)
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "The check-in appears in Check-ins")
+        navigationTab("Progress").tap()
+        let card = app.buttons["recap.feelings"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.contains("No symptoms"), card.label)
+        tap("recap.feelings")
+        XCTAssertTrue(app.navigationBars["How you felt"].waitForExistence(timeout: 5))
         capture("feelings-history")
     }
 
     func testMaintenancePlanKeepsWeightHistory() {
         launchSandbox(arguments: ["--setup-complete"])
         navigationTab("Progress").tap()
-        tap("progress.segment.checkins")
-        let optIn = app.buttons["progress.weight.opt-in"]
-        reveal(optIn); optIn.tap()
-        tap("progress.weight.log")
-        let value = app.textFields["progress.weight.value"]
-        XCTAssertTrue(value.waitForExistence(timeout: 4)); value.tap(); value.typeText("80")
-        tap("progress.weight.save")
+        tap("recap.weight")
         tap("progress.weight.plan")
         for (id, text) in [("plan.low", "78"), ("plan.high", "82")] {
             let field = app.textFields[id]
@@ -1439,14 +1417,28 @@ final class AlongUITests: XCTestCase {
         let earned = element("journal.toast")
         XCTAssertTrue(earned.waitForExistence(timeout: 3))
         XCTAssertTrue(earned.label.contains("First page"), earned.label)
+        XCTAssertFalse(app.buttons["today.medals"].exists)
         navigationTab("Progress").tap()
+        XCTAssertTrue(element("recap.weight").waitForExistence(timeout: 5))
+        tap("recap.weight")
+        XCTAssertTrue(element("progress.weight.goal").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["progress.segment.weight"].isSelected)
         tap("progress.marks")
         tap("medals.days1")
         XCTAssertTrue(element("medals.earned").waitForExistence(timeout: 4))
-        XCTAssertFalse(app.buttons["medals.pin"].exists, "Medals are no longer pinned to Today")
-        tap("medals.detail.done")
+        tap("medals.pin")
         XCTAssertTrue(app.buttons["medals.days3"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.buttons["medals.days3"].value as? String, "1 of 3 logged days")
+        tap("medals.days3")
+        XCTAssertFalse(element("medals.earned").exists)
+        tap("medals.detail.done")
+        navigationTab("Today").tap()
+        let pin = app.buttons["today.medals"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 4))
+        XCTAssertTrue(pin.label.contains("First page"))
+        tap("today.medals")
+        tap("medals.pin")
+        XCTAssertTrue(pin.waitForNonExistence(timeout: 4))
     }
 
     func testTodayLogsDosesAndDoseSheetSavesDetails() {
@@ -1655,7 +1647,7 @@ final class AlongUITests: XCTestCase {
 
     /// Adds vials of the first protocol peptide and mixes one with 2 ml of bac water.
     private func addAndMixVials(count: Int) {
-        openVials()
+        navigationTab("Vault").tap()
         tap("vault.add")
         XCTAssertTrue(app.buttons["vault.add.save"].waitForExistence(timeout: 4))
         tap("vault.add.peptide")
@@ -1727,7 +1719,8 @@ final class AlongUITests: XCTestCase {
 
     func testVaultLotSearchAndSummaryPrivacy() {
         launchSandbox(arguments: ["--sample-journey"])
-        openVials()
+        XCTAssertTrue(navigationTab("Vault").waitForExistence(timeout: 8))
+        navigationTab("Vault").tap()
         tap("vault.search")
         let search = app.textFields["vault.search.field"]
         XCTAssertTrue(search.waitForExistence(timeout: 4))
@@ -1747,10 +1740,10 @@ final class AlongUITests: XCTestCase {
         tap("progress.weekly-summary.done")
     }
 
-    func testVaultAddsMixesUpdatesAndFinishesAVial() throws {
-        try launchWithPlus(arguments: ["--setup-complete"])
+    func testVaultAddsMixesUpdatesAndFinishesAVial() {
+        launchSandbox(arguments: ["--setup-complete"])
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        openVials()
+        navigationTab("Vault").tap()
         XCTAssertTrue(element("vault.empty").waitForExistence(timeout: 4), "An empty Vault explains itself")
         capture("vault-empty")
         addAndMixVials(count: 3)
@@ -1774,7 +1767,7 @@ final class AlongUITests: XCTestCase {
         app.terminate()
         launchSandbox(reset: false)
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        openVials()
+        navigationTab("Vault").tap()
         XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "Vault amounts persist across launches")
 
         vaultControl(prefix: "vault.vial.", suffix: ".finish").tap()
@@ -1790,10 +1783,10 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(mixedCardLabel().contains("1.2 millilitres left of 2"), "Restoring brings back the last entry")
     }
 
-    func testVaultAddsAndOpensBacWater() throws {
-        try launchWithPlus(arguments: ["--setup-complete"])
+    func testVaultAddsAndOpensBacWater() {
+        launchSandbox(arguments: ["--setup-complete"])
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        openVials()
+        navigationTab("Vault").tap()
         tap("vault.add")
         tap("vault.add.kind.bac")
         replaceText(app.textFields["vault.add.size"], with: "30")
@@ -1812,42 +1805,55 @@ final class AlongUITests: XCTestCase {
         capture("vault-bac-water")
     }
 
-    func testLoggingADoseLeavesVaultAmountsUnchanged() throws {
-        try launchWithPlus(arguments: ["--setup-complete"])
+    func testLoggingADoseLeavesVaultAmountsUnchanged() {
+        launchSandbox(arguments: ["--setup-complete"])
         XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
         addAndMixVials(count: 1)
         XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"))
         navigationTab("Today").tap()
         tap("today.dose.BPC-157.toggle")
         XCTAssertEqual(element("today.dose.BPC-157").value as? String, "Taken")
-        openVials()
+        navigationTab("Vault").tap()
         XCTAssertTrue(mixedCardLabel().contains("2 millilitres left of 2"), "Logging a dose never deducts from a vial: \(mixedCardLabel())")
     }
 
     // MARK: Progress segments
 
-    func testProgressShowsHistoryCheckInsAndWeightOnlyAfterOptIn() throws {
-        try launchWithPlus(arguments: ["--setup-complete"])
-        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        XCTAssertEqual(app.tabBars.buttons.count, 3, "Today, Protocol and Progress")
-        tap("today.dose.BPC-157.toggle")
-        navigationTab("Progress").tap()
+    func testProgressSwitchesBetweenAllFourSegments() {
+        launchSandbox()
+        tap("dev.open")
+        tap("dev.feature.tab2")
         let history = app.buttons["progress.segment.history"]
         XCTAssertTrue(history.waitForExistence(timeout: 8))
-        XCTAssertTrue(history.isSelected, "Progress opens on History")
-        XCTAssertFalse(app.buttons["progress.segment.weight"].exists, "Weight stays hidden until the person turns it on")
-        XCTAssertFalse(app.buttons["progress.segment.sites"].exists || app.buttons["progress.segment.notes"].exists || app.buttons["progress.segment.recap"].exists)
+        XCTAssertTrue(app.buttons["progress.segment.recap"].isSelected, "Progress opens on Recap")
+        history.tap()
         XCTAssertTrue(element("progress.calendar").exists && element("progress.marks").exists)
         capture("progress-history")
 
-        let sites = element("progress.sites")
-        reveal(sites)
-        XCTAssertTrue(app.staticTexts["Last 5 sites"].exists)
-        XCTAssertFalse(element("site.body").exists, "The 3D body stays in the dose sheet")
-        capture("progress-last-sites")
+        tap("progress.segment.weight")
+        XCTAssertTrue(app.buttons["progress.weight.log"].waitForExistence(timeout: 4), "Weight offers logging")
+        tap("progress.weight.log")
+        let value = app.textFields["progress.weight.value"]
+        XCTAssertTrue(value.waitForExistence(timeout: 4)); value.tap(); value.typeText("82.4")
+        tap("progress.weight.save")
+        XCTAssertTrue(element("progress.weight.entries").waitForExistence(timeout: 4), "A logged weight appears in recent entries")
+        XCTAssertTrue(element("progress.weight.chart").exists, "Weight shows the trend")
+        capture("progress-weight")
 
-        let notes = app.buttons["progress.notes"]
-        reveal(notes); notes.tap()
+        tap("progress.segment.sites")
+        XCTAssertTrue(element("site.body").waitForExistence(timeout: 6), "Sites shows the SceneKit body")
+        XCTAssertFalse(element("body.map").exists, "Sites never uses the 2D body map")
+        XCTAssertFalse(app.buttons["site.skip"].exists || app.buttons["site.use"].exists, "Review mode has no Skip or Save")
+        XCTAssertFalse(app.staticTexts["Try the body map"].exists)
+        let badge = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'site.badge.'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 4), "Areas with logs show a count badge")
+        capture("progress-sites")
+        tap("site.area.abdomen")
+        XCTAssertTrue(app.buttons["site.spot.abdomen.left.lower.1"].waitForExistence(timeout: 6), "Tapping an area zooms to its spots")
+        XCTAssertFalse(app.buttons["site.use"].exists)
+        capture("progress-sites-zoomed")
+
+        tap("progress.segment.notes")
         XCTAssertTrue(app.buttons["progress.notes.new"].waitForExistence(timeout: 4))
         tap("progress.notes.new")
         let text = app.textViews["note.text"]
@@ -1855,31 +1861,16 @@ final class AlongUITests: XCTestCase {
         text.tap(); text.typeText("Mixed a new vial today.")
         tap("note.save")
         let note = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'progress.note.' AND label CONTAINS 'Mixed a new vial today.'")).firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 4), "A note appears in Notes, inside History")
+        XCTAssertTrue(note.waitForExistence(timeout: 4), "A standalone note appears in Notes")
         capture("progress-notes")
-        app.navigationBars["Notes"].buttons.firstMatch.tap()
+        note.tap()
+        tap("note.delete")
+        let confirm = app.buttons["note.delete.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 4), "Deleting asks first"); confirm.tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 4))
 
-        tap("progress.segment.checkins")
-        XCTAssertTrue(element("fourweek.countdown").waitForExistence(timeout: 4) || app.staticTexts["Check-ins"].exists)
-        capture("progress-checkins")
-        let optIn = app.buttons["progress.weight.opt-in"]
-        reveal(optIn); optIn.tap()
-        XCTAssertTrue(app.buttons["progress.segment.weight"].waitForExistence(timeout: 4), "Turning Weight on adds its segment")
-        XCTAssertTrue(app.buttons["progress.segment.weight"].isSelected)
-        tap("progress.weight.log")
-        let value = app.textFields["progress.weight.value"]
-        XCTAssertTrue(value.waitForExistence(timeout: 4)); value.tap(); value.typeText("82.4")
-        tap("progress.weight.save")
-        XCTAssertTrue(element("progress.weight.entries").waitForExistence(timeout: 4), "A logged weight appears in recent entries")
-        capture("progress-weight")
-    }
-
-    func testVialsLiveInProtocolAndNeedPlus() {
-        launchSandbox(arguments: ["--setup-complete"])
-        XCTAssertTrue(element("today.summary").waitForExistence(timeout: 8))
-        openVials()
-        XCTAssertTrue(element("plus.locked.vials").waitForExistence(timeout: 6), "Without Plus, Vials explains what Plus adds")
-        capture("vials-free-plan")
+        tap("progress.segment.history")
+        XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 4))
     }
 
     /// Protocol's add button offers the whole library, minus peptides already tracked.
@@ -1925,7 +1916,7 @@ final class AlongUITests: XCTestCase {
         XCTAssertTrue(element("today.title").waitForExistence(timeout: 8))
         capture("review-\(mode)-02-home")
 
-        openVials()
+        navigationTab("Vault").tap()
         XCTAssertTrue(app.buttons["vault.segment.peptides"].waitForExistence(timeout: 4))
         capture("review-\(mode)-03-vault-peptides")
         let update = vaultControl(prefix: "vault.vial.", suffix: ".update")
@@ -1957,15 +1948,13 @@ final class AlongUITests: XCTestCase {
         tap("progress.segment.history")
         XCTAssertTrue(element("progress.calendar").waitForExistence(timeout: 4))
         capture("review-\(mode)-08-progress-history")
-        reveal(element("progress.sites"))
-        capture("review-\(mode)-09-progress-last-sites")
-        let notes = app.buttons["progress.notes"]
-        reveal(notes); notes.tap()
+        tap("progress.segment.sites")
+        XCTAssertTrue(element("site.body").waitForExistence(timeout: 6))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+        capture("review-\(mode)-09-progress-sites")
+        tap("progress.segment.notes")
         XCTAssertTrue(app.buttons["progress.notes.new"].waitForExistence(timeout: 4))
         capture("review-\(mode)-10-progress-notes")
-        app.navigationBars["Notes"].buttons.firstMatch.tap()
-        tap("progress.segment.checkins")
-        capture("review-\(mode)-10b-progress-checkins")
 
         openSettings()
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))

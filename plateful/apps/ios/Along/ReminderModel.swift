@@ -170,7 +170,7 @@ enum ReminderPlanner {
 
     static func copy(for batch: BatchExpiryReminderSource, daysBefore: Int) -> (title: String, body: String) {
         if batch.isVaultDate {
-            return ("Along", "A discard date you saved in Vials is today.")
+            return ("Along", "A discard date you saved in Vault is today.")
         }
         let title = "\(batch.name) · batch"
         let body: String

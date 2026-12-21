@@ -52,7 +52,6 @@ struct ProtocolPeptidesView: View {
                         planPausedSection
                         section("Paused", peptides: paused)
                     }
-                    vialsLink
                 }
                 .padding(.horizontal, 20).padding(.bottom, 40)
             }
@@ -68,37 +67,6 @@ struct ProtocolPeptidesView: View {
             }
             .sheet(item: $editor) { PeptideEditor(mode: $0) }
             .sheet(isPresented: $showPlus) { MembershipView(canClose: true) }
-        }
-    }
-
-    /// Vials and BAC water, with amounts the person enters. Along Plus.
-    private var vialsLink: some View {
-        let vials = store.journal.vault.filter { $0.state != .finished }.count
-        let bottles = store.journal.bottles.filter { $0.state != .finished }.count
-        let detail = !store.showsPlusFeatures ? "Along Plus"
-            : vials + bottles == 0 ? "Vials and BAC water you have on hand"
-            : [vials > 0 ? "\(vials) \(vials == 1 ? "vial" : "vials")" : nil,
-               bottles > 0 ? "\(bottles) \(bottles == 1 ? "bottle" : "bottles")" : nil].compactMap { $0 }.joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: 12) {
-            AppSectionTitle(title: "Vials")
-            NavigationLink { VaultView() } label: {
-                HStack(spacing: 12) {
-                    SetupIconTile(icon: .symbol("testtube.2"), size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Vials").font(.headline).foregroundStyle(Daybook.ink)
-                        Text(detail).font(.subheadline).foregroundStyle(Daybook.muted)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                        .foregroundStyle(Daybook.muted).accessibilityHidden(true)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .daybookCard()
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(SetupPressStyle())
-            .accessibilityIdentifier("protocol.vials")
         }
     }
 

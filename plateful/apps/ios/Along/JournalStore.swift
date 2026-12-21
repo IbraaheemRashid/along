@@ -2,6 +2,18 @@ import SwiftUI
 import Observation
 import CryptoKit
 
+/// Shape of a first-run spotlight cutout. Radii match `DaybookChrome` / `daybookCard`.
+enum TutorialChrome: Equatable {
+    case continuous(CGFloat)
+    case capsule
+}
+
+/// Measured tutorial target — global frame plus the chrome that produced it.
+struct TutorialSpot: Equatable {
+    var frame: CGRect
+    var chrome: TutorialChrome
+}
+
 private struct OnboardingArchive: Codable {
     var version = 1
     var draft = OnboardingDraft()
@@ -36,9 +48,9 @@ private struct OnboardingArchive: Codable {
     var setup = SetupDraft() {
         didSet { if !loadingDraft && setup != oldValue { saveSetup() } }
     }
-    /// 0 Today · 1 Protocol · 2 Progress. Vials live inside Protocol.
+    /// 0 Today · 1 Protocol · 2 Progress · 3 Vault
     var selectedTab = 0 {
-        didSet { if !(0...2).contains(selectedTab) { selectedTab = 0 } }
+        didSet { if !(0...3).contains(selectedTab) { selectedTab = 0 } }
     }
     var referenceDate = Date.now
     /// Mirrors BillingStore.isEntitled, which reads only the verified StoreKit
@@ -51,6 +63,8 @@ private struct OnboardingArchive: Codable {
     var homeTodayRequest = 0
     /// Incremented whenever a `.taken` dose log is saved. Not saved.
     var lastTakenLogEvent = 0
+    /// Live SwiftUI-global tutorial targets keyed by tutorial step raw value. Not saved.
+    var tutorialSpots: [Int: TutorialSpot] = [:]
     var toast: String?
     var error: String?
     static var writeOptions: Data.WritingOptions {
@@ -215,7 +229,8 @@ private struct OnboardingArchive: Codable {
             // peptide in the app. Real onboarding leaves schedules unset.
             let fixtureTime = DoseTime(hour: setup.doseHour, minute: setup.doseMinute)
             journal.peptides = journal.protocolPeptides.map { var peptide = $0; peptide.schedule = .daily(at: fixtureTime); return peptide }
-            journal.hasCompletedAppTutorial = true
+            // UI fixtures skip the coach marks; `--show-tutorial` keeps them for visual QA.
+            journal.hasCompletedAppTutorial = !arguments.contains("--show-tutorial")
             persist()
             error = nil
         }
@@ -470,12 +485,6 @@ private struct OnboardingArchive: Codable {
         candidate.setupProfile?.remindAtMilestones = false
         if setup.quickSetup { candidate.setupProfile?.clearGuidedAnswers() }
         candidate.weightUnit = setup.weightUnit
-        // Weight stays out of Progress until the person turns it on. A recorded
-        // choice (false, not nil) keeps the old-journal migration from showing it.
-        if !journal.hasOnboarded, !candidate.weights.contains(where: { !$0.isSample }) {
-            candidate.showWeight = false
-            candidate.weightPromptDismissed = false
-        }
         if let today = DayIdentity.key(for: now, timeZone: calendar.timeZone) {
             candidate.adoptSetupPeptides(setup.initialPeptides(startKey: today))
             if !journal.hasOnboarded, !candidate.adoptSetupInjections(setup.lastInjections, now: now) {
@@ -544,6 +553,9 @@ private struct OnboardingArchive: Codable {
         #endif
     }
 
+    @discardableResult func completeAppTutorial() -> Bool {
+        updateJournal { $0.hasCompletedAppTutorial = true }
+    }
     @discardableResult func finishOnboardingPreview() -> Bool {
         #if DEBUG
         guard saveOnboardingEntry() else { return false }

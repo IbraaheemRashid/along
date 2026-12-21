@@ -99,7 +99,7 @@ struct SettingsView: View {
         .confirmationDialog("Delete your Along data from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete everything", role: .destructive) { deleteLocalData() }
         } message: {
-            Text("This deletes your protocol, dose history, notes, vials and BAC water, weight records and setup from this iPhone. Export a backup first if you want to keep them. \(auth.user == nil ? "" : "Your account backup isn’t deleted. ")Your App Store subscription is unchanged.")
+            Text("This deletes your protocol, dose history, notes, Vault vials and BAC water, weight records and setup from this iPhone. Export a backup first if you want to keep them. \(auth.user == nil ? "" : "Your account backup isn’t deleted. ")Your App Store subscription is unchanged.")
         }
         .alert("Your Along data was not deleted", isPresented: $deleteFailed) {
             Button("OK", role: .cancel) {}
@@ -607,7 +607,7 @@ struct PrivacyView: View {
             VStack(alignment: .leading, spacing: 16) {
                 privacyBlock(
                     title: "On this iPhone",
-                    body: "Along stores your protocol, injection sites, check-ins, notes, vial records, weight plans and setup answers in the app’s private storage."
+                    body: "Along stores your protocol, injection sites, check-ins, notes, Vault records, weight plans and setup answers in the app’s private storage."
                 )
                 privacyBlock(
                     title: "Apple Health",
