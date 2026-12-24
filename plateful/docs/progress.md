@@ -1,6 +1,60 @@
 # Along — playbook progress
 
-Updated 28 November 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
+Updated 24 December 2026. Working name: Along. Along is a peptide protocol tracker (supporting tool, not medical advice). The GLP-1 journal and Pip companion are retired. **Market Gate A is not passed.**
+
+## App-wide redesign, 24 December 2026
+
+Branch `hanzalah/app-store-polish`, from `main` at `0634c61`. Setup, the paywall, all four tabs and Profile were rebuilt or reworked within the Daybook identity: white cards on warm paper, cobalt hero cards, coloured vials and postmark stamps. Apart from a peptide’s own colour, green means done. `AppDesign.swift`, `AlongForm.swift` and `SettingsRows.swift` hold the shared pieces.
+
+**New**
+
+- **Logging from outside the app.** The widget logs a dose in place. Dose reminders offer Log dose and Remind me in 30 min. Siri and Shortcuts have Next dose and Log dose. Every one of these logs goes through `ReminderInbox.shared.log`, so there is one path to the journal. Log dose on a reminder saves in one tap on the dose's own day, or within three hours when that runs past midnight (`DoseSlot.canLogAsNow`). After that it opens the dose with its planned time.
+- **Privacy.** App Lock uses Face ID, Touch ID or the passcode and covers the app switcher. Hide names and amounts applies to reminders, widgets and Siri.
+- **Records in and out.** CSV import asks about dates, units or statuses only when the file is unclear, and never guesses. Reports export as PDF or CSV with dated file names. The protocol summary is shareable.
+- **Undo** on the confirmation after logging, skipping or removing a dose, and after marking a Vault item used up.
+- **App icon** in light, dark and tinted versions. The previous icon is in git.
+
+**Reworked**
+
+- Onboarding, account step and paywall. The `motivation` step is retired. `docs/billing-integration.md` covers the paywall changes.
+- Today, the dose sheet, Protocol, Progress (Recap, History, Sites, Notes, Weight), Vault and Profile.
+- Layouts at the largest text sizes, dark mode, iPhone SE and iPad.
+- Unavailable Save buttons say what is missing. Confirmations open from the button that asked.
+
+**Differs from the 15 December decisions**
+
+- CSV import and reports are in Profile again. `f9d457b` had taken both out, which left the import with no way in.
+- New users land on Today, and the tour starts with logging a dose. `3138186` had both start on Vault.
+- The setup answers about tracking, progress and schedules no longer change wording on Today, Recap and Protocol (`de4bdd2`). The other answers still apply.
+
+**Faults in the earlier app, now fixed**
+
+- Logging one of two doses due together removed the other dose's reminder from the Lock Screen. A delivered reminder now stays until its own dose is answered, moved, paused or removed, or a day has passed (`DoseReminderSource.openMinutes`).
+- Two peptides from the same category shared a colour. A second one now takes the next free colour.
+- Protocol showed the next planned dose while an earlier one today still had no record.
+- The weight chart blocked page scrolling. Adding a second weigh-in on one day replaced the first without saying so.
+- CSV import left out any dose whose time, status or site it did not recognise. It now asks, or keeps the wording in the note.
+- Dates from earlier years were shown without their year.
+- Fields low on a setup page could sit behind the keyboard.
+
+**Tests**
+
+`python3 scripts/check-ui.py` is new. It builds once, spreads every live UI test across four simulators, runs any failure a second time and exits with pass or fail.
+
+Results on 24 December, Xcode 27.2, iPhone 18 Pro simulators on iOS 27.2:
+
+- `bash scripts/check.sh` passed on the final code. The web build was skipped because the `apps/web` dependencies aren't installed on this Mac.
+- `python3 scripts/check-ui.py` passed 52 of 52 tests in 9.3 minutes, with two skipped (below). The only app change after that run was the wording of the notification shown when Log dose can't save. The reminder checks and eight UI tests were repeated after it.
+- The app and widget type-check without errors in the Release configuration. No archive was made.
+
+**Not verified here**
+
+- Live sign-in, cloud backup, purchases, restore and Universal Links. These still need the account setup described below and in `docs/accounts-and-billing-setup.md`.
+- `testAccountCheckoutBackupAndDeletion` and `testReturningAccountCanRecoverPasswordAndSignIn`, which need the local Firebase emulators.
+- A physical iPhone, including the widget on a real Lock Screen.
+- `docs/screenshots`, `docs/iphone-walkthrough.md` and `docs/native-components.html` still show the earlier design.
+- Xcode 26.3, which `.github/workflows/ios-walkthrough.yml` uses. This work was built with Xcode 27.2 only.
+- That workflow names 17 tests but requires `passedTests == 16`. The count has been stale since `93d9dec`, so the job fails until it says 17.
 
 ## Returning accounts, 13 December 2026
 

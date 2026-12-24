@@ -105,3 +105,12 @@ Debug builds ship with a StoreKit configuration file (`Along.storekit`) and publ
 When a real Superwall public key is supplied, the bridge sets `eventTrackingBehavior = .superwallOnly` and the setup paywall calls `register(placement: "onboarding_end")` so dashboard A/B price tests can run. If Superwall is unavailable or skips the placement, the existing SwiftUI paywall stays as the fallback. Rebuild the paywall in Superwall’s editor before relying on experiments; our native design is the default until then.
 
 Release builds still require real App Store Connect products, a real Superwall key, and published legal URLs. Never commit secret keys.
+
+## Setup paywall states (2026-12-24)
+
+- **Headline** comes from `SetupDraft.paywallTitle`: the first answer to "What would you like help with?", or the welcome promise if skipped. It describes what Along records, never a result from a peptide.
+- **Charge line** (`MembershipChargeLine`) sits above the subscribe button on both paywalls and uses StoreKit's price, for example "$29.99 today, then every year. Cancel anytime." The full terms below still say there is no free trial. The line is hidden at accessibility text sizes, where the full terms cover it.
+- **Failed catalogue.** Both paywalls retry a failed App Store load when they open and when Along returns to the front. On the setup paywall the main button also becomes "Reload plans". Before this, a launch without a connection left the setup paywall unable to sell until Along was reopened.
+- **Small iPhones and larger text** show both prices before the benefits, so Monthly is not hidden under the button.
+
+These changes apply to the SwiftUI paywall. A paywall published to the Superwall `onboarding_end` placement appears over it and needs the same content.
