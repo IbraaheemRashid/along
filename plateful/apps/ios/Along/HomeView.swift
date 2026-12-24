@@ -1,129 +1,260 @@
 import StoreKit
 import SwiftUI
 
-/// Home shows the selected day's dose records and scheduled actions.
+/// Today answers one question first: what is the next dose? Everything else on
+/// the selected day sits underneath it.
 struct HomeView: View {
+    enum QuickAdd: String, Identifiable { case weight, note; var id: String { rawValue } }
+
     @Environment(JournalStore.self) private var store
     @Environment(BillingStore.self) private var billing
     @Environment(AuthStore.self) private var auth
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(\.alongReducedMotion) private var reduceMotion
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selectedDay: String?
     @State private var feedback = 0
     @State private var sheet: DoseSheet.Mode?
     @State private var addPeptide: PeptideEditor.Mode?
+    @State private var quickAdd: QuickAdd?
     @State private var showProfile = false
     @State private var reviewPromptTask: Task<Void, Never>?
 
     private var today: String { store.todayKey }
     private var day: String { selectedDay ?? today }
     private var slots: [DoseSlot] { store.slots(on: day) }
-    private var scheduled: [DoseSlot] { slots.filter { !$0.isExtra } }
     private var isToday: Bool { day == today }
     private var isFuture: Bool { day > today }
-    private var adherence: ProtocolAdherence {
-        ProtocolAdherence(
-            peptides: store.journal.protocolPeptides,
-            logs: store.journal.protocolLogs,
-            todayKey: today
-        )
-    }
+    private var motion: Animation? { reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.14) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                dayStripSection
-                ForEach(store.journal.protocolPeptides.filter { $0.plannedBreak(on: day) != nil }) { peptide in
-                    Label("\(peptide.name) · Planned break", systemImage: "pause.circle")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.muted)
+                DayStrip(selected: day, today: today, fraction: fraction(on:), select: pick)
+                breaks
+                if store.journal.protocolPeptides.isEmpty {
+                    EmptyProtocolCard { addPeptide = .add }
+                        .tutorialSpot(.entry, chrome: .hero)
+                } else {
+                    dayContent
                 }
-                dosesSection
-                if let next = upcomingDose {
-                    nextDose(next.slot, at: next.at)
+                if isToday {
+                    CheckInCard()
+                    if let medal = store.pinnedMedal { PinnedMedal(medal: medal) }
                 }
-                if isToday { FeelingShortcut() }
-                if isToday, let medal = store.pinnedMedal { PinnedMedal(medal: medal) }
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .appBackground()
         .sheet(item: $sheet) { DoseSheet(mode: $0) }
         .sheet(item: $addPeptide) { PeptideEditor(mode: $0) }
+        .sheet(item: $quickAdd) { item in
+            switch item {
+            case .weight: WeightLogSheet()
+            case .note: NoteEditorSheet(mode: .new(peptideID: nil))
+            }
+        }
         .sheet(isPresented: $showProfile) { SettingsView().alongSheet() }
-        .sensoryFeedback(.success, trigger: feedback)
+        .sensoryFeedback(.impact(weight: .heavy, intensity: 0.9), trigger: feedback)
         .onChange(of: store.todayKey) { _, _ in selectedDay = nil }
         .onChange(of: store.homeTodayRequest) { _, _ in selectedDay = nil }
         .onChange(of: store.lastTakenLogEvent) { _, _ in scheduleReviewPromptIfEligible() }
         .onDisappear { reviewPromptTask?.cancel() }
     }
 
-    /// The next dose is only shown once today has nothing left to answer.
+    // MARK: Header
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isToday ? "Today" : DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    .alongTitle().foregroundStyle(Daybook.ink)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("today.title")
+                Text(headerDetail).font(.subheadline.weight(.medium)).foregroundStyle(Daybook.muted)
+                    .accessibilityIdentifier("today.date")
+            }
+            Spacer(minLength: 4)
+            if !isToday {
+                AppCapsuleButton(title: "Today", symbol: "arrow.uturn.backward", expands: false, identifier: "today.back-to-today") { pick(today) }
+                    .accessibilityLabel("Back to Today")
+            }
+            ProfileAvatarButton(name: auth.user?.displayName ?? store.journal.name, email: auth.user?.email) { showProfile = true }
+        }
+        .padding(.top, 8)
+    }
+
+    private var headerDetail: String {
+        if isToday { return DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).month(.wide).day()) }
+        guard let offset = ProtocolSchedule.days(from: today, to: day) else { return "" }
+        switch offset {
+        case -1: return "Yesterday"
+        case 1: return "Tomorrow"
+        case ..<0: return "\(-offset) days ago"
+        default: return "In \(offset) days"
+        }
+    }
+
+    @ViewBuilder private var breaks: some View {
+        let paused = store.journal.protocolPeptides.filter { $0.plannedBreak(on: day) != nil }
+        if !paused.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "pause.circle.fill").foregroundStyle(Daybook.muted)
+                Text("Planned break: \(paused.map(\.name).formatted(.list(type: .and)))")
+                    .foregroundStyle(Daybook.ink)
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Daybook.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    // MARK: Doses
+
+    @ViewBuilder private var dayContent: some View {
+        let slots = slots
+        let scheduled = slots.filter { !$0.isExtra }
+        let focus = focus(in: scheduled)
+        let rest = slots.filter { $0.id != focus?.id }
+        let history = siteHistory
+        VStack(alignment: .leading, spacing: 12) {
+            if !slots.isEmpty {
+                AppSectionTitle(title: scheduled.isEmpty ? "Extra doses" : dueTitle, trailing: trailingCount(slots: slots, scheduled: scheduled))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("today.summary")
+            }
+            if let focus {
+                NextDoseHero(
+                    slot: focus,
+                    vial: onlyVial(for: focus),
+                    fraction: store.journal.pictureVial(for: focus.peptide)?.fillFraction,
+                    lastSite: lastSite(before: focus, in: history[focus.peptide.id] ?? []),
+                    open: { open(focus) },
+                    log: { record(focus, as: .taken) },
+                    skip: { record(focus, as: .skipped) }
+                )
+                .id(focus.id)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .scale(scale: 0.94).combined(with: .opacity)))
+                .tutorialSpot(.entry, chrome: .hero)
+            } else if isToday, !scheduled.isEmpty {
+                DayCompleteCard(date: lastAnswer(in: scheduled), dayName: headerDetail, next: upcomingDose) { pick($0) }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
+                    .tutorialSpot(.entry, chrome: .hero)
+            } else if scheduled.isEmpty {
+                RestDayCard(isToday: isToday, isFuture: isFuture, next: isToday ? upcomingDose : nil) { pick($0) }
+                    .tutorialSpot(.entry, chrome: .hero)
+            }
+            if !rest.isEmpty { doseList(rest, history: history) }
+            if isToday && needsSchedule { scheduleLink }
+            if !isFuture { quickAddRow }
+        }
+        .animation(motion, value: slots)
+    }
+
+    private func doseList(_ rows: [DoseSlot], history: [UUID: [DoseLog]]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, slot in
+                if index > 0 { Divider().overlay(Daybook.edge).padding(.leading, 70).padding(.trailing, 16) }
+                DoseRow(
+                    slot: slot, isToday: isToday, isFuture: isFuture,
+                    lastSite: lastSite(before: slot, in: history[slot.peptide.id] ?? []),
+                    open: { open(slot) },
+                    log: { record(slot, as: .taken) },
+                    skip: { record(slot, as: .skipped) },
+                    undo: { undo(slot) }
+                )
+            }
+        }
+        .daybookCard()
+    }
+
+    /// The unanswered dose closest to now. Others stay one tap away in the list.
+    private func focus(in scheduled: [DoseSlot]) -> DoseSlot? {
+        guard isToday else { return nil }
+        let now = max(store.referenceDate, .now)
+        func distance(_ slot: DoseSlot) -> TimeInterval {
+            slot.time?.date(on: slot.dayKey).map { abs($0.timeIntervalSince(now)) } ?? .greatestFiniteMagnitude
+        }
+        return scheduled.filter { $0.log == nil }.min { distance($0) < distance($1) }
+    }
+
+    private func onlyVial(for slot: DoseSlot) -> VaultVial? {
+        store.journal.obviousVial(for: slot.peptide, on: slot.dayKey)
+    }
+
+    private func lastAnswer(in scheduled: [DoseSlot]) -> Date {
+        scheduled.compactMap(\.log?.takenAt).max() ?? store.referenceDate
+    }
+
+    /// Only offered once today has nothing left to answer.
     private var upcomingDose: (slot: DoseSlot, at: Date)? {
-        guard isToday, scheduled.allSatisfy({ $0.log != nil }),
+        guard isToday,
               let next = ProtocolSchedule.nextDose(after: max(store.referenceDate, .now), peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs),
               next.slot.dayKey > today else { return nil }
         return next
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
-            DaybookTitle(
-                title: isToday ? "Today" : DayIdentity.formatted(key: day, rawDate: store.referenceDate, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-                motif: .book,
-                subtitle: isToday ? DayIdentity.formatted(key: today, rawDate: store.referenceDate, style: .dateTime.weekday(.wide).month(.wide).day()) : nil,
-                titleID: "today.title",
-                showMotif: false
-            )
-            ProfileAvatarButton(
-                name: auth.user?.displayName ?? store.journal.name,
-                email: auth.user?.email
-            ) {
-                showProfile = true
-            }
-        }
-        .padding(.top, 8)
+    private var needsSchedule: Bool {
+        store.journal.protocolPeptides.contains { !$0.isPaused && $0.schedule.kind == .unscheduled }
     }
 
-    private var dayStripSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DayStrip(selected: day, today: today, fraction: fraction(on:)) { picked in
-                if reduceMotion {
-                    selectedDay = picked == today ? nil : picked
-                } else {
-                    withAnimation(DaybookMotion.out(0.18)) {
-                        selectedDay = picked == today ? nil : picked
-                    }
-                }
+    private var scheduleLink: some View {
+        Button { store.selectedTab = 1 } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar.badge.plus").font(.body.weight(.semibold))
+                Text("Set a peptide schedule").font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).opacity(0.6)
             }
-            if !isToday {
-                HStack {
-                    Spacer(minLength: 0)
-                    Button {
-                        if reduceMotion {
-                            selectedDay = nil
-                        } else {
-                            withAnimation(DaybookMotion.out(0.18)) { selectedDay = nil }
-                        }
-                    } label: {
-                        Label("Back to Today", systemImage: "arrow.uturn.backward")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Daybook.cobalt)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 32)
-                            .background(Daybook.cobalt.opacity(0.1), in: Capsule())
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(SetupPressStyle())
-                    .accessibilityIdentifier("today.back-to-today")
+            .foregroundStyle(Daybook.cobalt)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .background(Daybook.tint, in: RoundedRectangle(cornerRadius: DaybookChrome.soft, style: .continuous))
+        }
+        .buttonStyle(SetupPressStyle())
+        .accessibilityIdentifier("today.set-schedule")
+    }
+
+    private var quickAddRow: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            QuickAddButton(title: isToday ? "Extra dose" : "Log an extra dose", symbol: "plus", identifier: "today.log-extra") { sheet = .extra(dayKey: day) }
+                .accessibilityLabel("Log an extra dose")
+            if isToday {
+                if store.journal.showWeight {
+                    QuickAddButton(title: "Weight", symbol: "scalemass", identifier: "today.add-weight") { quickAdd = .weight }
+                        .accessibilityLabel("Log weight")
                 }
-                .padding(.horizontal, 2)
+                QuickAddButton(title: "Note", symbol: "square.and.pencil", identifier: "today.add-note") { quickAdd = .note }
+                    .accessibilityLabel("Add a note")
             }
         }
+    }
+
+    // MARK: Numbers
+
+    private var dueTitle: String {
+        if isToday { return "Due today" }
+        if ProtocolSchedule.key(today, adding: -1) == day { return "Yesterday" }
+        if ProtocolSchedule.key(today, adding: 1) == day { return "Tomorrow" }
+        return "Scheduled"
+    }
+
+    private func trailingCount(slots: [DoseSlot], scheduled: [DoseSlot]) -> String {
+        if scheduled.isEmpty { return "\(slots.count)" }
+        if isFuture { return "\(scheduled.count) planned" }
+        let taken = scheduled.filter(\.isTaken).count, skipped = scheduled.filter(\.isSkipped).count
+        return skipped == 0 ? "\(taken) of \(scheduled.count)" : "\(taken) taken, \(skipped) skipped"
     }
 
     private func fraction(on key: String) -> Double? {
@@ -133,179 +264,10 @@ struct HomeView: View {
         return Double(due.filter(\.isTaken).count) / Double(due.count)
     }
 
-    private var dueTitle: String {
-        if isToday { return "Due today" }
-        if ProtocolSchedule.key(today, adding: -1) == day { return "Yesterday" }
-        if ProtocolSchedule.key(today, adding: 1) == day { return "Tomorrow" }
-        return "Scheduled"
-    }
-
-    @ViewBuilder private var dosesSection: some View {
-        let history = Dictionary(grouping: store.journal.protocolLogs.filter {
+    private var siteHistory: [UUID: [DoseLog]] {
+        Dictionary(grouping: store.journal.protocolLogs.filter {
             $0.status == .taken && $0.dayKey <= day && ($0.spot != nil || $0.site != nil)
         }, by: \.peptideID)
-        VStack(alignment: .leading, spacing: 10) {
-            if store.journal.protocolPeptides.isEmpty {
-                emptyProtocol
-            } else {
-                if !slots.isEmpty {
-                    let takenCount = scheduled.filter(\.isTaken).count
-                    let trailingText: String = {
-                        if scheduled.isEmpty { return "\(slots.count)" }
-                        if isFuture { return "\(scheduled.count) planned" }
-                        return "\(takenCount) of \(scheduled.count)"
-                    }()
-                    AppSectionTitle(
-                        title: scheduled.isEmpty ? "Extra doses" : dueTitle,
-                        trailing: trailingText
-                    )
-                    .padding(.bottom, 2)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("today.summary")
-
-                    ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
-                        DoseRow(
-                            slot: slot,
-                            isToday: isToday,
-                            isFuture: isFuture,
-                            lastSite: lastSite(before: slot, in: history[slot.peptide.id] ?? []),
-                            open: { open(slot) },
-                            log: { record(slot, as: .taken) },
-                            skip: { record(slot, as: .skipped) },
-                            undo: { if let log = slot.log { store.removeDose(log.id) } }
-                        )
-                        .tutorialSpot(.entry, chrome: .doseRow, active: index == 0)
-                    }
-                }
-
-                if scheduled.isEmpty {
-                    dayOffCard
-                }
-
-                if isToday && store.journal.protocolPeptides.contains(where: { !$0.isPaused && $0.schedule.kind == .unscheduled }) {
-                    Button { store.selectedTab = 1 } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "calendar.badge.plus")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Daybook.cobalt)
-                            Text("Set a peptide schedule")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Daybook.cobalt)
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Daybook.cobalt.opacity(0.7))
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .daybookCard(fill: Daybook.surface, raised: false, radius: 16)
-                    }
-                    .buttonStyle(SetupPressStyle())
-                    .accessibilityIdentifier("today.set-schedule")
-                }
-
-                if !isFuture {
-                    extraDoseButton
-                }
-            }
-        }
-    }
-
-    private var extraDoseButton: some View {
-        Button { sheet = .extra(dayKey: day) } label: {
-            Label("Log an extra dose", systemImage: "plus")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Daybook.cobalt)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Daybook.cobalt.opacity(0.08), in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("today.log-extra")
-    }
-
-    private var dayOffDetail: String {
-        if isFuture { return "Your protocol has this day open." }
-        if store.journal.setupProfile?.obstacles.contains(.tracking) == true {
-            return "Rest day on your protocol. Log an extra dose below if you took something anyway."
-        }
-        return "Rest day on your protocol. You can still log an extra dose below."
-    }
-
-    private var dayOffCard: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "leaf")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Daybook.ink)
-                .frame(width: 40, height: 40)
-                .background(Daybook.sage, in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(isToday ? "No doses scheduled today." : "No doses scheduled for this day.")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.ink)
-                    .accessibilityIdentifier("today.day-off")
-                Text(dayOffDetail)
-                    .font(.caption)
-                    .foregroundStyle(Daybook.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: DaybookChrome.doseRow)
-    }
-
-    private func nextDose(_ slot: DoseSlot, at moment: Date) -> some View {
-        let date = DayIdentity.formatted(key: slot.dayKey, rawDate: moment, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        let time = moment.formatted(date: .omitted, time: .shortened)
-        return Button { selectedDay = slot.dayKey } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "clock")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.muted)
-                    .accessibilityHidden(true)
-                Text("Next dose · \(date) · \(time) · \(slot.peptide.name)")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(Daybook.ink)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Daybook.muted)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .daybookCard(fill: Daybook.surface, raised: false, radius: 16)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("today.next")
-    }
-
-    private var emptyProtocol: some View {
-        let trackingHelp = store.journal.setupProfile?.obstacles.contains(.tracking) == true
-        return AppCard(padding: 22) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Your protocol is empty")
-                    .font(.headline)
-                    .foregroundStyle(Daybook.ink)
-                Text(trackingHelp
-                     ? "You said it’s easy to lose track of what you took. Add each peptide once, then log doses from Today."
-                     : "Add each peptide with the schedule you’ve chosen. Along keeps track of every dose from there.")
-                    .font(.subheadline)
-                    .foregroundStyle(Daybook.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                SetupPrimaryButton(title: "Add your first peptide", symbol: "plus", identifier: "today.add-peptide") { addPeptide = .add }
-            }
-        }
-        .tutorialSpot(.entry, chrome: .card)
     }
 
     private func lastSite(before slot: DoseSlot, in records: [DoseLog]) -> String? {
@@ -315,13 +277,24 @@ struct HomeView: View {
             log.dayKey < slot.dayKey || cutoff.map { log.takenAt <= $0 } == true
         }.max { $0.takenAt < $1.takenAt }
         guard let previous, let site = previous.spot?.shortTitle ?? previous.site?.shortTitle else { return nil }
-        let date = DayIdentity.formatted(key: previous.dayKey, rawDate: previous.takenAt)
-        return "Last recorded site: \(site) · \(date)"
+        let date = DayIdentity.short(key: previous.dayKey, rawDate: previous.takenAt)
+        return "Last site: \(site), \(date)"
+    }
+
+    // MARK: Actions
+
+    private func pick(_ key: String) {
+        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.22)) { selectedDay = key == today ? nil : key }
     }
 
     private func open(_ slot: DoseSlot) {
         guard slot.dayKey <= today, let current = store.slots(on: slot.dayKey).first(where: { $0.id == slot.id }) else { return }
         sheet = .slot(current)
+    }
+
+    private func undo(_ slot: DoseSlot) {
+        guard let log = slot.log, store.removeDose(log.id) else { return }
+        store.showToast("\(slot.peptide.name) record removed") { store.saveDose(log) }
     }
 
     private func record(_ slot: DoseSlot, as status: DoseLog.Status) {
@@ -331,33 +304,22 @@ struct HomeView: View {
         if current.dayKey != today && status == .taken { sheet = .slot(current); return }
         let moment = current.dayKey == today ? .now : current.time?.date(on: current.dayKey) ?? DayIdentity.date(for: current.dayKey) ?? .now
         let firstTakenDose = status == .taken && !store.journal.protocolLogs.contains { $0.status == .taken }
-        if status == .taken {
-            let lots = store.journal.linkableVials(for: current.peptide, on: current.dayKey)
-            if lots.count > 1 {
-                // Ask which lot before saving.
-                sheet = .slot(current)
-                return
-            }
-            if lots.count == 1, let only = lots.first {
-                let log = DoseLog(peptideID: current.peptide.id, dayKey: current.dayKey, scheduledTime: current.time,
-                                  takenAt: moment, amount: current.peptide.amount, unit: current.peptide.unit, vialID: only.id)
-                if store.saveDose(log) {
-                    if firstTakenDose { analytics.track(.firstLog) }
-                    feedback += 1
-                    store.showToast("\(current.peptide.name) · \(only.chipTitle)")
-                    scheduleReviewPromptIfEligible()
-                }
-                return
-            }
+        // With two vials open, only the person knows which one it came from.
+        if status == .taken, store.journal.linkableVials(for: current.peptide, on: current.dayKey).filter({ $0.state == .mixed }).count > 1 {
+            sheet = .slot(current); return
         }
-        if store.logDose(current, status: status, at: moment) {
-            if firstTakenDose { analytics.track(.firstLog) }
-            feedback += 1
-            if status == .taken {
-                store.showToast("\(current.peptide.name) logged")
-                scheduleReviewPromptIfEligible()
-            }
-        }
+        let (log, vial) = store.quickEntry(for: current, status: status, at: moment)
+        let message = vial.map { "\(current.peptide.name) · \($0.chipTitle)" }
+            ?? "\(current.peptide.name) \(status == .taken ? "logged" : "skipped")"
+        guard store.saveDose(log) else { return }
+        if firstTakenDose { analytics.track(.firstLog) }
+        feedback += 1
+        store.showToast(message) { store.removeDose(log.id) }
+        if status == .taken { scheduleReviewPromptIfEligible() }
+    }
+
+    private var adherence: ProtocolAdherence {
+        ProtocolAdherence(peptides: store.journal.protocolPeptides, logs: store.journal.protocolLogs, todayKey: today)
     }
 
     private func scheduleReviewPromptIfEligible() {
@@ -395,281 +357,25 @@ struct HomeView: View {
     }
 }
 
-private struct DoseRow: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.alongReducedMotion) private var reduceMotion
-    let slot: DoseSlot
-    let isToday: Bool
-    let isFuture: Bool
-    let lastSite: String?
-    let open: () -> Void
-    let log: () -> Void
-    let skip: () -> Void
-    let undo: () -> Void
-
-    private var detail: String {
-        var parts: [String] = []
-        if let time = slot.time { parts.append(time.text) }
-        let amount = slot.log == nil && (isToday || isFuture) ? slot.peptide.amountText : slot.log?.amountText
-        if !slot.isSkipped, let amount { parts.append(amount) }
-        if slot.isExtra { parts.append("Extra dose") }
-        if let record = slot.log {
-            if record.status == .skipped {
-                parts.append("Skipped")
-            } else {
-                parts.append("Taken at \(record.takenAt.formatted(date: .omitted, time: .shortened))")
-                if let site = record.spot?.shortTitle ?? record.site?.shortTitle { parts.append(site) }
-            }
-        } else if !isToday && !isFuture {
-            parts.append("No record")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    private var stateLabel: String {
-        if slot.isTaken { return "Taken" }
-        if slot.isSkipped { return "Skipped" }
-        return isFuture ? "Planned" : "Not logged"
-    }
-
-    private var rowID: String { "today.dose.\(slot.peptide.name)" }
-
-    private var cardFill: Color {
-        if slot.isTaken { return Daybook.sage }
-        if slot.isSkipped { return Daybook.sage.opacity(0.72) }
-        return Daybook.surface
-    }
-
+/// A small, equal-weight shortcut under the day's doses.
+private struct QuickAddButton: View {
+    var title: String
+    var symbol: String
+    var identifier: String
+    var action: () -> Void
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-            : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            if isFuture {
-                information
-                    .accessibilityElement(children: .combine)
-                    .accessibilityValue(stateLabel)
-                    .accessibilityIdentifier(rowID)
-            } else {
-                Button(action: open) {
-                    HStack(spacing: 8) {
-                        information
-                        if slot.log != nil {
-                            Text("Edit")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Daybook.muted)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(SetupPressStyle())
-                .accessibilityLabel([slot.peptide.name, detail, lastSite].compactMap { $0 }.joined(separator: ", "))
-                .accessibilityValue(stateLabel)
-                .accessibilityHint(slot.log == nil ? "Opens dose details and skip options" : "Opens this saved record for editing")
-                .accessibilityIdentifier(rowID)
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: symbol).font(.footnote.weight(.bold)).foregroundStyle(Daybook.cobalt)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
+                    .lineLimit(1).minimumScaleFactor(0.75)
             }
-
-            if !isFuture, slot.log == nil {
-                Button(action: log) {
-                    Text(isToday ? "Log dose" : "Add record")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Daybook.onCobalt)
-                        .padding(.horizontal, 15)
-                        .frame(minHeight: 44)
-                        .background(Daybook.cobalt, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(SetupPressStyle())
-                .accessibilityLabel("\(isToday ? "Log as taken" : "Add record"), \(slot.peptide.name), \(slot.time?.text ?? "")")
-                .accessibilityIdentifier("\(rowID).toggle")
-            } else if !isFuture, slot.isTaken {
-                Button("Undo", action: undo)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.cobalt)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(SetupPressStyle())
-                    .accessibilityLabel("Undo \(slot.peptide.name)")
-                    .accessibilityIdentifier("\(rowID).toggle")
-            }
-        }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 14)
-        .daybookCard(fill: cardFill, raised: slot.log == nil && !isFuture, radius: DaybookChrome.doseRow)
-        .animation(reduceMotion ? nil : DaybookMotion.out(0.18), value: slot.log?.status)
-        .contextMenu {
-            if !isFuture, slot.log == nil, !slot.isExtra {
-                Button(action: skip) { Label("Skip this dose", systemImage: "forward") }
-            }
-        }
-    }
-
-    private var information: some View {
-        HStack(alignment: .center, spacing: 12) {
-            ZStack(alignment: .bottomTrailing) {
-                PeptideBadge(
-                    name: slot.peptide.name,
-                    color: slot.peptide.displayColor,
-                    size: 42,
-                    dimmed: slot.isSkipped
-                )
-                if slot.isTaken {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Daybook.cobalt)
-                        .background(Circle().fill(Daybook.sage).padding(-1))
-                        .offset(x: 2, y: 2)
-                        .accessibilityHidden(true)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(slot.peptide.name)
-                        .font(.system(.body, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundStyle(slot.isSkipped ? Daybook.muted : Daybook.ink)
-                    statusBadge
-                }
-                Text(detail)
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(Daybook.muted)
-                if let lastSite {
-                    HStack(spacing: 4) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.caption2)
-                            .accessibilityHidden(true)
-                        Text(lastSite)
-                            .font(.caption)
-                    }
-                    .foregroundStyle(Daybook.muted)
-                    .padding(.top, 1)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(Daybook.ink)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-    }
-
-    @ViewBuilder private var statusBadge: some View {
-        if slot.isSkipped {
-            Text("SKIPPED")
-                .font(.system(size: 9.5, weight: .bold))
-                .tracking(0.9)
-                .foregroundStyle(Daybook.muted)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Daybook.edge, in: Capsule())
-                .accessibilityHidden(true)
-        } else if isFuture {
-            Text("PLANNED")
-                .font(.system(size: 9.5, weight: .bold))
-                .tracking(0.9)
-                .foregroundStyle(Daybook.muted)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Daybook.sage, in: Capsule())
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// Horizontal 7-day strip with DoseRings showing each day's taken doses at a glance.
-struct DayStrip: View {
-    @Environment(\.alongReducedMotion) private var reduceMotion
-    @ScaledMetric(relativeTo: .caption) private var minimumCellWidth: CGFloat = 44
-    @ScaledMetric(relativeTo: .body) private var ringSize: CGFloat = 38
-    var selected: String
-    var today: String
-    var fraction: (String) -> Double?
-    var select: (String) -> Void
-
-    private var days: [String] {
-        let nearby = (-27...3).compactMap { ProtocolSchedule.key(today, adding: $0) }
-        return nearby.contains(selected) ? nearby : (nearby + [selected]).sorted()
-    }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(days, id: \.self) { key in
-                        cell(key)
-                            .containerRelativeFrame(.horizontal) { width, _ in
-                                max(44, minimumCellWidth, (width - 24) / 7)
-                            }
-                            .id(key)
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .defaultScrollAnchor(.trailing)
-            .onChange(of: selected, initial: true) { _, day in
-                if reduceMotion {
-                    proxy.scrollTo(day, anchor: .center)
-                } else {
-                    withAnimation(DaybookMotion.out(0.2)) {
-                        proxy.scrollTo(day, anchor: .center)
-                    }
-                }
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selected)
-    }
-
-    private func cell(_ key: String) -> some View {
-        let isSelected = key == selected
-        let isTodayCell = key == today
-        let isFuture = key > today
-        let completion = fraction(key)
-        let weekday = DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.abbreviated))
-        let number = DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.day())
-
-        return Button { select(key) } label: {
-            VStack(spacing: 5) {
-                Text(weekday.uppercased())
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(isSelected ? Daybook.cobalt : (isTodayCell ? Daybook.ink : Daybook.muted))
-                    .fixedSize()
-
-                DoseRing(
-                    fraction: completion,
-                    lineWidth: isSelected ? 2.5 : 2.2,
-                    tint: isFuture ? Daybook.muted.opacity(0.45) : Daybook.cobalt
-                ) {
-                    Text(number)
-                        .font(.subheadline.weight(isTodayCell || isSelected ? .bold : .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(isSelected ? Daybook.onCobalt : (isFuture ? Daybook.muted : Daybook.ink))
-                        .fixedSize()
-                        .frame(width: max(28, ringSize - 8), height: max(28, ringSize - 8))
-                        .background(
-                            isSelected ? Daybook.cobalt : (isTodayCell ? Daybook.sage : Color.clear),
-                            in: Circle()
-                        )
-                }
-                .frame(width: ringSize, height: ringSize)
-
-                Circle()
-                    .fill(Daybook.cobalt)
-                    .frame(width: 4, height: 4)
-                    .opacity(isTodayCell ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .daybookCard(raised: false, radius: 16)
             .contentShape(Rectangle())
         }
         .buttonStyle(SetupPressStyle())
-        .animation(reduceMotion ? nil : DaybookMotion.out(0.14), value: isSelected)
-        .accessibilityLabel(DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.wide).day().month(.wide)))
-        .accessibilityValue(completion.map { "\(Int(($0 * 100).rounded())) percent taken" } ?? "")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("today.day.\(key)")
+        .accessibilityIdentifier(identifier)
     }
 }
-

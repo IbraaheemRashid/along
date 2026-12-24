@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Along checks Face ID before opening your journal when App Lock is on.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Review and import the weigh-ins you choose from Apple Health into your Along weight history.</string>
 	<key>CFBundleURLTypes</key>
@@ -41,5 +43,10 @@
 	<string>$(ALONG_SUPERWALL_PUBLIC_KEY)</string>
 	<key>ALONG_TERMS_URL</key>
 	<string>$(ALONG_TERMS_URL)</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchPaper</string>
+	</dict>
 </dict>
 </plist>

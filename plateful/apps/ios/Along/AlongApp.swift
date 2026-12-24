@@ -1,30 +1,10 @@
 import SwiftUI
-import UserNotifications
 #if canImport(FirebaseCore)
 import FirebaseCore
 #endif
 #if canImport(GoogleSignIn)
 import GoogleSignIn
 #endif
-
-@MainActor @Observable final class ReminderInbox {
-    static let shared = ReminderInbox()
-    var pending: ReminderDestination?
-}
-
-final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        UNUserNotificationCenter.current().delegate = self
-        return true
-    }
-
-    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let destination = ReminderDestination(identifier: response.notification.request.identifier,
-                                                    deliveredAt: response.notification.date) else { return }
-        await MainActor.run { ReminderInbox.shared.pending = destination }
-    }
-}
 
 @main struct AlongApp: App {
     @UIApplicationDelegateAdaptor(AlongNotificationDelegate.self) private var notificationDelegate
@@ -56,7 +36,9 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
         identity.start()
         _journals = State(initialValue: profiles)
         _auth = State(initialValue: identity)
-        _reminders = State(initialValue: ReminderStore())
+        let reminderStore = ReminderStore()
+        _reminders = State(initialValue: reminderStore)
+        ReminderInbox.shared.log = { await profiles.logDose(from: $0, reminders: reminderStore) }
         _previewReminders = State(initialValue: ReminderStore(deliveryEnabled: false))
         let arguments = ProcessInfo.processInfo.arguments
         let reviewFlags = ["--ui-testing", "--test-journal", "--onboarding-step", "--review-onboarding", "--setup-step"]
@@ -113,6 +95,9 @@ final class AlongNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNo
                         if destination.isEmpty || destination == "today" {
                             journals.active.selectedTab = 0
                             journals.active.homeTodayRequest += 1
+                        } else if destination == "dose" {
+                            // A dose tapped in the widget opens like its reminder would.
+                            ReminderInbox.shared.pending = ReminderDestination(identifier: url.lastPathComponent, deliveredAt: .now)
                         }
                     }
                     #if canImport(GoogleSignIn)
@@ -170,7 +155,21 @@ struct RootView: View {
     @State private var tutorialStep: AppTutorialStep?
     var showsDevTools = true
     var syncsWidget = true
-    private var shouldSyncWidget: Bool { syncsWidget && showsDevTools }
+    /// Widgets follow the reminders' privacy switch, and App Lock hides names too.
+    private var hidesNamesOutsideApp: Bool { AppLock.shared.isEnabled || reminders.preferences.isPrivate }
+
+    private struct WidgetInput: Equatable {
+        var journal: Journal
+        var day: String
+        var isPrivate: Bool
+    }
+
+    private func syncWidget() {
+        guard syncsWidget, showsDevTools else { return }
+        AlongWidgetStore.save(AlongWidgetSnapshot(journal: store.journal, profile: store.reminderProfile,
+                                                  isPrivate: hidesNamesOutsideApp, now: store.referenceDate))
+    }
+
     #if DEBUG
     @State private var showDevLab = false
     #endif
@@ -196,33 +195,15 @@ struct RootView: View {
             } else if store.journal.hasOnboarded && (billing.isEntitled || previewAccess) {
                 VStack(spacing: 0) {
                     if previewAccess || store.journal.hasSampleData {
-                        let tutorialDimmed = store.journal.hasCompletedAppTutorial != true && tutorialStep != nil
-                        HStack(spacing: 8) {
-                            if !typeSize.isAccessibilitySize {
-                                Image(systemName: "book.closed.fill")
-                                    .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.cobalt)
-                                    .accessibilityHidden(true)
-                                Text("Along").font(.system(.subheadline, weight: .bold)).tracking(-0.2)
-                                Spacer(minLength: 4)
-                            }
-                            Text(store.journal.hasSampleData ? "Sample journal" : "Local preview")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.cobalt)
-                                .padding(.horizontal, 10).padding(.vertical, 3)
-                                .background(tutorialDimmed ? Daybook.paper : Daybook.sage, in: Capsule())
-                                .accessibilityIdentifier("journal.preview")
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(tutorialDimmed ? Daybook.muted : Daybook.ink)
-                        .padding(.horizontal, 20).padding(.vertical, 6)
-                        .background(Daybook.paper)
+                        PreviewBanner(isSample: store.journal.hasSampleData,
+                                      dimmed: store.journal.hasCompletedAppTutorial != true && tutorialStep != nil)
                     }
                     TabView(selection: $store.selectedTab) {
-                        HomeView().tabItem { Label("Today", systemImage: "house.fill") }.tag(0)
+                        HomeView().tabItem { Label("Today", systemImage: "sun.max.fill") }.tag(0)
                         ProtocolPeptidesView(isTab: true)
-                            .tabItem { Label("Protocol", systemImage: "list.bullet.rectangle.portrait") }.tag(1)
-                        ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.xaxis") }.tag(2)
-                        VaultView().tabItem { Label("Vault", systemImage: "archivebox") }.tag(3)
+                            .tabItem { Label("Protocol", systemImage: "list.clipboard.fill") }.tag(1)
+                        ProgressScreen().tabItem { Label("Progress", systemImage: "chart.bar.fill") }.tag(2)
+                        VaultView().tabItem { Label("Vault", systemImage: "cross.vial.fill") }.tag(3)
                     }
                 }
                 // Overlay the whole shell (preview banner + tabs). ignoresSafeArea
@@ -273,23 +254,12 @@ struct RootView: View {
         }
         .task(id: ObjectIdentifier(cloudSync)) { await cloudSync.prepare() }
         .onChange(of: store.journal) { _, _ in cloudSync.changed() }
-        .onChange(of: store.journal, initial: true) { _, journal in
-            if shouldSyncWidget {
-                AlongWidgetStore.sync(journal: journal, referenceDate: store.referenceDate)
-            }
-        }
-        .onChange(of: store.referenceDate) { _, date in
-            if shouldSyncWidget {
-                AlongWidgetStore.sync(journal: store.journal, referenceDate: date)
-            }
-        }
+        .onChange(of: WidgetInput(journal: store.journal, day: store.todayKey, isPrivate: hidesNamesOutsideApp), initial: true) { _, _ in syncWidget() }
         .onChange(of: store.setup) { _, _ in cloudSync.changed() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 store.referenceDate = .now
-                if shouldSyncWidget {
-                    AlongWidgetStore.sync(journal: store.journal, referenceDate: store.referenceDate)
-                }
+                syncWidget()
                 Task {
                     await cloudSync.prepare()
                     await billing.refresh()
@@ -335,39 +305,29 @@ struct RootView: View {
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("journal.toast")
             } else if let toast = store.toast {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Daybook.sage)
-                        .accessibilityHidden(true)
-                    Text(toast)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Daybook.paper)
-                }
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .background(Daybook.ink, in: Capsule())
-                .daybookLift()
-                .padding(.horizontal, 20).padding(.top, 8)
-                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                .accessibilityAddTraits(.updatesFrequently)
-                .accessibilityIdentifier("journal.toast")
+                AlongToast(text: toast, undo: store.toastUndo == nil ? nil : { store.undoToast() })
+                    .padding(.horizontal, 20).padding(.top, 8)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }.animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.toast, value: store.toast)
             .animation(reduceMotion ? .easeOut(duration: 0.2) : DaybookMotion.toast, value: store.newMedals)
+            .onChange(of: store.toast) { _, text in
+                if let text { AccessibilityNotification.Announcement(text).post() }
+            }
             .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
-                Button("OK") { store.error = nil }
                 if !store.journal.hasOnboarded {
                     Button("Restart setup") { store.error = nil; store.resetOnboarding() }
                 }
-                Button("Close", role: .cancel) { store.error = nil }
+                Button("OK", role: .cancel) { store.error = nil }
             } message: { Text(store.error ?? "") }
     }
 
     private func startTutorialIfNeeded() {
         guard store.journal.hasOnboarded, store.journal.hasCompletedAppTutorial != true, tutorialStep == nil else { return }
-        // Switch to the shelf tab before the overlay starts measuring that target.
-        store.selectedTab = AppTutorialStep.shelf.tab
+        // Switch tabs before the overlay starts measuring its target.
+        store.selectedTab = AppTutorialStep.entry.tab
         store.tutorialSpots.removeAll()
-        tutorialStep = .shelf
+        tutorialStep = .entry
     }
 
     private func advanceTutorial() {
@@ -393,4 +353,52 @@ struct RootView: View {
         _ = store.completeAppTutorial()
     }
 
+}
+
+/// A short confirmation at the top of the screen, with Undo when the action can be reversed.
+struct AlongToast: View {
+    var text: String
+    var undo: (() -> Void)?
+    var identifier = "journal.toast"
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").font(.body.weight(.semibold))
+                .symbolRenderingMode(.palette).foregroundStyle(Daybook.paper, Color(red: 0.20, green: 0.62, blue: 0.40))
+                .accessibilityHidden(true)
+            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.paper)
+                .accessibilityIdentifier(identifier)
+            if let undo {
+                Button("Undo", action: undo)
+                    .font(.subheadline.weight(.bold)).foregroundStyle(Daybook.paper)
+                    .padding(.horizontal, 12).frame(minHeight: 32)
+                    .background(Daybook.paper.opacity(0.18), in: Capsule())
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .accessibilityIdentifier("journal.toast.undo")
+            }
+        }
+        .padding(.leading, 16).padding(.trailing, undo == nil ? 18 : 8)
+        .frame(minHeight: 46)
+        .background(Daybook.ink, in: Capsule())
+        .daybookLift()
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
+/// Always visible while the journal holds sample or preview records.
+private struct PreviewBanner: View {
+    var isSample: Bool
+    var dimmed: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "flask.fill").font(.caption2.weight(.bold)).accessibilityHidden(true)
+            Text(isSample ? "Sample journal" : "Local preview").font(.caption.weight(.bold))
+                .accessibilityIdentifier("journal.preview")
+        }
+        .foregroundStyle(dimmed ? Daybook.muted : Daybook.cobalt)
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background(dimmed ? Color.clear : Daybook.tint, in: Capsule())
+        .frame(maxWidth: .infinity)
+        .padding(.top, 2).padding(.bottom, 4)
+        .background(Daybook.paper)
+    }
 }

@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// The person's protocol. It is the Protocol tab, and can also be opened as a sheet.
+/// The person's protocol: this week at a glance, then each peptide. It is the
+/// Protocol tab, and can also be opened as a sheet.
 struct ProtocolPeptidesView: View {
     var isTab = false
     @Environment(JournalStore.self) private var store
     @Environment(ReminderStore.self) private var reminders
     @Environment(\.dismiss) private var dismiss
     @State private var editor: PeptideEditor.Mode?
+    @State private var path: [UUID] = []
 
     private var active: [TrackedPeptide] { store.journal.activePeptides }
     private var paused: [TrackedPeptide] { store.journal.protocolPeptides.filter(\.isPaused) }
@@ -14,42 +16,34 @@ struct ProtocolPeptidesView: View {
     /// The empty card carries its own Add button, so the header never doubles it.
     private var canAdd: Bool { !isEmpty && store.journal.protocolPeptides.count < TrackedPeptide.limit }
 
-    private var reminderPrompt: String? {
+    private var reminderPrompt: (title: String, detail: String)? {
         guard !isEmpty, !reminders.isScheduled else { return nil }
-        let forgotDoses = store.journal.setupProfile?.obstacles.contains(.forgetting) == true
-            || store.journal.setupProfile?.remindersRequested == true
         if !reminders.preferences.isEnabled {
-            return forgotDoses ? "You wanted help remembering doses · Turn on" : "Reminders are off · Turn on"
+            let asked = store.journal.setupProfile?.obstacles.contains(.forgetting) == true
+                || store.journal.setupProfile?.remindersRequested == true
+            return ("Reminders are off", asked ? "You wanted help remembering doses." : "Turn them on to get a nudge at each dose time.")
         }
         // Reminders that are on but have nothing to schedule don't need attention.
         if store.reminderSources.isEmpty && store.journal.batchExpiryReminderSources.isEmpty { return nil }
-        return "Reminders aren’t scheduled · Review"
-    }
-
-    private var scheduleHint: String? {
-        guard store.journal.setupProfile?.obstacles.contains(.schedules) == true else { return nil }
-        let unscheduled = store.journal.protocolPeptides.filter { !$0.isPaused && $0.schedule.kind == .unscheduled }
-        guard !unscheduled.isEmpty else { return nil }
-        return unscheduled.count == 1
-            ? "\(unscheduled[0].name) still needs days and times"
-            : "\(unscheduled.count) peptides still need days and times"
+        return ("Reminders aren’t scheduled", "Check your notification settings.")
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     if isTab || !isEmpty { header }
-                    if let reminderPrompt { reminderBanner(reminderPrompt) }
-                    if let scheduleHint { scheduleBanner(scheduleHint) }
                     if isEmpty {
-                        empty
+                        EmptyProtocolCard(identifier: "protocol.empty-add") { editor = .add }
                     } else {
+                        if !active.isEmpty { ProtocolWeekGrid(peptides: active) { path.append($0) } }
                         section("Active", peptides: active)
                         section("Paused", peptides: paused)
+                        if let reminderPrompt { reminderBanner(reminderPrompt) }
                     }
                 }
-                .padding(.horizontal, 20).padding(.bottom, 40)
+                .padding(.horizontal, 20).padding(.bottom, 32)
+                .frame(maxWidth: 640).frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
             .appBackground()
@@ -61,12 +55,14 @@ struct ProtocolPeptidesView: View {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
             }
+            .navigationDestination(for: UUID.self) { PeptideDetailView(peptideID: $0) }
             .sheet(item: $editor) { PeptideEditor(mode: $0) }
         }
+        .tint(Daybook.cobalt)
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .center, spacing: 8) {
             if isTab {
                 DaybookTitle(title: "Protocol", motif: .book, titleID: "protocol.title", showMotif: false)
             } else {
@@ -74,162 +70,137 @@ struct ProtocolPeptidesView: View {
             }
             if !isEmpty {
                 NavigationLink { ProtocolCalendar() } label: {
-                    Image(systemName: "calendar")
-                        .foregroundStyle(Daybook.cobalt)
+                    Image(systemName: "calendar").font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Daybook.ink)
                         .frame(width: 44, height: 44)
                         .background(Daybook.surface, in: Circle())
+                        .overlay(Circle().strokeBorder(Daybook.edge, lineWidth: 0.7))
                 }
                 .buttonStyle(SetupPressStyle())
                 .accessibilityLabel("Protocol calendar and planned breaks")
                 .accessibilityIdentifier("protocol.calendar")
             }
             if canAdd {
-                Button { editor = .add } label: {
-                    Label("Add", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(Daybook.onCobalt)
-                        .padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(Daybook.cobalt, in: Capsule())
-                }
-                .buttonStyle(SetupPressStyle())
-                .accessibilityLabel("Add a peptide")
-                .accessibilityIdentifier("protocol.add")
+                AppIconButton(title: "Add a peptide", symbol: "plus", filled: true, identifier: "protocol.add") { editor = .add }
             }
         }
         .padding(.top, 8)
     }
 
-    private func reminderBanner(_ title: String) -> some View {
+    private func reminderBanner(_ prompt: (title: String, detail: String)) -> some View {
         NavigationLink {
-            ReminderSettingsView(isPage: true)
+            ReminderSettingsView()
         } label: {
-            promptRow(title, symbol: "bell.slash")
-        }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("protocol.reminders")
-    }
-
-    private func scheduleBanner(_ title: String) -> some View {
-        Button {
-            if let peptide = store.journal.protocolPeptides.first(where: { !$0.isPaused && $0.schedule.kind == .unscheduled }) {
-                editor = .edit(peptide)
+            HStack(spacing: 14) {
+                Image(systemName: "bell.badge").font(.body.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                    .iconFrame(42).background(Daybook.surface, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(prompt.title).font(.subheadline.weight(.bold)).foregroundStyle(Daybook.ink)
+                    Text(prompt.detail).font(.footnote).foregroundStyle(Daybook.muted)
+                }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Daybook.cobalt)
+                    .accessibilityHidden(true)
             }
-        } label: {
-            promptRow(title, symbol: "calendar")
+            .padding(14)
+            .background(Daybook.tint, in: RoundedRectangle(cornerRadius: DaybookChrome.card, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(SetupPressStyle())
-        .accessibilityIdentifier("protocol.schedule-hint")
-    }
-
-    private func promptRow(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(Daybook.cobalt)
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 16)
-        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("protocol.reminders")
     }
 
     @ViewBuilder private func section(_ title: String, peptides: [TrackedPeptide]) -> some View {
         if !peptides.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 AppSectionTitle(title: title, trailing: "\(peptides.count)")
                 ForEach(peptides) { peptide in
-                    PeptideCard(peptide: peptide, nextDue: nextDue(for: peptide)) { editor = .edit(peptide) }
+                    PeptideCard(peptide: peptide) { path.append(peptide.id) }
                         .contextMenu {
-                            Button { editor = .edit(peptide) } label: { Label("Edit", systemImage: "pencil") }
-                            Button { togglePause(peptide) } label: {
-                                Label(peptide.isPaused ? "Resume" : "Pause", systemImage: peptide.isPaused ? "play" : "pause")
-                            }
+                            Button("Edit", systemImage: "pencil") { editor = .edit(peptide) }
+                            Button(peptide.isPaused ? "Resume" : "Pause", systemImage: peptide.isPaused ? "play" : "pause") { togglePause(peptide) }
                         }
                 }
             }
         }
     }
 
-    private func nextDue(for peptide: TrackedPeptide) -> String? {
-        guard !peptide.isPaused, peptide.schedule.kind != .unscheduled,
-              let next = ProtocolSchedule.nextDose(after: max(store.referenceDate, .now), peptides: [peptide], logs: store.journal.protocolLogs)
-        else { return nil }
-        let day = next.slot.dayKey == store.todayKey
-            ? "Today"
-            : DayIdentity.formatted(key: next.slot.dayKey, rawDate: next.at, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        return "Next due · \(day), \(next.at.formatted(date: .omitted, time: .shortened))"
-    }
-
     private func togglePause(_ peptide: TrackedPeptide) {
-        var updated = peptide
-        updated.isPaused.toggle()
-        if store.savePeptide(updated, effectiveFrom: store.todayKey) {
-            store.showToast(updated.isPaused ? "\(updated.name) paused" : "\(updated.name) resumed")
-        }
-    }
-
-    private var empty: some View {
-        AppCard(padding: 22) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Build your protocol").font(.headline).foregroundStyle(Daybook.ink)
-                Text("Add each peptide with the schedule you follow. Amounts stay blank until you enter them.")
-                    .font(.subheadline).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true)
-                SetupPrimaryButton(title: "Add a peptide", symbol: "plus", identifier: "protocol.empty-add") { editor = .add }
-            }
+        if store.togglePause(peptide) {
+            store.showToast(peptide.isPaused ? "\(peptide.name) resumed" : "\(peptide.name) paused")
         }
     }
 }
 
+extension JournalStore {
+    @discardableResult func togglePause(_ peptide: TrackedPeptide) -> Bool {
+        var updated = peptide
+        updated.isPaused.toggle()
+        return savePeptide(updated, effectiveFrom: todayKey)
+    }
+
+    /// "Next: Tomorrow at 20:00", or today's dose while it is open. Nil when nothing is scheduled.
+    func nextLine(for peptide: TrackedPeptide) -> String? {
+        ProtocolSchedule.nextLine(for: peptide, logs: journal.protocolLogs, now: max(referenceDate, .now))
+    }
+}
+
+/// One tracked peptide: its vial, its plan in a sentence, and when it is next due.
 struct PeptideCard: View {
     @Environment(JournalStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     var peptide: TrackedPeptide
-    var nextDue: String? = nil
     var open: () -> Void
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 14) {
-                PeptideBadge(name: peptide.name, color: peptide.displayColor, dimmed: peptide.isPaused)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(peptide.name).font(.system(.body, weight: .semibold)).foregroundStyle(Daybook.ink)
-                    Text([peptide.amountText ?? "Dose not set", peptide.schedule.summary].joined(separator: " · "))
-                        .font(.footnote).foregroundStyle(Daybook.muted)
-                    if peptide.isPaused || !peptide.schedule.times.isEmpty {
-                        Text(peptide.isPaused ? "Paused" : peptide.schedule.timesSummary)
-                            .font(.footnote).foregroundStyle(Daybook.muted)
-                    }
-                    if let period = peptide.plannedBreak(on: store.todayKey) {
-                        Label("On break · \(period.dateLabel)", systemImage: "pause.circle")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Daybook.ink)
-                    }
-                    if let nextDue {
-                        Text(nextDue).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Daybook.cobalt)
-                    }
-                    if let expiry = peptide.batchExpirySummary {
-                        Text(expiry)
-                            .font(.caption.weight(.medium)).foregroundStyle(Daybook.ink)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Daybook.sage, in: Capsule())
-                            .padding(.top, 2)
-                    }
+            // The largest text needs the whole width: no picture, and the amount goes below the name.
+            let isLarge = typeSize.isAccessibilitySize
+            let heading = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            HStack(spacing: 16) {
+                if !isLarge {
+                    VialDrawing(fraction: store.journal.pictureVial(for: peptide)?.fillFraction,
+                                tint: peptide.isPaused ? Color(white: 0.6) : peptide.displayColor.cap,
+                                monogram: PeptideBadge.monogram(for: peptide.name))
+                        .frame(width: 38, height: 72)
                 }
-                .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    heading {
+                        Text(peptide.name).font(.headline).foregroundStyle(Daybook.ink)
+                        if let amount = peptide.amountText {
+                            Text(amount).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Daybook.muted)
+                        }
+                    }
+                    Text(peptide.schedule.sentence).font(.subheadline).monospacedDigit().foregroundStyle(Daybook.muted)
+                    if let status { status.font(.footnote.weight(.semibold)).padding(.top, 2) }
+                }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
+                if !isLarge {
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Daybook.muted.opacity(0.7))
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(18)
-            .daybookCard(radius: 22)
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.leading, 18).padding(.trailing, 16).padding(.vertical, 14)
+            .daybookCard()
+            .contentShape(Rectangle())
         }
         .buttonStyle(SetupPressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("protocol.peptide.\(peptide.name)")
+    }
+
+    private var status: Text? {
+        if peptide.isPaused { return Text("Paused").foregroundStyle(Daybook.muted) }
+        if let period = peptide.plannedBreak(on: store.todayKey) {
+            return Text("On a break, \(period.dateLabel)").foregroundStyle(Daybook.muted)
+        }
+        if peptide.schedule.kind == .unscheduled { return Text("Add days and times").foregroundStyle(Daybook.cobalt) }
+        if let line = store.nextLine(for: peptide) { return Text(line).foregroundStyle(Daybook.cobalt) }
+        return nil
     }
 }

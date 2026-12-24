@@ -515,7 +515,11 @@ import Foundation
             guided.goals = [.weightLoss]
             guided.compounds = ["Tirzepatide"]
             expect(guided.step(after: .compounds) == .shelf && guided.step(after: .shelf) == .frequency && guided.step(after: .glpSurvey) == .frequency, "Shelf sits after compounds; existing survey drafts skip the retired step")
-            expect(guided.step(after: .source) == .motivation, "Old attribution drafts resume with motivation")
+            expect(guided.step(after: .source) == .focus && guided.step(after: .motivation) == .focus, "Drafts saved on the retired attribution or motivation screens resume with focus")
+            expect(guided.paywallTitle == "Never wonder if you took it", "Skipping the help question keeps the welcome promise on the paywall")
+            guided.obstacles = [.progress, .schedules]
+            expect(guided.paywallTitle == "Keep every schedule straight", "The paywall answers the first thing someone wanted help with")
+            guided.obstacles = []
             expect(guided.weeklyQuestion == nil && !guided.steps.contains(.commitment), "Skipping the personal focus leaves no pretend example")
             guided.hasChosenTarget = true
             expect(guided.showsGoalCalendar && guided.step(after: .target) == .commitment && guided.weeklyQuestion == nil,
@@ -527,7 +531,7 @@ import Foundation
             guided.motivation = .reset
             guided.focus = .walking
             guided.horizon = .moments
-            expect(guided.weeklyQuestion == SetupFocus.walking.question && guided.preferredProgressSegment == "history",
+            expect(guided.weeklyQuestion == SetupFocus.walking.question && guided.preferredProgressSegment == "recap",
                    "A chosen focus and horizon shape Progress without a Notes funnel")
             guided.includeReflection = true
             guided.step = .letter
@@ -540,7 +544,7 @@ import Foundation
             let personal = JournalStore(directory: testRoot.appendingPathComponent("opening-page"), arguments: [], clearCredentials: {})
             personal.setup = resumed
             expect(personal.finishSetup(now: now, calendar: calendar), "Setup can finish without inventing Notes entries")
-            expect(personal.progressSegmentRequest == "history" && personal.selectedTab == 3, "Horizon queues History while landing on Vault")
+            expect(personal.progressSegmentRequest == "recap" && personal.selectedTab == 0, "Setup lands on Today and queues the Progress page the horizon asked for")
             expect(personal.journal.journalNotes.isEmpty, "Retired opening-page answers are not written into Notes")
             expect(personal.journal.setupProfile?.firstPage == nil && personal.setup.firstPage == nil && personal.setup.letter.isEmpty, "Transient drafts are cleared after handoff")
             expect(personal.journal.setupProfile?.letter.isEmpty == true && personal.journal.setupProfile?.remindAtMilestones != true, "Setup no longer keeps a future letter on the profile")
@@ -688,7 +692,7 @@ import Foundation
         ]
         expect(resumedSetup.finishSetup(now: now, calendar: calendar), "A valid setup completes")
         expect(resumedSetup.journal.hasOnboarded && resumedSetup.journal.setupProfile?.weightKg == 88.4, "Setup answers are saved to the journal")
-        expect(resumedSetup.selectedTab == 3, "Finishing setup lands on the Vault shelf")
+        expect(resumedSetup.selectedTab == 0, "Finishing setup lands on Today, where the next dose is")
         expect(resumedSetup.journal.vault.count == 2
                && resumedSetup.journal.vault.contains { $0.peptideName == "BPC-157" && $0.details?.lot == "BPC-22" && $0.state == .unmixed }
                && resumedSetup.journal.vault.contains { $0.peptideName == "TB-500" && $0.labelAmount == 10 && $0.details == nil },
@@ -845,6 +849,26 @@ import Foundation
                 expect(local.slot(for: destination)?.log?.id == answer.id, "An already delivered reminder reopens the saved answer")
                 expect(local.removeDose(answer.id) && planned().first?.repeats == true, "Undo re-arms today's original reminder")
             }
+            let nextDay = calendar.date(byAdding: .day, value: 1, to: early)!
+            do {
+                let moving = JournalStore(directory: testRoot.appendingPathComponent("moved-dose"), arguments: [], clearCredentials: {})
+                moving.referenceDate = early
+                expect(moving.savePeptide(item) && destination.isWaiting(in: moving.reminderSources), "An unanswered dose keeps its reminder")
+                var moved = item
+                moved.schedule = .daily(at: DoseTime(hour: 9, minute: 0))
+                expect(moving.savePeptide(moved) && !destination.isWaiting(in: moving.reminderSources), "Moving today's dose settles the reminder for its old time")
+                moving.referenceDate = nextDay
+                moved.schedule = .daily(at: DoseTime(hour: 10, minute: 0))
+                let nine = ReminderDestination(profile: "device", peptideID: item.id, minutes: 540, dayKey: day)
+                expect(moving.savePeptide(moved) && nine.isWaiting(in: moving.reminderSources), "A new time from today leaves yesterday's dose open at the time it had")
+            }
+            expect(local.logDose(slot, at: early), "Answer the dose")
+            local.referenceDate = nextDay
+            expect(!destination.isWaiting(in: local.reminderSources)
+                   && ReminderPlanner.schedules(for: preferences, sources: local.reminderSources, now: local.referenceDate, calendar: calendar).first?.repeats == true,
+                   "After midnight an answered dose still settles its own reminder, and changes nothing planned")
+            local.referenceDate = early
+            expect(local.removeDose(local.slots(on: day)[0].log!.id), "Take the answer back")
             expect(local.saveDose(DoseLog(peptideID: item.id, dayKey: day, takenAt: early)) && planned().first?.repeats == true, "An extra log leaves the scheduled reminder active")
             item.doseRemindersEnabled = false
             expect(local.savePeptide(item) && planned().isEmpty && local.slots(on: day).contains(where: { !$0.isExtra }), "Silencing one peptide preserves its tracking schedule")

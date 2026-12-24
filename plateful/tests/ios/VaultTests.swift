@@ -146,7 +146,15 @@ import Foundation
         expect(store.restoreVial(first) && store.vial(first)?.state == .mixed && store.vial(first)?.remainingML == 1.2, "Restoring a used-up vial returns it to mixed with its last entry")
         let second = store.journal.vault[1].id
         expect(store.finishVial(second) && store.restoreVial(second) && store.vial(second)?.state == .unmixed, "Restoring an unmixed vial returns it to not mixed")
+        if let open = store.vial(first) {
+            expect(store.finishVial(first) && store.undoFinish(open) && store.vial(first) == open, "Undoing an accidental finish leaves no trace in the history")
+            expect(!store.undoFinish(open), "Only a finished vial can be taken back")
+        }
         expect(store.removeVial(second) && store.vial(second) == nil && store.journal.vault.count == 2, "A vial can be removed")
+        let spare = store.journal.vault
+        expect(store.addVials(peptideID: peptide.id, count: 3, labelAmount: 10, unit: .mg, addedKey: today), "Three identical vials are added")
+        let added = Set(store.journal.vault.map(\.id)).subtracting(spare.map(\.id))
+        expect(added.count == 3 && store.removeVials(added) && store.journal.vault == spare, "A sealed group added by mistake can be removed at once")
 
         // Bottles
         expect(!store.addBottles(count: 1, sizeML: 0, addedKey: today), "A bottle needs a size")
@@ -301,6 +309,12 @@ import Foundation
         let vialEvents = beforeRestore.filter { $0.containerID == vialID }
         expect(!vialEvents.isEmpty && vialEvents.allSatisfy { $0.matches("Lot ABC") && $0.matches($0.shortID) && $0.isVial && $0.name == "Test" },
                "Activity retains searchable lot and ID without putting them in the title")
+        var sameDay = shelf.journal
+        for index in sameDay.vaultVials?.indices ?? 0..<0 { sameDay.vaultVials?[index].addedKey = yesterday }
+        let oneDay = VaultActivity.entries(in: sameDay).filter { $0.dayKey == yesterday && $0.isVial }
+        let lastEvent = oneDay.lastIndex { !$0.id.hasSuffix(".added") }, firstAdded = oneDay.firstIndex { $0.id.hasSuffix(".added") }
+        expect(lastEvent != nil && firstAdded != nil && lastEvent! < firstAdded!,
+               "Newest first within a day too: mixing or finishing a vial sits above adding it")
         expect(beforeRestore.contains { $0.containerID == bottleID && !$0.isVial && $0.cost != nil && $0.matches("bottle added") },
                "Bottle purchases link to their own container")
         var months = shelf.journal
@@ -411,6 +425,10 @@ import Foundation
                && sample.vault.filter { $0.state == .finished }.count == 4, "The sample has 2 mixed, 5 unmixed and 4 used-up vials")
         expect(sample.bottles.filter { $0.state == .open }.count == 1 && sample.bottles.filter { $0.state == .unopened }.count == 2, "The sample has 1 open and 2 unopened bottles")
         expect(!sample.journalNotes.isEmpty && sample.weights.count >= 2, "The sample has standalone notes and a weight trend")
+        let sampleLinks = sample.protocolLogs.compactMap { log in log.vialID.flatMap { id in sample.vault.first { $0.id == id } }.map { (log, $0) } }
+        expect(!sampleLinks.isEmpty && sampleLinks.allSatisfy { log, vial in
+            log.isSample && log.status == .taken && vial.peptideID == log.peptideID && (vial.mixedKey ?? "~") <= log.dayKey && log.dayKey <= (vial.finishedKey ?? "~")
+        }, "Sample doses only link to the sample vial that was open that day")
         expect(sample.vault.allSatisfy(\.isSample) && sample.bottles.allSatisfy(\.isSample) && sample.journalNotes.allSatisfy(\.isSample), "Every sample Vault record and note is labelled")
         expect(sample.vault.allSatisfy { $0.isValid(now: now) } && sample.bottles.allSatisfy { $0.isValid(now: now) } && sample.journalNotes.allSatisfy { $0.isValid(now: now) }, "Sample Vault records are valid")
         expect(sample.protocolLogs.filter { $0.status == .taken }.allSatisfy { $0.spot != nil && $0.site == $0.spot?.legacySite }, "Sample doses carry an exact spot for the 3D heat map")

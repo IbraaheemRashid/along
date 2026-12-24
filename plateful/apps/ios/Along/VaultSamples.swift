@@ -45,6 +45,17 @@ extension Journal {
             return record
         }
 
+        // Each fictional dose came from the vial that was open that day.
+        if var logs = doseLogs {
+            for index in logs.indices where logs[index].isSample && logs[index].status == .taken {
+                let log = logs[index]
+                logs[index].vialID = vault.first { vial in
+                    vial.peptideID == log.peptideID && vial.mixedKey.map { $0 <= log.dayKey } == true && (vial.finishedKey.map { log.dayKey <= $0 } ?? true)
+                }?.id
+            }
+            doseLogs = logs
+        }
+
         var open = BacWaterBottle(sizeML: 30, addedKey: day(-27), isSample: true)
         open.details = VaultDetails(lot: "W031", location: "Box B")
         open.state = .open; open.openedKey = day(-20); open.remainingML = 18

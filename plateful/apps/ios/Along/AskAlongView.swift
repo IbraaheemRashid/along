@@ -1,8 +1,11 @@
 import SwiftUI
 
 struct AskAlongView: View {
+    /// Leaves the chat for the page an answer talks about: a tab, and a Progress segment.
+    var open: ((_ tab: Int, _ segment: String?) -> Void)?
     @Environment(JournalStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.alongReducedMotion) private var reduceMotion
     @FocusState private var typing: Bool
     @State private var draft = ""
     @State private var turns: [Turn] = []
@@ -23,8 +26,7 @@ struct AskAlongView: View {
         let mode: AskService.Mode
     }
 
-    private var defaultMode: AskService.Mode { online ? .online : (AskService.deviceAvailable ? .device : .guide) }
-    private var suggestions: [AskTopic] { turns.last?.topic.suggestions ?? [.nextScheduled, .lastLogged, .peptideDefinition] }
+    private var suggestions: [AskTopic] { turns.last?.topic.suggestions ?? [] }
     private var canSend: Bool {
         pending == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.utf8.count <= 1800
     }
@@ -33,90 +35,54 @@ struct AskAlongView: View {
         NavigationStack {
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        if store.journal.hasSampleData || store.journal.isDesignPreview == true {
-                            Label(store.journal.hasSampleData ? "Sample journal" : "Local preview", systemImage: "book")
-                                .font(.caption.bold())
-                                .foregroundStyle(Daybook.muted)
-                        }
-                        if turns.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                DaybookArt(motif: .book, size: 96)
-                                Text("Look up your logged doses, pin sites, Vault stock, or how Along works.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Daybook.muted)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.bottom, 8)
-                        }
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        if turns.isEmpty && sending == nil { opening }
                         ForEach(turns) { turn in
-                            Text(verbatim: turn.question)
-                                .foregroundStyle(Daybook.ink)
-                                .padding(12).background(Daybook.sage, in: RoundedRectangle(cornerRadius: 16))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .accessibilityLabel("You: \(turn.question)")
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(turn.mode.rawValue).font(.caption.weight(.semibold)).foregroundStyle(Daybook.muted)
-                                Text(verbatim: turn.text).foregroundStyle(Daybook.ink).textSelection(.enabled).accessibilityIdentifier("ask.reply")
-                            }
+                            AskQuestion(text: turn.question)
+                            reply(turn)
                         }
                         if let sending {
-                            Text(verbatim: sending).foregroundStyle(Daybook.ink).padding(12)
-                                .background(Daybook.sage, in: RoundedRectangle(cornerRadius: 16))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
+                            AskQuestion(text: sending)
+                            AskThinking()
                         }
                         if let failure {
-                            Text(failure).foregroundStyle(Daybook.muted).accessibilityIdentifier("ask.error")
+                            Label(failure, systemImage: "exclamationmark.circle.fill").labelStyle(TightLabelStyle())
+                                .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.caution)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("ask.error")
                         }
-                        if pending == nil {
-                            SetupFlowLayout(spacing: 8) {
-                                ForEach(suggestions, id: \.self) { topic in
-                                    Button(topic.example) { send(topic.example) }
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Daybook.ink)
-                                        .padding(.horizontal, 14)
-                                        .frame(minHeight: 44)
-                                        .background(Daybook.sage, in: Capsule())
-                                        .buttonStyle(SetupPressStyle())
-                                        .accessibilityIdentifier("ask.suggest.\(topic.rawValue)")
-                                }
-                            }
-                        } else { ProgressView("Finding an answer…") }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .padding(20)
+                    .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 16)
+                    .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
                 }
+                .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: sending) { _, question in if question != nil { scroll.scrollTo("end", anchor: .bottom) } }
-                .onChange(of: turns.count) { _, _ in scroll.scrollTo("end", anchor: .bottom) }
+                .onChange(of: sending) { _, question in if question != nil { follow(scroll) } }
+                .onChange(of: turns.count) { follow(scroll) }
+                .onChange(of: typing) { _, focused in if focused && !turns.isEmpty { follow(scroll) } }
             }
             .appBackground()
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Ask Along").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("Ask Along")
-                        .font(.system(.headline, weight: .bold))
-                        .foregroundStyle(Daybook.ink)
-                        .accessibilityAddTraits(.isHeader)
-                }
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("ask.close") }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu("Chat options", systemImage: "ellipsis.circle") {
+                    Menu("Chat options", systemImage: "ellipsis") {
                         Button("Clear conversation", systemImage: "trash", role: .destructive) { confirmClear = true }
                             .disabled(turns.isEmpty && pending == nil)
                         if AskService.endpoint != nil, store.accountID != nil {
-                            Button(online ? "Use on-device help" : "Use online AI") {
+                            Button(online ? "Use on-device help" : "Use online AI", systemImage: online ? "iphone" : "network") {
                                 if online { cancel(); online = false; failure = nil } else { consent = true }
                             }
                         }
                     }
                     .labelStyle(.iconOnly)
+                    .confirmationDialog("Clear this conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
+                        Button("Clear conversation", role: .destructive) { reset() }
+                        Button("Cancel", role: .cancel) {}
+                    }
                 }
-            }
-            .confirmationDialog("Clear this conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("Clear conversation", role: .destructive) { reset() }
-                Button("Cancel", role: .cancel) {}
             }
             .alert("Use online AI for this chat?", isPresented: $consent) {
                 Button("Use online AI") { online = true; failure = nil }
@@ -125,37 +91,111 @@ struct AskAlongView: View {
                 Text("Each question you send and the previous topic go through Cloudflare and OpenRouter to the AI provider. Keep personal details out of your message. Your saved entries stay on this device during chat.")
             }
         }
-        .alongKeyboardDismiss()
+        .alongSheet()
         .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.6), trigger: turns.count) { old, new in new > old }
         .onDisappear { cancel() }
     }
 
+    private func follow(_ scroll: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : DaybookMotion.out(0.28)) { scroll.scrollTo("end", anchor: .bottom) }
+    }
+
+    // MARK: Before the first question
+
+    private var opening: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                if store.journal.hasSampleData || store.journal.isDesignPreview == true {
+                    Label(store.journal.hasSampleData ? "Sample journal" : "Local preview", systemImage: "flask.fill").labelStyle(TightLabelStyle())
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                }
+                Text("What would you like to look up?").font(.title2.weight(.bold)).tracking(-0.4).foregroundStyle(Daybook.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Answers come from what you’ve recorded. Along can’t advise on doses, mixing or symptoms.")
+                    .font(.subheadline).foregroundStyle(Daybook.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            questions("Your records", [(.nextScheduled, "calendar"), (.lastLogged, "clock.fill"), (.lastSite, "figure.stand"),
+                                       (.todayLog, "checkmark.circle.fill"), (.inventory, "cross.vial.fill")])
+            questions("Using Along", [(.historyHelp, "pencil"), (.reminders, "bell.fill"), (.vaultHelp, "waterbottle.fill")])
+        }
+    }
+
+    private func questions(_ title: String, _ topics: [(topic: AskTopic, symbol: String)]) -> some View {
+        SettingsGroup(title: title) {
+            ForEach(topics, id: \.topic) { item in
+                SettingsButton(title: item.topic.example, symbol: item.symbol, first: item.topic == topics[0].topic,
+                               identifier: "ask.suggest.\(item.topic.rawValue)") { send(item.topic.example) }
+            }
+        }
+    }
+
+    // MARK: Answers
+
+    private func reply(_ turn: Turn) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            AlongMark(size: 30).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: turn.text).font(.body).foregroundStyle(Daybook.ink).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ask.reply")
+                if let place = turn.topic.place, let open {
+                    AppCapsuleButton(title: place.title, symbol: "arrow.up.right", expands: false, identifier: "ask.open.\(turn.topic.rawValue)") {
+                        open(place.tab, place.segment)
+                    }
+                }
+                Text(turn.mode.rawValue).font(.caption).foregroundStyle(Daybook.muted)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .daybookCard(raised: false, radius: 20)
+        }
+    }
+
+    // MARK: Asking
+
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Divider()
-            Text(defaultMode.rawValue + " · Chat clears when closed")
-                .font(.caption).foregroundStyle(Daybook.muted)
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Ask a question", text: $draft, axis: .vertical)
+        VStack(alignment: .leading, spacing: 10) {
+            if !suggestions.isEmpty && pending == nil && !typing {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions, id: \.self) { topic in
+                            AlongChip(title: topic.example, selected: false, identifier: "ask.suggest.\(topic.rawValue)") { send(topic.example) }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, -16)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("Ask about your records", text: $draft, axis: .vertical)
                     .lineLimit(1...4).focused($typing)
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Daybook.edge))
+                    .foregroundStyle(Daybook.ink)
+                    .padding(.vertical, 13)
                     .accessibilityIdentifier("ask.question")
                 Button { send(draft) } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.title)
-                        .foregroundStyle(Daybook.cobalt)
-                        .frame(minWidth: 44, minHeight: 44)
+                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(canSend ? Daybook.onCobalt : Daybook.muted)
+                        .iconFrame(38).background(canSend ? Daybook.action : Daybook.well, in: Circle())
+                        .frame(width: 48, height: 48).contentShape(Rectangle())
                 }
                 .buttonStyle(SetupPressStyle())
-                .opacity(canSend ? 1 : 0.35)
                 .accessibilityLabel("Send question").accessibilityIdentifier("ask.send")
                 .disabled(!canSend)
             }
-            if draft.utf8.count > 1800 { Text("Shorten your question to send it.").font(.caption) }
+            .padding(.leading, 18)
+            .daybookCard(radius: 25)
+            Text(draft.utf8.count > 1800 ? "Shorten your question to send it."
+                 : online ? "Online AI is on for this chat. It clears when you close it." : "Stays on this iPhone and clears when you close it.")
+                .font(.caption).foregroundStyle(online ? Daybook.ink : Daybook.muted)
+                .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8).background(Daybook.paper)
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
+        .frame(maxWidth: 640).frame(maxWidth: .infinity)
+        .background {
+            LinearGradient(stops: [.init(color: Daybook.paper.opacity(0), location: 0), .init(color: Daybook.paper, location: 0.16)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        }
     }
 
     private func matchedPeptideID(in text: String) -> UUID? {
@@ -215,4 +255,54 @@ struct AskAlongView: View {
 
     private func cancel() { requestID = nil; pending?.cancel(); pending = nil; sending = nil }
     private func reset() { cancel(); turns = []; draft = ""; failure = nil; typing = false }
+}
+
+private struct AskQuestion: View {
+    var text: String
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 48)
+            Text(verbatim: text).font(.body).foregroundStyle(Daybook.onCobalt)
+                .padding(.horizontal, 15).padding(.vertical, 11)
+                .background(Daybook.action, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20, style: .continuous))
+                .accessibilityLabel("You: \(text)")
+        }
+    }
+}
+
+private struct AskThinking: View {
+    @Environment(\.alongReducedMotion) private var reduceMotion
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            AlongMark(size: 30).padding(.top, 2)
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+                let time = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { index in
+                        Circle().fill(Daybook.muted).frame(width: 7, height: 7)
+                            .opacity(reduceMotion ? 0.6 : 0.35 + 0.65 * max(0, sin(time * 5 - Double(index) * 0.8)))
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 17)
+            .daybookCard(raised: false, radius: 20)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Finding an answer")
+    }
+}
+
+extension AskTopic {
+    /// The page that shows the record, or holds the control, this answer describes.
+    var place: (title: String, tab: Int, segment: String?)? {
+        switch self {
+        case .nextScheduled, .scheduleHelp: ("Open Protocol", 1, nil)
+        case .todayLog, .logHelp: ("Open Today", 0, nil)
+        case .lastLogged, .historyHelp: ("Open History", 2, "history")
+        case .lastSite, .sitesHelp: ("Open Sites", 2, "sites")
+        case .notes: ("Open Notes", 2, "notes")
+        case .inventory, .vaultHelp: ("Open Vault", 3, nil)
+        case .reminders, .backup, .peptideDefinition, .urgent, .medical, .unknown: nil
+        }
+    }
 }

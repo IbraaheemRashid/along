@@ -62,6 +62,7 @@ private struct OnboardingArchive: Codable {
     /// Live SwiftUI-global tutorial targets keyed by tutorial step raw value. Not saved.
     var tutorialSpots: [Int: TutorialSpot] = [:]
     var toast: String?
+    private(set) var toastUndo: (() -> Void)?
     var error: String?
     static var writeOptions: Data.WritingOptions {
         #if os(iOS)
@@ -219,6 +220,7 @@ private struct OnboardingArchive: Codable {
             setup.setLetter("")
             setup.frequency = .daily
             if arguments.contains("--quick-no-weight") { setup.quickSetup = true }
+            if arguments.contains("--empty-shelf") { setup.setupVials = [:] }
             finishSetupPreview()
             // Test fixture: someone who has since set a daily schedule for each
             // peptide in the app. Real onboarding leaves schedules unset.
@@ -513,8 +515,8 @@ private struct OnboardingArchive: Codable {
         setup.firstPage = nil
         setup.setLetter("")
         _ = saveSetup()
-        selectedTab = 3
-        // Applied when Progress mounts; Vault landing still wins the first tab.
+        selectedTab = 0
+        // Applied when Progress mounts; Today is always the first page.
         progressSegmentRequest = setup.preferredProgressSegment
             ?? journal.setupProfile?.preferredProgressSegment
         return true
@@ -535,7 +537,7 @@ private struct OnboardingArchive: Codable {
         setup.firstPage = nil
         setup.setLetter("")
         _ = saveSetup()
-        selectedTab = 3
+        selectedTab = 0
         progressSegmentRequest = setup.preferredProgressSegment
             ?? journal.setupProfile?.preferredProgressSegment
         return true
@@ -634,9 +636,19 @@ private struct OnboardingArchive: Codable {
         guard let index = journal.routineDays?.firstIndex(where: { $0.id == id }) else { error = "This record is no longer in your journal."; return false }
         return updateJournal { $0.routineDays?[index].routines = routines }
     }
-    func showToast(_ text: String) {
-        toastTask?.cancel(); toast = text
-        toastTask = Task { try? await Task.sleep(for: .seconds(2.5)); if !Task.isCancelled { toast = nil } }
+    /// `undo` adds an Undo button and keeps the message up long enough to reach it.
+    func showToast(_ text: String, undo: (() -> Void)? = nil) {
+        toastTask?.cancel(); toast = text; toastUndo = undo
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(undo == nil ? 2.5 : 4.5))
+            if !Task.isCancelled { dismissToast() }
+        }
+    }
+    func dismissToast() { toastTask?.cancel(); toast = nil; toastUndo = nil }
+    func undoToast() {
+        let undo = toastUndo
+        dismissToast()
+        undo?()
     }
     var exportText: String {
         var lines = ["Along — local protocol export",

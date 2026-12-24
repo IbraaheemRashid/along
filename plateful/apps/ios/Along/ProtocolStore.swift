@@ -86,6 +86,16 @@ extension JournalStore {
         }
     }
 
+    /// What one tap records: the time, the usual amount, and the vial when there
+    /// is only one it could have come from.
+    func quickEntry(for slot: DoseSlot, status: DoseLog.Status = .taken, at moment: Date = .now) -> (log: DoseLog, vial: VaultVial?) {
+        var log = DoseLog(peptideID: slot.peptide.id, dayKey: slot.dayKey, scheduledTime: slot.time,
+                          status: status, takenAt: moment, amount: slot.peptide.amount, unit: slot.peptide.unit)
+        let vial = status == .taken ? journal.obviousVial(for: slot.peptide, on: slot.dayKey) : nil
+        log.vialID = vial?.id
+        return (log, vial)
+    }
+
     /// One-tap answer to a scheduled slot, using the protocol's own amount.
     @discardableResult func logDose(_ slot: DoseSlot, status: DoseLog.Status = .taken, at moment: Date = .now) -> Bool {
         var log = slot.log ?? DoseLog(peptideID: slot.peptide.id, dayKey: slot.dayKey, scheduledTime: slot.time, takenAt: moment,

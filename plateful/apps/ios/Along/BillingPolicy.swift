@@ -71,8 +71,21 @@ struct BillingProduct: Identifiable, Equatable, Sendable {
     let productID: String
     let displayName: String
     let displayPrice: String
+    /// The amount behind `displayPrice`, for comparing the two plans.
+    var price: Decimal?
+    /// A yearly price spread over twelve months, in the App Store's own format.
+    var monthlyPrice: String?
     var id: String { productID }
     var priceWithPeriod: String { "\(displayPrice)/\(plan.periodLabel)" }
+    /// What is charged and when, shown beside the subscribe button.
+    var chargeSummary: String { "\(displayPrice) today, then every \(plan.periodLabel). Cancel anytime." }
+
+    /// Whole percent saved by paying yearly, rounded down so it is never overstated.
+    static func saving(yearly: BillingProduct?, monthly: BillingProduct?) -> Int? {
+        guard let year = yearly?.price, let month = monthly?.price, year > 0, month > 0 else { return nil }
+        let percent = NSDecimalNumber(decimal: (1 - year / (month * 12)) * 100).doubleValue
+        return percent >= 5 ? Int(percent) : nil
+    }
 }
 
 enum BillingCatalogState: Equatable, Sendable {

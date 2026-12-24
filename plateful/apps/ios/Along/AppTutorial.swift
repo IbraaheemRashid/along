@@ -1,37 +1,38 @@
 import SwiftUI
 
-/// First-run coach marks after onboarding. Starts on the shelf — the lot wedge —
-/// then shows where an entry is written and how the week fills in.
+/// First-run coach marks after onboarding: log a dose, keep the vial it came
+/// from, then see the days fill in.
 enum AppTutorialStep: Int, CaseIterable, Identifiable {
-    case shelf, entry, week
+    case entry, shelf, week
     var id: Int { rawValue }
 
     var title: String {
         switch self {
-        case .shelf: "Your vials live here"
-        case .entry: "Log which lot you used"
-        case .week: "Find a lot in Progress"
+        case .entry: "Log a dose in one tap"
+        case .shelf: "Keep your vials here"
+        case .week: "Watch the days fill in"
         }
     }
 
     var message: String {
         switch self {
-        case .shelf: "This is the shelf. Each lot stays distinct, even when the peptide name is the same."
-        case .entry: "When you log a dose, pick the vial it came from. One lot links in one tap; more than one opens the sheet."
-        case .week: "Search History by lot or peptide to answer which vial and which day in one place."
+        case .entry: "Your next dose is always on this card. Tap Log dose to stamp the time, or tap the card to add an amount, a site or a note."
+        case .shelf: "Every vial keeps its own lot, label amount and dates, so you can say exactly which one a dose came from."
+        case .week: "History shows each day at a glance. Search it by peptide, site or lot to find a single dose."
         }
     }
 
     var tab: Int {
         switch self {
-        case .shelf: 3
         case .entry: 0
+        case .shelf: 3
         case .week: 2
         }
     }
 }
 
 extension TutorialChrome {
+    static let hero = TutorialChrome.continuous(DaybookChrome.hero)
     static let card = TutorialChrome.continuous(DaybookChrome.card)
     static let doseRow = TutorialChrome.continuous(DaybookChrome.doseRow)
     static let search = TutorialChrome.continuous(DaybookChrome.search)
@@ -149,10 +150,10 @@ struct AppTutorialOverlay: View {
     }
     private var displayMessage: String {
         if step == .shelf && emptyVault {
-            return "Tap Add to put a vial on the shelf with its label amount and lot. Everything else hangs off that record."
+            return "Enter its label amount and lot, then link each dose to the vial it came from."
         }
         if step == .entry && emptyProtocol {
-            return "Tap Add a peptide to enter what you’re tracking. Once added, use Log dose and choose which vial it came from."
+            return "Enter its name and the schedule you’ve chosen. Each dose then shows up here, ready to log in one tap."
         }
         return step.message
     }
@@ -292,7 +293,7 @@ struct AppTutorialOverlay: View {
                 .foregroundStyle(Daybook.onCobalt)
                 .padding(.horizontal, 18)
                 .frame(minHeight: 44)
-                .background(Daybook.cobalt, in: Capsule())
+                .background(Daybook.action, in: Capsule())
                 .buttonStyle(SetupPressStyle())
                 .accessibilityIdentifier("tutorial.next")
             }

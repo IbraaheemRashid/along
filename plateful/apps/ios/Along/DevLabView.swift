@@ -72,6 +72,8 @@ private enum DevScenario: String, CaseIterable, Identifiable {
             journal.name = "Alex"
             journal.hasOnboarded = true
             journal.isDesignPreview = true
+            // Open on the page that was asked for, not on the first-run coach marks.
+            journal.hasCompletedAppTutorial = true
             if self != .empty {
                 journal.addSampleProtocol()
                 journal.showWeight = true

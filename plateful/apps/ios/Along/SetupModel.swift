@@ -24,6 +24,11 @@ struct SetupVial: Codable, Equatable, Hashable {
         return labelAmount.isFinite && labelAmount > 0 && labelAmount <= TrackedPeptide.maximumAmount
     }
 
+    /// "10 mg", exactly as typed.
+    var amountText: String? {
+        labelAmount.map { "\($0.formatted(.number.precision(.fractionLength(0...2)))) \(labelUnit.title)" }
+    }
+
     var isValid: Bool {
         lot.count <= VaultDetails.limit && lot.rangeOfCharacter(from: .controlCharacters) == nil
             && (labelAmount == nil || hasLabel)
@@ -41,7 +46,7 @@ enum PeptideExperience: String, Codable, CaseIterable, Identifiable {
         case .experienced: "I know my protocol. I want it organised."
         }
     }
-    var symbol: String { switch self { case .planning: "shippingbox"; case .starting: "leaf"; case .experienced: "square.stack.3d.up" } }
+    var symbol: String { switch self { case .planning: "shippingbox.fill"; case .starting: "flag.fill"; case .experienced: "square.stack.3d.up.fill" } }
 }
 
 enum SetupGoal: String, Codable, CaseIterable, Identifiable {
@@ -59,12 +64,12 @@ enum SetupGoal: String, Codable, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .weightLoss: "scalemass"
-        case .recovery: "bandage"
+        case .weightLoss: "scalemass.fill"
+        case .recovery: "bandage.fill"
         case .skin: "sparkles"
         case .longevity: "hourglass"
         case .muscle: "figure.strengthtraining.traditional"
-        case .energy: "moon.zzz"
+        case .energy: "moon.zzz.fill"
         }
     }
     /// Used in the plan headline, e.g. "Better recovery starts with a plan".
@@ -118,7 +123,7 @@ enum DoseFrequency: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { switch self { case .daily: "Every day"; case .fewPerWeek: "A few times a week"; case .weekly: "Once a week"; case .varies: "Different days for each peptide"; case .later: "Set my schedule later" } }
     var detail: String { switch self { case .daily: "Choose a daily time"; case .fewPerWeek: "Choose the days in your protocol"; case .weekly: "One dose day each week"; case .varies: "Choose days and a time separately"; case .later: "Keep the peptide in your tracker without a due time" } }
-    var symbol: String { switch self { case .daily: "sun.max"; case .fewPerWeek: "calendar"; case .weekly: "calendar.badge.clock"; case .varies: "square.grid.2x2"; case .later: "clock" } }
+    var symbol: String { switch self { case .daily: "sun.max.fill"; case .fewPerWeek: "calendar"; case .weekly: "calendar.badge.clock"; case .varies: "square.grid.2x2.fill"; case .later: "clock.fill" } }
 }
 
 enum SetupMotivation: String, Codable, CaseIterable {
@@ -130,8 +135,8 @@ enum SetupMotivation: String, Codable, CaseIterable {
     case .appointment: "I want to feel ready for appointments"
     } }
     var symbol: String { switch self {
-    case .starting: "sunrise"; case .reset: "arrow.counterclockwise"
-    case .scattered: "doc.on.doc"; case .appointment: "person.2"
+    case .starting: "sunrise.fill"; case .reset: "arrow.counterclockwise"
+    case .scattered: "doc.on.doc.fill"; case .appointment: "stethoscope"
     } }
     var introduction: String { switch self {
     case .starting: "Your first entry can be as simple as how you feel today."
@@ -151,8 +156,8 @@ enum SetupFocus: String, Codable, CaseIterable {
     case .routine: "Making time for myself"
     } }
     var symbol: String { switch self {
-    case .family: "figure.and.child.holdinghands"; case .evenings: "sun.horizon"
-    case .walking: "figure.walk"; case .clothes: "tshirt"; case .routine: "cup.and.saucer"
+    case .family: "figure.and.child.holdinghands"; case .evenings: "sun.horizon.fill"
+    case .walking: "figure.walk"; case .clothes: "tshirt.fill"; case .routine: "cup.and.saucer.fill"
     } }
     var example: String { switch self {
     case .family: "We raced to the swings. I was the one who asked to go again."
@@ -185,10 +190,10 @@ enum SetupHorizon: String, Codable, CaseIterable {
     case .history: "A clear record of my routine"
     } }
     var symbol: String { switch self {
-    case .moments: "book"; case .feelings: "heart"; case .history: "calendar"
+    case .moments: "book.fill"; case .feelings: "heart.fill"; case .history: "calendar"
     } }
     var plan: String { switch self {
-    case .moments: "Look back on ordinary days that felt a little easier."
+    case .moments: "Look back on the moments you chose to keep."
     case .feelings: "Check in on energy, mood and symptoms in Progress."
     case .history: "Look back at each recorded dose in your calendar."
     } }
@@ -221,7 +226,7 @@ enum SetupObstacle: String, Codable, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
-        case .forgetting: "alarm"
+        case .forgetting: "alarm.fill"
         case .schedules: "calendar"
         case .tracking: "checklist"
         case .response: "waveform.path.ecg"
@@ -326,8 +331,11 @@ struct Peptide: Identifiable, Hashable {
         Peptide(name: "Orforglipron", category: "GLP-1"),
         Peptide(name: "MariTide", category: "GLP-1 / GIP"),
     ]
-    /// Shown when search is empty. First twelve of the catalogue.
-    static let popular = Array(library.prefix(12))
+    /// Shown when search is empty: names people commonly look for, spread across
+    /// categories. A shortcut to the catalogue, not a recommendation.
+    static let popular = ["Semaglutide", "Tirzepatide", "Retatrutide", "BPC-157", "TB-500", "GHK-Cu",
+                          "Ipamorelin", "CJC-1295", "Tesamorelin", "MOTS-c", "NAD+", "PT-141"]
+        .compactMap { name in library.first { $0.name == name } }
 
     static func category(for name: String) -> String {
         library.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.category ?? "Custom"
@@ -558,9 +566,10 @@ struct SetupDraft: Codable, Equatable {
     }
 
     /// First Progress segment after onboarding, matching the horizon they picked.
+    /// Moments are notes, check-ins and the weekly question, and Recap holds those.
     var preferredProgressSegment: String? {
         switch horizon {
-        case .moments: "history"
+        case .moments: "recap"
         case .feelings: "recap"
         case .history: "history"
         case nil: nil
@@ -574,6 +583,18 @@ struct SetupDraft: Codable, Equatable {
         if goals.contains(.muscle) || goals.contains(.weightLoss) { return FeelingEntry.Measure.energy.rawValue }
         if goals.contains(.skin) || goals.contains(.longevity) { return FeelingEntry.Measure.mood.rawValue }
         return FeelingEntry.Measure.energy.rawValue
+    }
+
+    /// Answers "What would you like help with?" on the paywall. Describes what the
+    /// app records, never a result from a peptide.
+    var paywallTitle: String {
+        switch SetupObstacle.allCases.first(where: obstacles.contains) {
+        case .forgetting, nil: "Never wonder if you took it"
+        case .schedules: "Keep every schedule straight"
+        case .tracking: "Know exactly what you took"
+        case .response: "Remember how each week felt"
+        case .progress: "Keep your progress in view"
+        }
     }
 
     var letterIdeas: [String] {
@@ -598,7 +619,7 @@ struct SetupDraft: Codable, Equatable {
     /// Notes / “first page” / future-letter steps are retired — Along’s spine is
     /// lots, doses and schedule, not a journaling funnel.
     static let retiredSteps: Set<SetupStep> = [
-        .source, .pinMap, .glpSurvey, .referral, .ready, .building, .firstPage, .letter
+        .source, .motivation, .pinMap, .glpSurvey, .referral, .ready, .building, .firstPage, .letter
     ]
     /// Every screen guided onboarding can show, in order.
     static var shownSteps: [SetupStep] { SetupStep.allCases.filter { !retiredSteps.contains($0) } }

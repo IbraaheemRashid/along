@@ -25,6 +25,7 @@ compile_and_run() {
 compile_and_run core "${store_sources[@]}" tests/ios/{AccountSyncTests,CoreTests}.swift
 compile_and_run vault "${store_sources[@]}" tests/ios/VaultTests.swift
 compile_and_run protocol "${domain[@]}" apps/ios/Along/{HealthModel,SyringeSample,AskTopic,AskService}.swift tests/ios/ProtocolTests.swift
+compile_and_run widget "${store_sources[@]}" apps/ios/Along/{WidgetSnapshot,SpokenPlan}.swift tests/ios/WidgetTests.swift
 compile_and_run transfer "${domain[@]}" apps/ios/Along/TrackerTransfer.swift tests/ios/TransferTests.swift
 bash scripts/check-billing.sh
 bash scripts/check-reminders.sh

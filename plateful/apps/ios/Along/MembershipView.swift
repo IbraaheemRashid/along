@@ -7,20 +7,33 @@ extension OnboardingPlan {
 struct BillingAvailabilityView: View {
     @Environment(BillingStore.self) private var billing
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(spacing: 10) {
             if !billing.isConfigured {
-                SetupNote(text: "Membership purchases aren’t available in this build. Your saved entries are safe and no payment will be taken.", symbol: "info.circle")
+                note("Membership purchases aren’t available in this build. Your saved entries are safe and no payment will be taken.", symbol: "info.circle.fill")
             } else if billing.catalogState == .loading {
                 ProgressView("Loading App Store plans…").font(.subheadline)
             } else if case .failed = billing.catalogState {
-                SetupNote(text: "We couldn’t load your App Store plans. Check your connection and try again.", symbol: "wifi.exclamationmark")
-                Button("Reload plans") { Task { await billing.loadProducts() } }.frame(minHeight: 44)
+                note("We couldn’t load your App Store plans. Check your connection and try again.", symbol: "wifi.exclamationmark")
+                AppCapsuleButton(title: "Reload plans", symbol: "arrow.clockwise", identifier: "membership.reload") { Task { await billing.loadProducts() } }
             }
             if let notice = billing.notice {
                 Text(notice).font(.subheadline).foregroundStyle(Daybook.muted)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("membership.notice")
             }
         }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func note(_ text: String, symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(Daybook.cobalt).accessibilityHidden(true)
+            Text(text).foregroundStyle(Daybook.ink).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline)
+        .padding(16)
+        .background(Daybook.tint, in: RoundedRectangle(cornerRadius: DaybookChrome.soft, style: .continuous))
     }
 }
 
@@ -69,15 +82,16 @@ struct MembershipLegalLinks: View {
 
 struct MembershipView: View {
     @Environment(AuthStore.self) private var auth
-    @State private var showSignIn = false
     @Environment(AnalyticsClient.self) private var analytics
     @Environment(JournalStore.self) private var store
     @Environment(BillingStore.self) private var billing
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var plan: OnboardingPlan = .annual
+    @State private var showSignIn = false
     @State private var backup = false
     @State private var localData = false
+    /// False when membership has ended and this screen stands in for the app.
     var canClose = true
 
     private var subscribeTitle: String {
@@ -89,215 +103,122 @@ struct MembershipView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    header
-                    if billing.isEntitled {
-                        activeCard
-                    } else {
-                        benefitsCard
-                        MembershipPlans(selection: $plan)
-                            .onAppear { analytics.track(.paywallViewed) }
-                        MembershipDisclosure(plan: plan)
+                VStack(spacing: 20) {
+                    PlanHero(eyebrow: eyebrow, peptides: store.journal.activePeptides, lines: heroLines)
+                        .accessibilityElement(children: .combine)
+                    if !billing.isEntitled {
+                        MembershipPlans(selection: $plan).onAppear { analytics.track(.paywallViewed) }
                     }
                     BillingAvailabilityView()
-                    if !canClose && auth.isConfigured && !auth.isSignedIn {
-                        SetupTextButton(title: "Sign in to an existing account", identifier: "membership.sign-in") {
-                            showSignIn = true
-                        }
-                        .disabled(billing.isBusy)
-                        .sheet(isPresented: $showSignIn) { SetupSignInSheet(restoreBackup: nil) }
+                    VStack(alignment: .leading, spacing: 10) {
+                        AppSectionTitle(title: "What’s included")
+                        MembershipBenefits(hasGoal: store.journal.showWeight)
                     }
-                    VStack(spacing: 4) {
-                        Button(billing.isBusy ? "Please wait…" : "Restore purchases") { Task { await billing.restore() } }
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Daybook.ink)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .disabled(billing.isBusy)
-                            .accessibilityIdentifier("membership.restore")
-                        if billing.isConfigured {
-                            Button("Manage App Store subscription") {
-                                guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else { return }
-                                Task { await billing.manageSubscriptions(in: scene) }
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Daybook.muted)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .disabled(billing.isBusy)
-                        }
-                        MembershipLegalLinks()
-                    }
-                    if !canClose {
-                        localRecordsCard
-                    }
+                    if !canClose { records }
+                    links
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 20)
-                .frame(maxWidth: 560)
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
+                .frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .frame(maxWidth: .infinity)
             .appBackground()
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !billing.isEntitled {
-                    VStack(spacing: 8) {
-                        Text("No free trial · Cancel anytime in App Store settings")
-                            .font(.caption)
-                            .foregroundStyle(Daybook.muted)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        SetupPrimaryButton(
-                            title: subscribeTitle,
-                            symbol: "lock.open",
-                            enabled: billing.canPurchase && !billing.isBusy,
-                            identifier: "membership.subscribe"
-                        ) {
-                            Task { await billing.purchase(plan: plan.billingPlan) }
-                        }
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 12)
-                    .padding(.bottom, 10)
-                    .frame(maxWidth: 560)
-                    .frame(maxWidth: .infinity)
-                    .background(alignment: .top) {
-                        Daybook.paper.ignoresSafeArea(edges: .bottom)
-                            .overlay(alignment: .top) {
-                                LinearGradient(colors: [Daybook.paper.opacity(0), Daybook.paper], startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 20)
-                                    .offset(y: -20)
-                                    .allowsHitTesting(false)
-                            }
-                    }
-                }
-            }
+            .retriesPlansIfNeeded()
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !billing.isEntitled { subscribeBar } }
             .navigationTitle("Along membership")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { if canClose { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } } }
             .sheet(isPresented: $backup) { JournalBackupView(journal: { store.journal }, replace: store.restoreJournal) }
             .sheet(isPresented: $localData) { LocalDataView() }
+            .sheet(isPresented: $showSignIn) { SetupSignInSheet(restoreBackup: nil) }
             .onAppear { plan = store.journal.setupProfile?.plan ?? store.journal.onboardingPreferences?.plan ?? .annual }
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(billing.isEntitled ? "Your protocol stays organised." : "Keep your protocol organised.")
-                    .setupTitleFont()
-                    .foregroundStyle(Daybook.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if !billing.isEntitled {
-                    Text("One place for every peptide, dose, reminder and note.")
-                        .font(.subheadline)
-                        .foregroundStyle(Daybook.muted)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
+    // MARK: Pieces
+
+    private var eyebrow: String {
+        guard billing.isEntitled else { return canClose ? "Your plan" : "Membership ended" }
+        return billing.isTestPurchase ? "Test membership active" : "Membership active"
+    }
+
+    /// Only what the person has actually recorded.
+    private var heroLines: [(symbol: String, text: String)] {
+        var lines: [(symbol: String, text: String)] = []
+        let doses = store.journal.protocolLogs.filter { $0.status == .taken }.count
+        lines.append(("checkmark.circle.fill", doses == 1 ? "1 dose logged" : "\(doses.formatted()) doses logged"))
+        let vials = store.journal.vault.filter { $0.state != .finished }.count
+        if vials > 0 { lines.append(("cross.vial.fill", vials == 1 ? "1 vial in Vault" : "\(vials) vials in Vault")) }
+        if let entitlement = billing.entitlement, billing.isEntitled {
+            lines.append(("calendar", "Current period ends \(entitlement.expirationDate.formatted(date: .abbreviated, time: .omitted))"))
+        } else if !canClose {
+            lines.append(("lock.open.fill", "Your records are still here"))
+        }
+        return lines
+    }
+
+    private var subscribeBar: some View {
+        VStack(spacing: 8) {
+            // The full terms on the page say this too, so the largest sizes keep the room.
             if !typeSize.isAccessibilitySize {
-                DaybookArt(motif: .stamp, size: 72)
+                MembershipChargeLine(plan: plan)
             }
+            SetupPrimaryButton(title: subscribeTitle, enabled: billing.canPurchase && !billing.isBusy, identifier: "membership.subscribe") {
+                Task { await billing.purchase(plan: plan.billingPlan) }
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 10)
+        .frame(maxWidth: 560).frame(maxWidth: .infinity)
+        .paperFooter()
+    }
+
+    /// Reading and exporting never depend on paying.
+    private var records: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AppSectionTitle(title: "Your records on this device")
+            FormCard {
+                action("Your data & reminders", symbol: "internaldrive.fill", first: true) { localData = true }
+                action("Backup & restore", symbol: "arrow.up.doc.fill") { backup = true }
+                Divider().overlay(Daybook.edge).padding(.leading, 50)
+                ShareLink(item: store.exportText, preview: SharePreview("Along export", image: SharedFile.picture)) { label("Export my records", symbol: "square.and.arrow.up") }
+            }
+            Text("You can export your records without a membership.").font(.footnote).foregroundStyle(Daybook.muted).padding(.horizontal, 4)
         }
     }
 
-    private var activeCard: some View {
-        AppCard(padding: 20) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Daybook.cobalt)
-                    .frame(width: 42, height: 42)
-                    .background(Daybook.sage, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(billing.isTestPurchase ? "Test membership active" : "Membership active")
-                        .font(.headline)
-                        .foregroundStyle(Daybook.ink)
-                    Text("Dose logging, reminders and progress are included. Manage renewal or cancellation with the App Store.")
-                        .font(.subheadline)
-                        .foregroundStyle(Daybook.muted)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+    private func action(_ title: String, symbol: String, first: Bool = false, perform: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            if !first { Divider().overlay(Daybook.edge).padding(.leading, 50) }
+            Button(action: perform) { label(title, symbol: symbol) }
         }
     }
 
-    private var benefitsCard: some View {
-        AppCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                benefitRow(
-                    symbol: "calendar.badge.clock",
-                    title: "Protocol & reminders",
-                    detail: "One-tap dose logs on your own schedule with per-peptide reminders."
-                )
-                Divider().overlay(Daybook.edge)
-                benefitRow(
-                    symbol: "mappin.and.ellipse",
-                    title: "3D pin-site history & manual Vault",
-                    detail: "Review recorded injection spots and keep your own vial and bac water log."
-                )
-                Divider().overlay(Daybook.edge)
-                benefitRow(
-                    symbol: "lock.shield",
-                    title: "Private local export anytime",
-                    detail: "Your records stay on this iPhone with plain-text export and backups whenever you want."
-                )
-            }
-        }
-    }
-
-    private func benefitRow(symbol: String, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Daybook.cobalt)
-                .frame(width: 36, height: 36)
-                .background(Daybook.sage, in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.ink)
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(Daybook.muted)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private func label(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 14) {
+            SetupIconTile(symbol: symbol, size: 36)
+            Text(title).font(.body.weight(.semibold)).foregroundStyle(Daybook.ink)
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Daybook.muted.opacity(0.7)).accessibilityHidden(true)
         }
-        .accessibilityElement(children: .combine)
+        .frame(minHeight: 58).contentShape(Rectangle())
     }
 
-    private var localRecordsCard: some View {
-        AppCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Your records on this device")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.ink)
-                Text("Your protocol remains on this device. You can export your records without an active membership.")
-                    .font(.footnote)
-                    .foregroundStyle(Daybook.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Divider().overlay(Daybook.edge).padding(.vertical, 2)
-                Button("Your data & reminders") { localData = true }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Daybook.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                Button("Backup & restore") { backup = true }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Daybook.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                ShareLink(item: store.exportText, preview: SharePreview("Along export")) {
-                    Label("Export my records", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Daybook.cobalt)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }
+    private var links: some View {
+        VStack(spacing: 2) {
+            if !billing.isEntitled { MembershipDisclosure(plan: plan).padding(.bottom, 8) }
+            if !canClose && auth.isConfigured && !auth.isSignedIn {
+                SetupTextButton(title: "Sign in to an existing account", identifier: "membership.sign-in") { showSignIn = true }
+                    .disabled(billing.isBusy)
             }
+            SetupTextButton(title: billing.isBusy ? "Please wait…" : "Restore purchases", identifier: "membership.restore") { Task { await billing.restore() } }
+                .disabled(billing.isBusy)
+            if billing.isConfigured {
+                SetupTextButton(title: "Manage App Store subscription", identifier: "membership.manage") {
+                    guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else { return }
+                    Task { await billing.manageSubscriptions(in: scene) }
+                }
+                .disabled(billing.isBusy)
+            }
+            MembershipLegalLinks()
         }
     }
 }
@@ -337,7 +258,7 @@ struct MembershipTermsView: View {
             .appBackground()
             .navigationTitle("Membership terms")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 

@@ -37,9 +37,9 @@ import Foundation
         expect(AskTopic.lastSite.reply(in: chatJournal, at: now).contains("Arm, left"), "Last recorded site can precede the latest dose")
         expect(AskTopic.lastSite.reply(in: chatJournal, at: now, siteOfLastDose: true).contains("no site saved"), "A follow-up does not misattribute a site")
         expect(AskTopic.lastSite.reply(in: Journal(), at: now).contains("no recorded"), "Unknown site stays unknown")
-        expect(AskTopic.todayLog.reply(in: chatJournal, at: now).contains("2 marked taken, 1 marked skipped"), "Chat reports saved counts")
+        expect(AskTopic.todayLog.reply(in: chatJournal, at: now).contains("logged 2 doses and skipped 1"), "Chat reports saved counts")
         expect(AskTopic.nextScheduled.reply(in: Journal(), at: now).contains("no upcoming"), "Empty schedule stays empty")
-        expect(AskTopic.inventory.reply(in: Journal(), at: now).contains("0 vial records"), "Empty Vault stays empty")
+        expect(AskTopic.inventory.reply(in: Journal(), at: now).contains("no vials"), "Empty Vault stays empty")
         for topic in AskTopic.allCases {
             expect(AskTopic.guide(topic.example, after: nil) == topic, "Each suggested question opens its own topic")
         }
@@ -57,6 +57,12 @@ import Foundation
 
         // Schedules
         expect(ProtocolSchedule.weekday(of: "2026-11-04") == 4, "Day keys resolve to the right weekday")
+        func phrase(_ dayKey: String) -> String {
+            let slot = DoseSlot(peptide: chatItem, dayKey: dayKey, time: morning, log: nil)
+            return ProtocolSchedule.phrase((slot, morning.date(on: dayKey)!), today: "2026-11-04")
+        }
+        expect(phrase("2026-11-04").hasPrefix("Today at ") && phrase("2026-11-05").hasPrefix("Tomorrow at "), "Near doses are named, not dated")
+        expect(phrase("2026-11-10").hasPrefix("Tuesday at ") && phrase("2026-11-11").contains("11"), "A weekday is only used while it can't be mistaken for today's")
         expect(ProtocolSchedule.days(from: "2026-10-30", to: "2026-11-04") == 5, "Day differences cross month boundaries")
         expect(ProtocolSchedule.key("2026-12-31", adding: 1) == "2027-01-01", "Day keys roll over the year")
         var daily = TrackedPeptide(name: "BPC-157", amount: 250, unit: .mcg, schedule: .daily(at: morning), startKey: "2026-11-01")
@@ -120,18 +126,21 @@ import Foundation
         // Colours
         expect((8...10).contains(PeptideColor.allCases.count), "A small, distinct set of swatches")
         expect(Set(PeptideColor.allCases.map { "\($0.rgb)" }).count == PeptideColor.allCases.count, "Every swatch is a different colour")
-        // The exact tints PeptideBadge.tint(for:) used before colours were editable.
-        let legacyTints: [(String, (Double, Double, Double))] = [
-            ("GLP-1", (0.42, 0.62, 0.93)), ("GLP-1 / GIP", (0.42, 0.62, 0.93)), ("Recovery", (0.36, 0.72, 0.56)),
-            ("Skin", (0.93, 0.55, 0.62)), ("GH secretagogue", (0.66, 0.55, 0.85)), ("Longevity", (0.93, 0.65, 0.36)),
-            ("Metabolic", (0.93, 0.65, 0.36)), ("Cognitive", (0.45, 0.52, 0.85)), ("Sleep", (0.45, 0.52, 0.85)),
-            ("Immune", (0.6, 0.6, 0.65)), ("Custom", (0.6, 0.6, 0.65)),
+        // Peptides saved before colours were editable keep their category's colour by name.
+        let categoryColors: [(String, PeptideColor)] = [
+            ("GLP-1", .blue), ("GLP-1 / GIP", .blue), ("Recovery", .green), ("Skin", .pink), ("GH secretagogue", .purple),
+            ("Longevity", .orange), ("Metabolic", .orange), ("Cognitive", .indigo), ("Sleep", .indigo),
+            ("Immune", .graphite), ("Custom", .graphite),
         ]
-        for (category, tint) in legacyTints {
-            let rgb = PeptideColor.default(for: category).rgb
-            expect(rgb.red == tint.0 && rgb.green == tint.1 && rgb.blue == tint.2, "\(category) keeps its original tint")
+        for (category, color) in categoryColors {
+            expect(PeptideColor.default(for: category) == color, "\(category) keeps its original colour")
         }
         expect(PeptideColor.default(for: "Unknown") == .graphite, "Uncategorised peptides default to graphite")
+        expect(PeptideColor.distinct(for: "Recovery", among: []) == nil, "The first peptide in a category keeps the category's colour")
+        let second = PeptideColor.distinct(for: "Recovery", among: [.green, .blue])
+        expect(second != nil && second != .green && second != .blue, "A second one from the same category gets a free colour")
+        expect(PeptideColor.distinct(for: "Recovery", among: PeptideColor.allCases) == nil, "With every colour in use the category's own returns")
+        expect(Peptide.popular.count == 12 && Set(Peptide.popular.map(\.name)).count == 12, "Every shortcut in setup exists in the library")
         let legacyJSON = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"BPC-157","unit":"mcg","schedule":{"kind":"daily","weekdays":[],"intervalDays":2,"times":[{"hour":8,"minute":0}]},"startKey":"2026-11-01","isPaused":false,"note":"","isSample":false}"#
         let legacyPeptide = try JSONDecoder().decode(TrackedPeptide.self, from: Data(legacyJSON.utf8))
         expect(legacyPeptide.color == nil && legacyPeptide.displayColor == .green, "Peptides saved before colours keep their category colour")
@@ -186,6 +195,25 @@ import Foundation
         let tomorrow = ProtocolSchedule.nextDose(after: now, peptides: peptides, logs: logs, timeZone: zone)
         expect(tomorrow?.slot.dayKey == "2026-11-05" && tomorrow?.slot.time == morning, "An early log moves the next dose to tomorrow")
         expect(ProtocolSchedule.nextDose(after: now, peptides: [paused], logs: [], timeZone: zone) == nil, "A paused protocol has no next dose")
+        let open = TrackedPeptide(name: "BPC-157", schedule: .daily(at: morning), startKey: "2026-11-01")
+        func line(_ logs: [DoseLog]) -> String? { ProtocolSchedule.nextLine(for: open, logs: logs, now: now, timeZone: zone) }
+        expect(line([]) == "Today at \(morning.text), not logged yet", "A dose still open today is never skipped over for tomorrow's")
+        expect(line([DoseLog(peptideID: open.id, dayKey: "2026-11-04", scheduledTime: morning, status: .skipped, takenAt: now)])?.hasPrefix("Next: Tomorrow at ") == true, "Once today is answered, tomorrow is next")
+        expect(ProtocolSchedule.nextLine(for: paused, logs: [], now: now, timeZone: zone) == nil, "A paused peptide has nothing next")
+
+        // One tap on a reminder, a widget or by voice saves "taken now"
+        do {
+            func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+                DayIdentity.calendar(in: zone).date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
+            }
+            var slot = DoseSlot(peptide: open, dayKey: "2026-12-23", time: DoseTime(hour: 23, minute: 30), log: nil)
+            expect(slot.canLogAsNow(at(23, 7, 0), timeZone: zone) && slot.canLogAsNow(at(23, 23, 59), timeZone: zone), "Any time on its own day can be logged as now")
+            expect(slot.canLogAsNow(at(24, 0, 20), timeZone: zone) && !slot.canLogAsNow(at(24, 7, 0), timeZone: zone), "A late dose answered after midnight counts as now, but not the morning after")
+            slot.time = DoseTime(hour: 8, minute: 0)
+            expect(!slot.canLogAsNow(at(24, 0, 20), timeZone: zone), "Yesterday morning's dose needs its own time")
+            slot.time = nil
+            expect(!slot.canLogAsNow(at(24, 0, 20), timeZone: zone), "An extra dose from another day does too")
+        }
 
         expect(ProtocolSchedule.lastSite(for: daily.id, logs: logs) == .abdomenLeft, "The last injection site is remembered")
         expect(ProtocolSchedule.suggestedSite(after: .abdomenLeft) == .abdomenRight && ProtocolSchedule.suggestedSite(after: .gluteRight) == .abdomenLeft, "Site rotation cycles through every site")

@@ -12,6 +12,23 @@ enum DayIdentity {
         return calendar
     }
 
+    /// The person's own week: Gregorian days, starting on the weekday their region uses.
+    static var week: Calendar {
+        var calendar = calendar(in: .current)
+        calendar.locale = .current
+        calendar.firstWeekday = Calendar.current.firstWeekday
+        return calendar
+    }
+
+    /// The seven day keys of the calendar week containing `key`.
+    static func weekKeys(containing key: String, calendar: Calendar = week) -> [String] {
+        guard let date = date(for: key, timeZone: calendar.timeZone),
+              let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { return [] }
+        return (0..<7).compactMap { offset in
+            calendar.date(byAdding: .day, value: offset, to: start).flatMap { self.key(for: $0, timeZone: calendar.timeZone) }
+        }
+    }
+
     static func weekdays(in calendar: Calendar) -> [Int] {
         (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 }
     }
@@ -62,6 +79,12 @@ enum DayIdentity {
         guard let key, let date = date(for: key, timeZone: utc) else { return rawDate.formatted(style) }
         var style = style; style.timeZone = utc
         return date.formatted(style)
+    }
+
+    /// A day without its year, unless it belongs to another one: "4 Nov", "4 Nov 2025".
+    static func short(key: String?, rawDate: Date = .now, style: Date.FormatStyle = .dateTime.month(.abbreviated).day(), now: Date = .now) -> String {
+        let isThisYear = (key ?? self.key(for: rawDate))?.prefix(4) == self.key(for: now)?.prefix(4)
+        return formatted(key: key, rawDate: rawDate, style: isThisYear ? style : style.year())
     }
 
     static func matches(_ stored: String?, rawDate: Date, day: Date, calendar: Calendar = .current) -> Bool {
@@ -130,6 +153,7 @@ extension WeightEntry {
     func dateText(_ style: Date.FormatStyle = .init(date: .abbreviated, time: .omitted)) -> String {
         DayIdentity.formatted(key: dateKey, rawDate: date, style: style)
     }
+    var shortDate: String { DayIdentity.short(key: dateKey, rawDate: date) }
     func isOn(_ day: Date, calendar: Calendar = .current) -> Bool {
         DayIdentity.matches(dateKey, rawDate: date, day: day, calendar: calendar)
     }

@@ -13,58 +13,82 @@ struct AppleWeightImportView: View {
     @State private var request: Task<Void, Never>?
     @State private var confirming = false
 
+    private var unit: WeightUnit { store.journal.weightUnit }
+    private var unavailable: String? {
+        if store.journal.hasSampleData || store.journal.isDesignPreview == true { return "Apple Health is unavailable in preview journals." }
+        if !HKHealthStore.isHealthDataAvailable() { return "Health data is unavailable on this device." }
+        return nil
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                AppCard {
-                    Label("Weigh-ins only", systemImage: "heart.fill").font(.headline)
-                    Text("Along reads weight only when you ask. Nothing is written to Apple Health. The last measurement on each day is used and existing entries are kept.")
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Bring in your weigh-ins").font(.title2.weight(.bold)).tracking(-0.4).foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+                    Text("Along reads weight only when you ask and never writes to Apple Health. It takes the last reading of each day and keeps the entries you already have.")
                         .font(.subheadline).foregroundStyle(Daybook.muted)
                 }
-                if store.journal.hasSampleData || store.journal.isDesignPreview == true {
-                    Text("Apple Health is unavailable in preview journals.")
-                } else if !HKHealthStore.isHealthDataAvailable() {
-                    Text("Health data is unavailable on this device.")
+                .fixedSize(horizontal: false, vertical: true)
+                if let unavailable {
+                    Label(unavailable, systemImage: "info.circle.fill").labelStyle(TightLabelStyle())
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.ink)
+                        .padding(16).frame(maxWidth: .infinity, alignment: .leading).daybookCard()
                 } else {
-                    AppSegmentedPicker(options: [30, 90, 365].map { ($0, "\($0) days", "health.range.\($0)") }, selection: $days)
-                        .disabled(loading)
-                        .onChange(of: days) { samples = nil; message = nil }
-                    SetupPrimaryButton(title: loading ? "Reading…" : "Review Apple Health data", symbol: "heart",
-                                       enabled: !loading, identifier: "health.read") { request = Task { await load() } }
-                    if let message { Text(message).foregroundStyle(Daybook.muted) }
+                    VStack(alignment: .leading, spacing: 10) {
+                        AppSectionTitle(title: "Look back")
+                        AppSegmentedPicker(options: [(30, "30 days", "health.range.30"), (90, "90 days", "health.range.90"), (365, "1 year", "health.range.365")], selection: $days)
+                            .disabled(loading)
+                            .onChange(of: days) { samples = nil; message = nil }
+                    }
+                    if let message {
+                        Text(message).font(.subheadline).foregroundStyle(Daybook.ink).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let samples, !samples.isEmpty { found(samples) }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if unavailable == nil {
+                Group {
                     if let samples, !samples.isEmpty {
-                        AppSectionTitle(title: "New weigh-ins", trailing: "\(samples.count)")
-                        Text("Saved entries appear in Weight and may be included in exports and your account backup if enabled. Disconnecting Health access won’t remove imported records.")
-                            .font(.footnote).foregroundStyle(Daybook.muted)
-                        if !store.journal.showWeight {
-                            Text("Weight will stay hidden in Progress until you show it in Profile.").font(.footnote)
-                        }
-                        SetupPrimaryButton(title: "Import \(samples.count) weigh-ins", identifier: "health.import") { confirming = true }
-                        LazyVStack(spacing: 12) {
-                            ForEach(samples) { entry in
-                                HStack {
-                                    Text(entry.dateText())
-                                    Spacer()
-                                    Text("\(store.journal.weightUnit.display(entry.kilograms), format: .number.precision(.fractionLength(1))) \(store.journal.weightUnit.rawValue)")
-                                }.monospacedDigit()
+                        SetupPrimaryButton(title: samples.count == 1 ? "Add 1 weigh-in" : "Add \(samples.count) weigh-ins", symbol: "plus", identifier: "health.import") { confirming = true }
+                            .confirmationDialog("Add these weigh-ins to Along?", isPresented: $confirming, titleVisibility: .visible) {
+                                Button("Add weigh-ins") {
+                                    if store.importHealthWeights(samples) {
+                                        store.showToast("Weigh-ins added")
+                                        dismiss()
+                                    }
+                                }
                             }
+                    } else {
+                        SetupPrimaryButton(title: loading ? "Reading…" : "Look in Apple Health", symbol: "heart.fill", enabled: !loading, identifier: "health.read") {
+                            request = Task { await load() }
                         }
                     }
                 }
+                .alongActionBar()
             }
-            .foregroundStyle(Daybook.ink).padding(20)
         }
         .navigationTitle("Apple Health").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .appBackground()
         .onDisappear { request?.cancel() }
-        .confirmationDialog("Save these weigh-ins to Along?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Import weigh-ins") {
-                if let samples, store.importHealthWeights(samples) {
-                    store.showToast("Weigh-ins imported")
-                    dismiss()
+    }
+
+    private func found(_ samples: [WeightEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AppSectionTitle(title: "New weigh-ins", trailing: "\(samples.count)")
+            FormCard {
+                ForEach(Array(samples.enumerated()), id: \.element.id) { index, entry in
+                    FactLine(title: entry.shortDate, value: unit.weightLabel(entry.kilograms), first: index == 0)
                 }
             }
+            Text(store.journal.showWeight
+                 ? "They’ll appear in Weight, and in any exports or account backup. Turning off Health access later won’t remove them."
+                 : "Weight is turned off, so they stay hidden until you turn on Track weight in Profile.")
+                .font(.footnote).foregroundStyle(Daybook.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
         }
     }
 

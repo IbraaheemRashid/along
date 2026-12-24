@@ -80,15 +80,18 @@ struct AlongTextField: UIViewRepresentable {
 
 extension View {
     /// Number pads have no return key. Setup also ignores keyboard safe area, so
-    /// Done is the way to uncover a field or the button underneath.
-    func alongKeyboardDismiss() -> some View {
+    /// Done is the way to uncover a field or the button underneath. Sheets inherit
+    /// this bar, so it is only on where the page itself has a field.
+    func alongKeyboardDismiss(_ active: Bool = true) -> some View {
         toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            if active {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .accessibilityIdentifier("keyboard.done")
                 }
-                .accessibilityIdentifier("keyboard.done")
             }
         }
     }

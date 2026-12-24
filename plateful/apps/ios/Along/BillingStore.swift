@@ -123,7 +123,8 @@ final class BillingStore {
             products = BillingPlan.allCases.compactMap { plan in
                 guard let product = storeProducts[config.productID(for: plan)] else { return nil }
                 return BillingProduct(plan: plan, productID: product.id, displayName: product.displayName,
-                                      displayPrice: product.displayPrice)
+                                      displayPrice: product.displayPrice, price: product.price,
+                                      monthlyPrice: plan == .annual ? (product.price / 12).formatted(product.priceFormatStyle) : nil)
             }
             catalogState = .ready
         } catch {
@@ -132,6 +133,13 @@ final class BillingStore {
             products = []
             catalogState = .failed(error.localizedDescription)
         }
+    }
+
+    /// The catalogue loads once at launch. Without this, a launch offline would
+    /// leave the paywall unable to sell until Along is reopened.
+    func retryProductsIfFailed() async {
+        guard case .failed = catalogState else { return }
+        await loadProducts()
     }
 
     /// Native SwiftUI paywall purchases pass through Superwall when configured, or

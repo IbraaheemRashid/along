@@ -100,6 +100,16 @@ import Foundation
         expect(AppLegalLinks.load(values: placeholder) == nil, "example.com is not a published legal page")
         expect(configuration.plan(for: "other") == nil, "Remote Superwall products outside the allowlist cannot choose a plan")
         expect(configuration.productID(for: .annual) != configuration.productID(for: .monthly), "Annual and monthly map independently")
+
+        func product(_ plan: BillingPlan, _ price: Decimal?) -> BillingProduct {
+            BillingProduct(plan: plan, productID: plan.rawValue, displayName: "", displayPrice: "", price: price)
+        }
+        let shown = BillingProduct(plan: .annual, productID: "a", displayName: "", displayPrice: "€32,99", price: 32.99)
+        expect(shown.chargeSummary == "€32,99 today, then every year. Cancel anytime.", "The charge line uses the App Store price and the plan\u{2019}s own period")
+        func saving(_ year: Decimal?, _ month: Decimal?) -> Int? { BillingProduct.saving(yearly: product(.annual, year), monthly: product(.monthly, month)) }
+        expect(saving(29.99, 5.99) == 58, "The yearly saving comes from the two store prices, rounded down")
+        expect(saving(71.88, 5.99) == nil && saving(70, 5.99) == nil && saving(90, 5.99) == nil, "No saving is claimed when there is none worth naming")
+        expect(saving(nil, 5.99) == nil && saving(29.99, nil) == nil && saving(29.99, 0) == nil, "No saving is claimed without both prices")
         print("\(count) billing checks passed")
     }
 }
