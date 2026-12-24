@@ -53,8 +53,8 @@ Results on 24 December, Xcode 27.2, iPhone 18 Pro simulators on iOS 27.2:
 - `testAccountCheckoutBackupAndDeletion` and `testReturningAccountCanRecoverPasswordAndSignIn`, which need the local Firebase emulators.
 - A physical iPhone, including the widget on a real Lock Screen.
 - `docs/screenshots`, `docs/iphone-walkthrough.md` and `docs/native-components.html` still show the earlier design.
-- Xcode 26.3, which `.github/workflows/ios-walkthrough.yml` uses. This work was built with Xcode 27.2 only.
-- That workflow names 17 tests but requires `passedTests == 16`. The count has been stale since `93d9dec`, so the job fails until it says 17.
+- Xcode 26.3 on this Mac. `.github/workflows/ios-walkthrough.yml` builds with it on pull requests. This work was built here with Xcode 27.2.
+- That workflow has named 17 tests but required `passedTests == 16` since `93d9dec`, so it could not pass. It now requires 17.
 
 ## Returning accounts, 13 December 2026
 
