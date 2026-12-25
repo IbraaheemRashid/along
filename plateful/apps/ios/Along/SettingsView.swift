@@ -281,13 +281,16 @@ private struct ProfileNameSheet: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SetupPrimaryButton(title: "Save", enabled: clean != store.journal.name, identifier: "profile.name.save") {
-                guard store.updateJournal({ $0.name = String(clean.prefix(40)) }) else { return }
+                guard store.updateJournal({ $0.name = clean }) else { return }
                 dismiss()
             }
             .alongActionBar()
         }
         .appBackground()
         .onAppear { name = store.journal.name; focused = true }
+        .onChange(of: name) { _, typed in
+            if typed.count > JournalValidation.nameLimit { name = String(typed.prefix(JournalValidation.nameLimit)) }
+        }
         .alongSheet(detents: [.height(300), .large])
     }
 }
@@ -548,11 +551,12 @@ struct AccountDeletionView: View {
             HStack(spacing: 8) {
                 if auth.isBusy { ProgressView().tint(.white) }
                 Text(auth.isBusy ? "Deleting account…" : pending ? "Finish deleting account" : "Permanently delete account")
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .font(.body.weight(.semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(Color(red: 0.78, green: 0.13, blue: 0.15), in: Capsule())
+            .background(Color(red: 0.78, green: 0.13, blue: 0.15), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
         .buttonStyle(SetupPressStyle())
         .disabled(auth.isBusy || (needsPassword && password.isEmpty))

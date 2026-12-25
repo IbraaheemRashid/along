@@ -150,6 +150,7 @@ import Foundation
     }
 
     @MainActor static func main() async throws {
+        JournalStore.checksBackups = true
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let now = ISO8601DateFormatter().date(from: "2026-11-01T12:00:00Z")!

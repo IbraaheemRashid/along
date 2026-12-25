@@ -938,7 +938,30 @@ final class AlongUITests: XCTestCase {
         }
         XCTAssertEqual(savedLogs, 1, "The authenticated backup contains the dose recorded in Today")
 
+        // A new iPhone: nothing saved, signed out, then the same account.
+        app.terminate()
+        journalSession = UUID()
+        launchSandbox(arguments: ["--local-storekit-test", "--local-account-test"])
+        tap("setup.sign-in")
+        tap("setup.sign-in.email")
+        let returningEmail = app.textFields["setup.sign-in.email.field"]
+        reveal(returningEmail)
+        returningEmail.tap()
+        returningEmail.typeText(email + "\n")
+        let returningPassword = app.secureTextFields["setup.sign-in.password.field"]
+        reveal(returningPassword)
+        returningPassword.tap()
+        returningPassword.typeText(password + "\n")
+        for _ in 0..<30 {
+            if prompt.exists { prompt.buttons["Not Now"].tap() }
+            if today.exists && today.isHittable { break }
+            try await Task.sleep(for: .seconds(1))
+        }
+        guard today.exists && today.isHittable else { return XCTFail("Signing in on a new iPhone must open the backed-up journal") }
+        if prompt.waitForExistence(timeout: 2) { prompt.buttons["Not Now"].tap() }
         openSettings()
+        let summary = element("profile.summary")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5) && summary.label.contains("1 dose logged"), "The dose must come back with the backup")
         tap("settings.account")
         let delete = app.buttons["Delete account"]
         reveal(delete)

@@ -105,7 +105,8 @@ extension JournalStore {
         return saveDose(log)
     }
 
-    @discardableResult func saveDose(_ log: DoseLog) -> Bool {
+    /// `restoring` is for Undo: the record goes back as it was, even if its vial has been mixed or finished since.
+    @discardableResult func saveDose(_ log: DoseLog, restoring: Bool = false) -> Bool {
         var item = log
         item.note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let tracked = peptide(item.peptideID) else { error = "This peptide is no longer in your protocol."; return false }
@@ -117,7 +118,7 @@ extension JournalStore {
         } else if let id = item.vialID {
             let previous = journal.protocolLogs.first { $0.id == item.id }
             let unchanged = previous?.vialID == id && previous?.dayKey == item.dayKey && previous?.peptideID == item.peptideID
-            guard vial(id) != nil, unchanged || journal.linkableVials(for: tracked, on: item.dayKey).contains(where: { $0.id == id }) else {
+            guard vial(id) != nil, restoring || unchanged || journal.linkableVials(for: tracked, on: item.dayKey).contains(where: { $0.id == id }) else {
                 error = "Choose a vial for this peptide and date, or remove the link."
                 return false
             }

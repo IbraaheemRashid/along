@@ -71,6 +71,10 @@ private struct OnboardingArchive: Codable {
         [.atomic] // macOS command-line checks do not support iOS file protection.
         #endif
     }
+    #if DEBUG
+    /// Test runs stop at any save that a backup would refuse, because that person couldn't move to a new iPhone.
+    static var checksBackups = ProcessInfo.processInfo.arguments.contains("--ui-testing")
+    #endif
     private let url: URL
     private let draftURL: URL
     private let setupURL: URL
@@ -350,6 +354,12 @@ private struct OnboardingArchive: Codable {
             var values = URLResourceValues(); values.isExcludedFromBackup = true
             try resource.setResourceValues(values)
             try data.write(to: url, options: Self.writeOptions)
+            #if DEBUG
+            if Self.checksBackups {
+                do { _ = try JournalBackup.decode(JournalBackup.make(from: value).encoded()) }
+                catch { fatalError("This journal was saved but can't be backed up: \(error)") }
+            }
+            #endif
             return true
         } catch { self.error = "Your changes couldn’t be saved on this device. Please try again before closing the app."; return false }
     }

@@ -101,8 +101,6 @@ struct OnboardingDraft: Codable, Equatable {
     }
 
     private static func validText(_ text: String, limit: Int, required: Bool = false) -> Bool {
-        text.count <= limit
-            && (!required || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            && !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t" }
+        JournalValidation.text(text, limit: limit, required: required)
     }
 }

@@ -29,6 +29,8 @@ Branch `hanzalah/app-store-polish`, from `main` at `0634c61`. Setup, the paywall
 
 **Faults in the earlier app, now fixed**
 
+- A dose linked to a sealed vial made the whole journal fail the backup check, so it could not be restored from the cloud, exported or added to by CSV import. Today links a peptide's only vial by itself, so this was easy to hit. Cloud backups saved in that state open again with this version.
+- A note or name containing a joined emoji such as 🤷‍♀️, or a joiner in Persian or Hindi, could not be saved. `JournalValidation` now refuses only control codes.
 - Logging one of two doses due together removed the other dose's reminder from the Lock Screen. A delivered reminder now stays until its own dose is answered, moved, paused or removed, or a day has passed (`DoseReminderSource.openMinutes`).
 - Two peptides from the same category shared a colour. A second one now takes the next free colour.
 - Protocol showed the next planned dose while an earlier one today still had no record.
@@ -41,20 +43,25 @@ Branch `hanzalah/app-store-polish`, from `main` at `0634c61`. Setup, the paywall
 
 `python3 scripts/check-ui.py` is new. It builds once, spreads every live UI test across four simulators, runs any failure a second time and exits with pass or fail.
 
-Results on 24 December, Xcode 27.2, iPhone 18 Pro simulators on iOS 27.2:
+Results on 25 December, Xcode 27.2, iPhone 18 Pro simulators on iOS 27.2:
 
-- `bash scripts/check.sh` passed on the final code. The web build was skipped because the `apps/web` dependencies aren't installed on this Mac.
-- `python3 scripts/check-ui.py` passed 52 of 52 tests in 9.3 minutes, with the two account tests skipped. Later changes were small: one notification's wording, two expressions on the peptide page that Xcode 26.3 couldn't compile, the delete account button, which the keyboard had covered, the Sign in row's wording, and email addresses staying on one line. The tests for those pages were repeated after each change.
-- `testAccountCheckoutBackupAndDeletion` and `testReturningAccountCanRecoverPasswordAndSignIn` passed on 25 December against the local Firebase emulators.
+- `bash scripts/check.sh` passed. The web build was skipped because the `apps/web` dependencies aren't installed on this Mac.
+- `python3 scripts/check-ui.py` passed 54 of 54 tests in 9.6 minutes. The local Firebase emulators were running, so the two account tests were included.
 - The app and widget type-check without errors in the Release configuration. No archive was made.
+
+On pull requests, `.github/workflows/ios-walkthrough.yml` builds with Xcode 26.3 and runs 17 of these tests on iOS 26.2. All 17 passed on `dcd171a`. The workflow had required `passedTests == 16` since `93d9dec`, so it could not pass. It now requires 17. Its limit is now 90 minutes, because a run without a cached build was stopped at 60 with every test already passed.
+
+Debug test runs now stop at any save that a backup would refuse (`JournalStore.checksBackups`). `testAccountCheckoutBackupAndDeletion` also signs in on a second, empty iPhone and checks that the dose comes back.
+
+**Known limit**
+
+- A cloud backup is one Firestore document, which holds at most 1 MB. That is about 2,300 doses, or just over a year at five a day. After that the backup stops updating and Profile says so. The journal allows 20,000 doses. Compressing the backup would fit about ten times more, but it changes the stored format.
 
 **Not verified here**
 
 - Live sign-in, cloud backup, purchases, restore and Universal Links. These still need the account setup described below and in `docs/accounts-and-billing-setup.md`.
 - A physical iPhone, including the widget on a real Lock Screen.
 - `docs/screenshots`, `docs/iphone-walkthrough.md` and `docs/native-components.html` still show the earlier design.
-- Xcode 26.3 on this Mac. `.github/workflows/ios-walkthrough.yml` builds with it on pull requests. This work was built here with Xcode 27.2.
-- That workflow has named 17 tests but required `passedTests == 16` since `93d9dec`, so it could not pass. It now requires 17.
 
 ## Returning accounts, 13 December 2026
 

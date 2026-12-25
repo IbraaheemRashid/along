@@ -40,7 +40,7 @@ struct VaultDetails: Codable, Hashable {
 
     var isValid: Bool {
         validPrice && [lot, source, location, certificate].allSatisfy {
-            JournalValidation.text($0, limit: Self.limit) && $0.rangeOfCharacter(from: .controlCharacters) == nil
+            JournalValidation.text($0, limit: Self.limit) && !JournalValidation.hasControlCodes($0)
         }
     }
 

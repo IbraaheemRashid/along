@@ -206,6 +206,8 @@ struct Journal: Codable, Equatable {
     }
 }
 enum JournalValidation {
+    static let nameLimit = 30
+
     static func checkIn(note: String, day: Date, now: Date = .now, calendar: Calendar = .current) -> Bool {
         text(note, limit: 500) && recordDate(day, now: now, calendar: calendar)
     }
@@ -230,7 +232,12 @@ enum JournalValidation {
     }
     static func text(_ value: String, limit: Int, required: Bool = false) -> Bool {
         value.count <= limit && (!required || !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) && $0 != "\n" && $0 != "\t" }
+            && !hasControlCodes(value, except: ["\n", "\t"])
+    }
+    /// `CharacterSet.controlCharacters` is too broad here. It also holds the joiner
+    /// inside emoji such as 🤷‍♀️ and in Persian and Hindi words.
+    static func hasControlCodes(_ value: String, except allowed: Set<Unicode.Scalar> = []) -> Bool {
+        value.unicodeScalars.contains { $0.properties.generalCategory == .control && !allowed.contains($0) }
     }
 }
 

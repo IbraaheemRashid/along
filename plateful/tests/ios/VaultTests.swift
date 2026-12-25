@@ -4,6 +4,7 @@ import Foundation
 /// no automatic deduction, and the schema 3 backup.
 @main struct VaultTests {
     @MainActor static func main() async throws {
+        JournalStore.checksBackups = true
         var checks = 0
         func expect(_ condition: Bool, _ name: String) { precondition(condition, name); checks += 1 }
         func rejects(_ name: String, _ action: () throws -> Void) {
@@ -378,8 +379,8 @@ import Foundation
         extra.vialID = linkedID
         expect(store.journal.linkableVials(for: peptide, on: today).contains { $0.id == linkedID }, "Sealed stock already on hand can be linked")
         expect(store.saveDose(extra) && store.journal.protocolLogs.last?.vialID == linkedID, "Can link a sealed vial")
-        let sealedStock = store.journal.vault
-        expect(store.journal.vault == sealedStock, "Linking a sealed vial never changes amounts")
+        let sealedCopy = try JournalBackup.decode(JournalBackup.make(from: store.journal, now: now).encoded(now: now), now: now).restoring(into: Journal(), now: now)
+        expect(sealedCopy.protocolLogs.last?.vialID == linkedID && sealedCopy.vault == store.journal.vault, "A dose linked to a sealed vial survives a backup")
         store.error = nil
         expect(store.mixVial(linkedID, bacWaterAddedML: 2, mixedKey: today, discardByKey: tomorrow), "Mix retains lot")
         expect(store.vial(linkedID)?.details?.lot == "L-1", "Batch fields are normalized")
@@ -418,6 +419,13 @@ import Foundation
         extra.status = .taken
         expect(store.saveDose(extra) && store.removeVial(linkedID) && store.journal.protocolLogs.last?.vialID == nil && store.journal.protocolLogs.last?.id == extra.id, "Deletion clears only the reference")
         _ = try JournalBackup.make(from: store.journal, now: now)
+
+        // Undo puts a removed record back as it was, even when its vial was mixed on a later day.
+        expect(store.addVials(peptideID: peptide.id, count: 1, labelAmount: 5, unit: .mg, addedKey: yesterday), "A sealed vial from yesterday")
+        var earlier = DoseLog(peptideID: peptide.id, dayKey: yesterday, takenAt: now.addingTimeInterval(-86_400), amount: 250, unit: .mcg)
+        earlier.vialID = store.journal.vault.last!.id
+        expect(store.saveDose(earlier) && store.mixVial(earlier.vialID!, bacWaterAddedML: 2, mixedKey: today, discardByKey: tomorrow), "Logged while sealed, then mixed a day later")
+        expect(store.removeDose(earlier.id) && !store.saveDose(earlier) && store.saveDose(earlier, restoring: true) && store.journal.protocolLogs.last == earlier, "Undo restores a record whose vial has been mixed since")
 
         // MARK: Sample data
         let sample = Journal.sample(now: now)

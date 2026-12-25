@@ -294,7 +294,7 @@ struct HomeView: View {
 
     private func undo(_ slot: DoseSlot) {
         guard let log = slot.log, store.removeDose(log.id) else { return }
-        store.showToast("\(slot.peptide.name) record removed") { store.saveDose(log) }
+        store.showToast("\(slot.peptide.name) record removed") { store.saveDose(log, restoring: true) }
     }
 
     private func record(_ slot: DoseSlot, as status: DoseLog.Status) {

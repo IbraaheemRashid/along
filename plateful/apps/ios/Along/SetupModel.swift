@@ -30,7 +30,7 @@ struct SetupVial: Codable, Equatable, Hashable {
     }
 
     var isValid: Bool {
-        lot.count <= VaultDetails.limit && lot.rangeOfCharacter(from: .controlCharacters) == nil
+        lot.count <= VaultDetails.limit && !JournalValidation.hasControlCodes(lot)
             && (labelAmount == nil || hasLabel)
     }
 }
@@ -796,7 +796,7 @@ struct SetupDraft: Codable, Equatable {
     // MARK: Validation
 
     static func validCompound(_ name: String) -> Bool {
-        !name.isEmpty && name.count <= compoundNameLimit && name.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        !name.isEmpty && name.count <= compoundNameLimit && !JournalValidation.hasControlCodes(name)
     }
 
     static func validReferral(_ code: String) -> Bool {
