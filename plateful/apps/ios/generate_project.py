@@ -133,7 +133,7 @@ for scope in ["project", "target"]:
                 ' PRODUCT_NAME = Along; PRODUCT_BUNDLE_IDENTIFIER = dev.along.prototype; TARGETED_DEVICE_FAMILY = "1,2";'
                 f" GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = {info_plist}; INFOPLIST_KEY_CFBundleDisplayName = Along;"
                 ' INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";'
-                " INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;"
+                " INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;"
                 " INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;"
                 " INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;"
                 ' INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";'
@@ -173,9 +173,11 @@ if has_widget:
         obj("widgetfile:" + wf.name, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "{wf.name}"; sourceTree = "<group>";')
         widget_source_builds.append(ident("widgetbuild:" + wf.name))
         widget_group_children.append(ident("widgetfile:" + wf.name))
-    if (along / "WidgetSnapshot.swift").exists():
-        obj("widgetshared:WidgetSnapshot.swift", f'isa = PBXBuildFile; fileRef = {ident("file:WidgetSnapshot.swift")};')
-        widget_source_builds.append(ident("widgetshared:WidgetSnapshot.swift"))
+    # App files the widget compiles too: the plan it reads, the log action and the drawings.
+    for name in ["WidgetSnapshot.swift", "LogDoseIntent.swift", "DaybookPalette.swift", "Postmark.swift", "VaultArt.swift"]:
+        if (along / name).exists():
+            obj("widgetshared:" + name, f'isa = PBXBuildFile; fileRef = {ident("file:" + name)};')
+            widget_source_builds.append(ident("widgetshared:" + name))
     obj("widgetinfoplist", 'isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>";')
     widget_group_children.append(ident("widgetinfoplist"))
     obj("widgetentitlements", 'isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "AlongWidget.entitlements"; sourceTree = "<group>";')

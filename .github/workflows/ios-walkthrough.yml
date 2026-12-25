@@ -12,7 +12,8 @@ permissions:
 jobs:
   walkthrough:
     runs-on: macos-15
-    timeout-minutes: 60
+    # Without a cached build this takes about 65 minutes. The Release compile alone takes 20.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode and boot an iPhone
@@ -102,7 +103,7 @@ jobs:
       - name: Check that the walkthrough ran without skips
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Along.xcresult" > "$RUNNER_TEMP/walkthrough-summary.json"
-          jq -e '.failedTests == 0 and .skippedTests == 0 and .passedTests == 16' "$RUNNER_TEMP/walkthrough-summary.json"
+          jq -e '.failedTests == 0 and .skippedTests == 0 and .passedTests == 17' "$RUNNER_TEMP/walkthrough-summary.json"
       - name: Compile the Release app with linked services
         working-directory: plateful/apps/ios
         run: |

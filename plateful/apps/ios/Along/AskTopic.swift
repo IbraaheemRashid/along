@@ -89,33 +89,38 @@ enum AskTopic: String, CaseIterable, Codable {
     func reply(in journal: Journal, at now: Date, peptideID: UUID? = nil, siteOfLastDose: Bool = false) -> String {
         let peptides = journal.protocolPeptides.filter { peptideID == nil || $0.id == peptideID }
         let logs = journal.protocolLogs.filter { peptideID == nil || $0.peptideID == peptideID }
-        let scope = peptides.first.flatMap { peptideID != nil ? $0.name : nil } ?? "all peptides"
+        let only = peptides.first.flatMap { peptideID != nil ? $0.name : nil }
+        let scope = only ?? "any peptide"
         switch self {
         case .nextScheduled:
             guard let next = ProtocolSchedule.nextDose(after: now, peptides: peptides, logs: logs) else {
-                return "Your saved schedule has no upcoming entry for \(scope) in the next 60 days. Open the Protocol tab to review it."
+                return "Your schedule has no upcoming dose for \(scope) in the next 60 days. Open the Protocol tab to review it."
             }
-            return "Next on your saved schedule: \(next.slot.peptide.name), \(next.at.formatted(date: .abbreviated, time: .shortened))."
+            return "Next on your schedule is \(next.slot.peptide.name), \(next.at.formatted(date: .abbreviated, time: .shortened))."
         case .lastLogged, .lastSite:
             let taken = logs.filter { $0.status == .taken && $0.takenAt <= now }
             let candidates = self == .lastSite && !siteOfLastDose ? taken.filter { $0.site != nil || $0.spot != nil } : taken
             guard let last = candidates.max(by: { ($0.takenAt, $0.id.uuidString) < ($1.takenAt, $1.id.uuidString) }) else {
-                return self == .lastSite ? "There’s no recorded injection site for \(scope) yet." : "There’s no dose marked taken for \(scope) yet."
+                return self == .lastSite ? "There’s no recorded injection site for \(scope) yet." : "There’s no logged dose for \(scope) yet."
             }
             let name = peptides.first { $0.id == last.peptideID }?.name ?? "a previously tracked peptide"
             let timestamp = last.takenAt.formatted(date: .abbreviated, time: .shortened)
             if self == .lastSite && last.spot == nil && last.site == nil {
                 return "There’s no site saved on that \(name) entry from \(timestamp)."
             }
-            if self == .lastSite, let site = last.spot?.shortTitle ?? last.site?.title {
-                return "Your most recent entry with a site for \(scope) was \(site), logged for \(name) on \(timestamp)."
+            if self == .lastSite, let site = last.spot?.phrase ?? last.site?.title {
+                return "Your last recorded site was \(site), for \(name) on \(timestamp)."
             }
-            return "Your most recent dose marked taken for \(scope) was \(name), logged on \(timestamp)."
+            return "Your last logged dose was \(name), on \(timestamp)."
         case .todayLog:
             let day = DayIdentity.key(for: now) ?? ""
             let today = logs.filter { $0.dayKey == day }
-            let scheduled = ProtocolSchedule.slots(on: day, peptides: peptides, logs: logs).filter { !$0.isExtra }
-            return "Today’s record for \(scope): \(today.filter { $0.status == .taken }.count) marked taken, \(today.filter { $0.status == .skipped }.count) marked skipped. \(scheduled.filter { $0.log == nil }.count) scheduled entries have no log."
+            let taken = today.filter { $0.status == .taken }.count, skipped = today.count - taken
+            let left = ProtocolSchedule.slots(on: day, peptides: peptides, logs: logs).filter { !$0.isExtra && $0.log == nil }.count
+            let of = only.map { " of \($0)" } ?? ""
+            let done = today.isEmpty ? "Nothing\(of.isEmpty ? "" : " for \(only!)") is logged today yet."
+                : "Today you’ve logged \(taken) \(taken == 1 ? "dose" : "doses")\(of) and skipped \(skipped)."
+            return "\(done) \(left == 0 ? "Nothing else is planned." : "\(left) more \(left == 1 ? "is" : "are") on your schedule.")"
         case .inventory:
             let vials = journal.vault.filter { vial in
                 peptideID == nil || peptides.contains { journal.matches(vial, peptide: $0) }
@@ -124,8 +129,13 @@ enum AskTopic: String, CaseIterable, Codable {
             let sealed = vials.filter { $0.state == .unmixed }.count
             let open = journal.bottles.filter { $0.state == .open }.count
             let unopened = journal.bottles.filter { $0.state == .unopened }.count
-            let count = mixed + sealed
-            return "On hand for \(scope) · \(count) vial \(count == 1 ? "record" : "records") (\(mixed) mixed, \(sealed) unmixed). BAC water overall · \(open) open, \(unopened) unopened. Used-up items are excluded."
+            let count = mixed + sealed, water = open + unopened
+            guard count + water > 0 else { return "There are no vials or BAC water bottles on hand in your Vault." }
+            let stock = count == 0 ? "You have no \(only.map { "\($0) " } ?? "")vials on hand."
+                : "You have \(count) \(only.map { "\($0) " } ?? "")\(count == 1 ? "vial" : "vials") on hand: \(mixed) mixed, \(sealed) unmixed."
+            let bottles = water == 0 ? "There’s no BAC water on hand."
+                : "BAC water: \(open) open, \(unopened) unopened."
+            return "\(stock) \(bottles) Used-up items aren’t counted."
         case .logHelp: return "Open Today and find the scheduled entry. Tap Log dose to mark it taken, or tap the row to record the time, site and a note, or to skip it. Use Log an extra dose for an entry outside the saved schedule."
         case .historyHelp: return "Open Progress → History, choose the date, then tap the entry you want to review or edit."
         case .sitesHelp: return "Open Progress → Sites to see the spots you’ve recorded. You can add a site when you open a dose entry."
@@ -133,7 +143,7 @@ enum AskTopic: String, CaseIterable, Codable {
         case .vaultHelp: return "Open Vault and use the add button to record a vial or BAC water bottle. You update each container yourself. Logging a dose leaves the inventory as you entered it."
         case .scheduleHelp: return "Open the Protocol tab and choose a peptide to edit the days and times you want to track. Save the schedule to see it on Today."
         case .notes: return "Open Progress → Notes to write or find a note. To attach a note to a particular dose, open that entry from Today or History."
-        case .backup: return "Open your profile on Today, then choose Backup & restore for a journal backup. Choose Export readable summary there if you want a copy to share."
+        case .backup: return "Open your profile on Today and choose Backup & restore to save or bring back your journal. Export a report makes a PDF or CSV you can share."
         case .peptideDefinition: return "A peptide is a molecule made of amino acids linked together. Amino acids are also the building blocks of proteins."
         case .urgent: return "If you’re having trouble breathing, chest pain, throat swelling, or feel like you might pass out, call your local emergency number immediately."
         case .medical: return "A pharmacist or prescriber can help with doses, mixing, symptoms and treatment decisions. I can look up what you recorded or show you where to edit your tracker."

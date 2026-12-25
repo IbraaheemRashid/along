@@ -14,14 +14,14 @@ extension EnvironmentValues {
 enum Theme {
     static let paper = Daybook.paper
     static let card = Daybook.surface
-    static let softAccent = Daybook.sage
-    static let softApricot = Daybook.sage
+    static let softAccent = Daybook.tint
+    static let softApricot = Daybook.tint
     static let plum = Daybook.cobalt
     static let accent = Daybook.cobalt
     static let sage = Daybook.sage
     static let gold = Daybook.cobalt
     static let peach = Daybook.cobalt
-    static let lilac = Daybook.sage
+    static let lilac = Daybook.tint
     static let ink = Daybook.ink
     static let secondaryInk = Daybook.muted
     static let line = Daybook.edge
@@ -58,7 +58,7 @@ struct Pill: View {
 struct DemoBadge: View {
     @Environment(JournalStore.self) private var store
     var body: some View {
-        Text(store.journal.hasSampleData ? "SAMPLE JOURNEY" : store.journal.isDesignPreview == true ? "DESIGN PREVIEW" : "ON THIS DEVICE")
+        Text.caps(store.journal.hasSampleData ? "Sample journey" : store.journal.isDesignPreview == true ? "Design preview" : "On this device")
             .font(.system(size: 9, weight: .bold)).tracking(1.1)
             .padding(.horizontal, 9).padding(.vertical, 6).foregroundStyle(Theme.accent)
             .background(Theme.lilac.opacity(0.35), in: Capsule())

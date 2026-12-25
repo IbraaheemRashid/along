@@ -4,11 +4,11 @@ import SwiftUI
 struct DoseSheet: View {
     enum Mode: Identifiable {
         case slot(DoseSlot)
-        case extra(dayKey: String)
+        case extra(dayKey: String, peptideID: UUID? = nil)
         var id: String {
             switch self {
             case .slot(let slot): slot.id
-            case .extra(let day): "extra|\(day)"
+            case .extra(let day, let peptide): "extra|\(day)|\(peptide?.uuidString ?? "")"
             }
         }
     }
@@ -34,7 +34,9 @@ struct DoseSheet: View {
     @State private var showNote = false
     @State private var focusNoteOnAppear = false
     @State private var baseline: Draft?
-    @FocusState private var focused: Bool
+    @FocusState private var focus: Field?
+    @ScaledMetric(relativeTo: .footnote) private var tileWidth: CGFloat = 108
+    private enum Field { case amount, note }
 
     /// What the sheet opened with, to tell whether a swipe would lose edits.
     private struct Draft: Equatable {
@@ -82,80 +84,68 @@ struct DoseSheet: View {
     }
     private var canSave: Bool { peptide != nil && amountIsValid && note.count <= DoseLog.noteLimit }
 
-    private var modeEyebrow: String {
-        if existing != nil { return "Edit saved entry" }
-        if isExtraMode { return "Log an extra dose" }
-        return "Log a dose"
+    private var title: String {
+        if existing != nil { return "Edit entry" }
+        return isExtraMode ? "Extra dose" : "Log a dose"
     }
-
     private var primaryTitle: String {
+        if peptide == nil { return "Choose a peptide" }
+        if !amountIsValid { return "Check the amount" }
         if existing != nil { return "Save changes" }
         return status == .taken ? "Log dose" : "Mark as skipped"
     }
-
-    private var primarySymbol: String {
-        if existing != nil { return "checkmark" }
-        return status == .taken ? "checkmark" : "forward"
+    private var entryDay: String {
+        if let slot, !slot.isExtra { return slot.dayKey }
+        return DayIdentity.key(for: takenAt) ?? store.todayKey
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Rectangle()
-                .fill(Daybook.edge)
-                .frame(height: 0.6)
+            AlongSheetHeader(title: title, closeID: "dose.close") { dismiss() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if existing != nil { editScopeBanner }
-                    if slot == nil { peptideCard }
-                    if slot?.isExtra == false { statusChoice }
+                VStack(alignment: .leading, spacing: 22) {
+                    if slot == nil && store.journal.protocolPeptides.count > 1 { peptideChoice }
+                    if let peptide { identity(peptide) }
+                    if slot?.isExtra == false {
+                        AlongChoice(options: [
+                            (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
+                            (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
+                        ], selection: $status)
+                    }
                     if status == .taken {
+                        amountCard
+                        detailsCard
                         vialPicker
-                        amountAndTimeCard
-                        siteCard
+                    } else {
+                        Text("It stays in your history as skipped, without an amount.")
+                            .font(.subheadline).foregroundStyle(Daybook.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     noteSection
                     if existing != nil {
-                        Button(role: .destructive) { confirmDelete = true } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "trash")
-                                    .font(.subheadline.weight(.semibold))
-                                Text("Delete this record")
-                                    .font(.system(.body, weight: .medium))
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Daybook.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Daybook.edge, lineWidth: 0.6))
+                        VStack(spacing: 10) {
+                            Button("Delete this record", role: .destructive) { confirmDelete = true }
+                                .font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+                                .accessibilityIdentifier("dose.delete")
+                                .confirmationDialog("Delete this dose record?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                                    Button("Delete", role: .destructive) { if let existing, store.removeDose(existing.id) { dismiss() } }
+                                } message: { Text("This removes it from your history. It can’t be undone.") }
+                            Text("Changes here never affect your schedule.").font(.footnote).foregroundStyle(Daybook.muted)
                         }
-                        .buttonStyle(SetupPressStyle())
-                        .accessibilityIdentifier("dose.delete")
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
+                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 20)
+                .frame(maxWidth: 640).frame(maxWidth: .infinity)
                 .animation(reduceMotion ? nil : DaybookMotion.out(0.18), value: status)
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(Daybook.edge)
-                    .frame(height: 0.6)
-                SetupPrimaryButton(
-                    title: primaryTitle,
-                    symbol: primarySymbol,
-                    enabled: canSave,
-                    identifier: "dose.save",
-                    action: save
-                )
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                SetupPrimaryButton(title: primaryTitle, symbol: status == .taken ? "checkmark" : nil, enabled: canSave,
+                                   identifier: "dose.save", action: save)
+                    .alongActionBar()
             }
-            .background(Daybook.paper)
         }
-        .alongKeyboardDismiss()
         .alongSheet(detents: [.large])
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sensoryFeedback(.success, trigger: saveFeedback)
@@ -169,6 +159,7 @@ struct DoseSheet: View {
         .fullScreenCover(isPresented: $showSitePicker) {
             InjectionSitePicker(
                 peptideName: peptide?.name ?? "Dose",
+                peptideColor: peptide?.displayColor,
                 heat: spotHeat,
                 lastSpot: lastSiteLog?.spot,
                 initial: spot,
@@ -180,98 +171,16 @@ struct DoseSheet: View {
                 onCancel: { showSitePicker = false }
             )
         }
-        .confirmationDialog("Delete this dose record?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let existing, store.removeDose(existing.id) { dismiss() } }
-        } message: { Text("This removes it from your history. It can’t be undone.") }
     }
 
-    private var header: some View {
-        VStack(spacing: 0) {
-            DaybookSheetHeader(title: modeEyebrow, cancelIdentifier: "dose.close") { dismiss() }
-            HStack(alignment: .center, spacing: 12) {
-                if let peptide {
-                    PeptideBadge(name: peptide.name, color: peptide.displayColor, size: 40)
-                } else {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Daybook.cobalt)
-                        .frame(width: 40, height: 40)
-                        .background(Daybook.sage, in: Circle())
-                        .accessibilityHidden(true)
-                }
+    // MARK: Which dose
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(peptide?.name ?? (isExtraMode ? "Choose a peptide" : "Log a dose"))
-                        .font(.system(.title3, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundStyle(Daybook.ink)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(subtitle)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(Daybook.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 4)
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
-        }
-    }
-
-    private var subtitle: String {
-        switch mode {
-        case .extra(let dayKey):
-            let day = DayIdentity.formatted(key: dayKey, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-            return "Unscheduled · \(day)"
-        case .slot(let slot):
-            let day = DayIdentity.formatted(key: slot.dayKey, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-            if let time = slot.time { return "Scheduled \(day), \(time.text)" }
-            return "Extra dose · \(day)"
-        }
-    }
-
-    /// Distinguishes editing a saved history record from modifying recurring future schedules.
-    private var editScopeBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Daybook.ink)
-                .accessibilityHidden(true)
-            Text("Changes this entry only, not your schedule.")
-                .font(.caption)
-                .foregroundStyle(Daybook.ink.opacity(0.82))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.sage, raised: false, radius: 16)
-    }
-
-    private func cardLabel(_ text: String, trailing: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(text)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Daybook.ink)
-            Spacer(minLength: 8)
-            if let trailing {
-                Text(trailing)
-                    .font(.caption)
-                    .foregroundStyle(Daybook.muted)
-            }
-        }
-    }
-
-    private var peptideCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            cardLabel("Peptide")
-            SetupFlowLayout {
+    private var peptideChoice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AppSectionTitle(title: "Which peptide?")
+            SetupFlowLayout(spacing: 8) {
                 ForEach(store.journal.protocolPeptides) { item in
-                    SetupChip(title: item.name, selected: peptideID == item.id, dot: item.displayColor.color, identifier: "dose.peptide.\(item.name)") {
+                    AlongChip(title: item.name, selected: peptideID == item.id, dot: item.displayColor, identifier: "dose.peptide.\(item.name)") {
                         if peptideID != item.id { vialID = nil }
                         peptideID = item.id
                         amountText = item.amount.map(Self.format) ?? ""
@@ -282,290 +191,203 @@ struct DoseSheet: View {
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
-    private var statusChoice: some View {
-        AlongChoice(
-            options: [
-                (value: DoseLog.Status.taken, title: "Taken", identifier: "dose.status.taken"),
-                (value: .skipped, title: "Skipped", identifier: "dose.status.skipped"),
-            ],
-            selection: $status
-        )
+    private func identity(_ peptide: TrackedPeptide) -> some View {
+        HStack(spacing: 14) {
+            PeptideBadge(name: peptide.name, color: peptide.displayColor, size: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(peptide.name).font(.title2.weight(.bold)).tracking(-0.3).foregroundStyle(Daybook.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(.subheadline).monospacedDigit().foregroundStyle(Daybook.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
     }
 
-    private var amountAndTimeCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                cardLabel("Amount", trailing: peptide?.amount == nil ? "Optional" : nil)
-                let amountLayout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
-                    : AnyLayout(HStackLayout(spacing: 10))
-                amountLayout {
-                    TextField("Amount", text: $amountText)
-                        .keyboardType(.decimalPad)
-                        .focused($focused)
-                        .font(.system(size: 22, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Daybook.ink)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 54)
-                        .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(amountIsValid ? Daybook.edge : Color.red.opacity(0.65), lineWidth: amountIsValid ? 0.8 : 1.5)
-                        )
-                        .accessibilityIdentifier("dose.amount")
-                    Menu {
-                        Picker("Unit", selection: $unit) { ForEach(DoseUnit.allCases) { Text($0.title).tag($0) } }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(unit.title)
-                                .font(.system(.body, weight: .semibold))
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Daybook.muted)
-                        }
-                        .foregroundStyle(Daybook.ink)
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil, minHeight: 54, alignment: .leading)
-                        .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Daybook.edge, lineWidth: 0.8)
-                        )
-                    }
-                    .accessibilityIdentifier("dose.unit")
-                }
-                Text(existing != nil || entryDay != store.todayKey ? "Enter only what you recorded for this dose." : peptide?.amount == nil ? "Along never suggests a dose." : "From your protocol. Change it if this dose differed.")
-                    .font(.caption)
-                    .foregroundStyle(Daybook.muted)
+    private var subtitle: String {
+        func day(_ key: String) -> String {
+            key == store.todayKey ? "today" : DayIdentity.formatted(key: key, rawDate: .now, style: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        }
+        switch mode {
+        case .extra(let key, _):
+            return "Outside your schedule, \(day(key))"
+        case .slot(let slot):
+            guard let time = slot.time else { return "Extra dose, \(day(slot.dayKey))" }
+            return "Scheduled \(day(slot.dayKey)) at \(time.text)"
+        }
+    }
+
+    // MARK: Amount, time and site
+
+    private var amountCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AppSectionTitle(title: "Amount", trailing: peptide?.amount == nil ? "Optional" : nil)
+            VStack(alignment: .leading, spacing: 6) {
+                AmountRow(placeholder: "Amount", text: $amountText, unit: $unit, isValid: amountIsValid, fieldID: "dose.amount", unitID: "dose.unit")
+                    .focused($focus, equals: .amount)
+                Text(amountHint).font(.footnote).foregroundStyle(Daybook.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            Rectangle()
-                .fill(Daybook.edge)
-                .frame(height: 0.6)
-
-            let timeLayout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-            timeLayout {
-                Text("Time taken")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.ink)
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Spacer(minLength: 8)
-                }
-                if let scheduledSlot = slot, !scheduledSlot.isExtra {
-                    let range = scheduledTimeRange(for: scheduledSlot.dayKey)
-                    DatePicker(
-                        "Time taken",
-                        selection: anchoredTakenAtBinding(for: scheduledSlot.dayKey, range: range),
-                        in: range,
-                        displayedComponents: .hourAndMinute
-                    )
-                    .labelsHidden()
-                    .tint(Daybook.cobalt)
-                    .accessibilityIdentifier("dose.time")
-                } else {
-                    DatePicker("Time taken", selection: $takenAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden()
-                        .tint(Daybook.cobalt)
-                        .accessibilityIdentifier("dose.time")
-                }
-            }
+            .padding(16).daybookCard()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
-    private var entryDay: String {
-        if let slot, !slot.isExtra { return slot.dayKey }
-        return DayIdentity.key(for: takenAt) ?? store.todayKey
+    private var amountHint: String {
+        if existing != nil || entryDay != store.todayKey { return "Enter only what you recorded for this dose." }
+        return peptide?.amount == nil ? "Enter what you took. Along never suggests a dose." : "Your usual amount. Change it if this dose was different."
     }
+
+    private var detailsCard: some View {
+        let hasSite = spot != nil || site != nil
+        let last = lastSiteLog?.spot?.shortTitle ?? lastSiteLog?.site?.shortTitle
+        return VStack(spacing: 0) {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                detailLabel("Time", symbol: "clock.fill")
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                timePicker.labelsHidden().tint(Daybook.cobalt).accessibilityIdentifier("dose.time")
+            }
+            .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            Divider().overlay(Daybook.edge)
+            Button { showSitePicker = true } label: {
+                layout {
+                    detailLabel("Site", symbol: "figure.stand")
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
+                        Text(spot?.shortTitle ?? site?.title ?? "Choose on the body")
+                            .font(.body.weight(.semibold)).foregroundStyle(hasSite ? Daybook.ink : Daybook.cobalt)
+                        if let last, !hasSite { Text("Last: \(last)").font(.footnote).foregroundStyle(Daybook.muted) }
+                    }
+                    .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Daybook.muted.opacity(0.7))
+                        .accessibilityHidden(true)
+                }
+                .padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SetupPressStyle())
+            .accessibilityLabel("Injection site")
+            .accessibilityValue(spot?.title ?? site?.title ?? "None")
+            .accessibilityHint(last.map { "Last site: \($0)" } ?? "Optional")
+            .accessibilityIdentifier("dose.site.choose")
+        }
+        .padding(.horizontal, 16).daybookCard()
+    }
+
+    private func detailLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                .iconFrame(34).background(Daybook.tint, in: Circle())
+                .accessibilityHidden(true)
+            Text(title).font(.body.weight(.medium)).foregroundStyle(Daybook.ink)
+        }
+    }
+
+    @ViewBuilder private var timePicker: some View {
+        if let slot, !slot.isExtra {
+            let range = scheduledTimeRange(for: slot.dayKey)
+            DatePicker("Time taken", selection: anchoredTakenAtBinding(for: slot.dayKey, range: range), in: range, displayedComponents: .hourAndMinute)
+        } else {
+            DatePicker("Time taken", selection: $takenAt, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+        }
+    }
+
+    // MARK: Vial
 
     @ViewBuilder private var vialPicker: some View {
         if let peptide {
             let choices = store.journal.linkableVials(for: peptide, on: entryDay)
             let linked = vialID.flatMap(store.vial)
-            if !choices.isEmpty || linked != nil {
+            // A saved link stays visible even if that vial can't be chosen for this day any more.
+            let stacks = VialStack.group(choices + [linked].compactMap { $0 }.filter { saved in !choices.contains { $0.id == saved.id } })
+            if !stacks.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("Which vial?")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Daybook.ink)
-                        Spacer(minLength: 4)
-                        Text("Amounts stay as you entered them")
-                            .font(.caption)
-                            .foregroundStyle(Daybook.muted)
-                    }
-                    SetupFlowLayout(spacing: 8) {
-                        vialChip(title: "Skip", detail: nil, selected: vialID == nil, identifier: "dose.vial.none") {
-                            vialID = nil
-                        }
-                        if let linked, !choices.contains(where: { $0.id == linked.id }) {
-                            vialChip(title: linked.chipTitle, detail: "Saved link", selected: vialID == linked.id,
-                                     identifier: "dose.vial.\(linked.id.uuidString)") {
-                                vialID = linked.id
+                    AppSectionTitle(title: "From which vial?", trailing: "Optional")
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(stacks) { stack in
+                                let selected = stack.vials.contains { $0.id == vialID }
+                                Button { if !selected { vialID = stack.vial.id } } label: { VialTile(vial: stack.vial, count: stack.count, selected: selected) }
+                                    .buttonStyle(SetupPressStyle())
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                    .accessibilityIdentifier("dose.vial.\(stack.vial.id.uuidString)")
                             }
+                            Button { vialID = nil } label: { noVialTile }
+                                .buttonStyle(SetupPressStyle())
+                                .accessibilityAddTraits(vialID == nil ? .isSelected : [])
+                                .accessibilityIdentifier("dose.vial.none")
                         }
-                        ForEach(choices) { vial in
-                            vialChip(title: vial.chipTitle,
-                                     detail: vial.state == .finished ? "Used up" : (vial.state == .unmixed ? "Still sealed" : nil),
-                                     selected: vialID == vial.id,
-                                     identifier: "dose.vial.\(vial.id.uuidString)") {
-                                vialID = vial.id
-                            }
-                        }
+                        .padding(.horizontal, 20)
                     }
+                    .scrollIndicators(.hidden).scrollClipDisabled()
+                    .padding(.horizontal, -20)
+                    .sensoryFeedback(.selection, trigger: vialID)
+                    Text("A link for your records. The amount left in Vault stays as you entered it.")
+                        .font(.footnote).foregroundStyle(Daybook.muted).padding(.horizontal, 4)
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("dose.vial")
                 .onAppear {
-                    if vialID == nil, existing == nil, choices.count == 1 {
-                        vialID = choices[0].id
-                    }
+                    if vialID == nil, existing == nil { vialID = store.journal.obviousVial(for: peptide, on: entryDay)?.id }
                 }
             }
         }
     }
 
-    private func vialChip(title: String, detail: String?, selected: Bool, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(selected ? Daybook.onCobalt : Daybook.ink)
-                if let detail {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(selected ? Daybook.onCobalt.opacity(0.8) : Daybook.muted)
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(minHeight: 44, alignment: .leading)
-            .background(selected ? Daybook.cobalt : Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Daybook.edge, lineWidth: selected ? 0 : 0.8))
+    private var noVialTile: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(spacing: 8) {
+            Image(systemName: "circle.slash").font(.title2.weight(.medium)).foregroundStyle(Daybook.muted).frame(height: 76)
+            Text("Not linked").font(.footnote.weight(.bold)).foregroundStyle(Daybook.ink).multilineTextAlignment(.center)
         }
-        .buttonStyle(SetupPressStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
+        .padding(.horizontal, 10).padding(.vertical, 14)
+        .frame(width: min(max(tileWidth, 108), 200)).frame(minHeight: 152, alignment: .top)
+        .background(Daybook.surface.opacity(0.55), in: shape)
+        .overlay(shape.strokeBorder(vialID == nil ? Daybook.action : Daybook.edge, lineWidth: vialID == nil ? 2.5 : 0.8))
+        .contentShape(shape)
     }
 
-    private var siteCard: some View {
-        let hasChoice = spot != nil || site != nil
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Injection site")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.ink)
-                Spacer(minLength: 4)
-                if let last = lastSiteLog?.spot?.shortTitle ?? lastSiteLog?.site?.shortTitle {
-                    Text("Last: \(last)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Daybook.ink.opacity(0.8))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(Daybook.sage, in: Capsule())
-                }
-            }
-            Button { showSitePicker = true } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: hasChoice ? "mappin.and.ellipse" : "figure.stand")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(hasChoice ? Daybook.cobalt : Daybook.ink)
-                        .frame(width: 40, height: 40)
-                        .background(hasChoice ? Daybook.cobalt.opacity(0.12) : Daybook.surface, in: Circle())
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(spot?.title ?? site?.title ?? "Choose on the body")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Daybook.ink)
-                        Text(hasChoice ? "Tap to change" : "Optional · Along never picks a site")
-                            .font(.caption)
-                            .foregroundStyle(Daybook.muted)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Daybook.muted)
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(Daybook.ink)
-                .padding(12)
-                .frame(minHeight: 56)
-                .background(hasChoice ? Daybook.sage : Daybook.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Daybook.edge, lineWidth: 0.8)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(SetupPressStyle())
-            .accessibilityValue(spot?.title ?? site?.title ?? "None")
-            .accessibilityIdentifier("dose.site.choose")
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
-    }
+    // MARK: Note
 
     @ViewBuilder private var noteSection: some View {
         if showNote {
-            noteCard
+            VStack(alignment: .leading, spacing: 10) {
+                AppSectionTitle(title: "Note", trailing: note.count > DoseLog.noteLimit - 50 ? "\(note.count)/\(DoseLog.noteLimit)" : nil)
+                TextField("Anything worth remembering?", text: $note, axis: .vertical)
+                    .lineLimit(3...6)
+                    .focused($focus, equals: .note)
+                    .padding(16)
+                    .daybookCard(raised: false)
+                    .overlay {
+                        if note.count > DoseLog.noteLimit {
+                            RoundedRectangle(cornerRadius: DaybookChrome.card, style: .continuous).strokeBorder(Color.red.opacity(0.65), lineWidth: 1.5)
+                        }
+                    }
+                    .accessibilityIdentifier("dose.note")
+                    .onAppear {
+                        guard focusNoteOnAppear else { return }
+                        focusNoteOnAppear = false
+                        focus = .note
+                    }
+            }
         } else {
             // Shares the field's identifier: this is the note control while folded.
             Button {
                 focusNoteOnAppear = true
                 showNote = true
             } label: {
-                Label("Add note", systemImage: "square.and.pencil")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Daybook.cobalt)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                Label("Add a note", systemImage: "square.and.pencil")
+                    .font(.body.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Daybook.tint, in: Capsule())
+                    .contentShape(Capsule())
             }
             .buttonStyle(SetupPressStyle())
             .accessibilityIdentifier("dose.note")
         }
-    }
-
-    private var noteCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            cardLabel("Note", trailing: note.count > DoseLog.noteLimit - 50 ? nil : "Optional")
-            TextField("How are you feeling? Anything worth remembering?", text: $note, axis: .vertical)
-                .lineLimit(3...6)
-                .focused($focused)
-                .padding(14)
-                .background(Daybook.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(note.count > DoseLog.noteLimit ? Color.red.opacity(0.65) : Daybook.edge, lineWidth: 0.8)
-                )
-                .accessibilityIdentifier("dose.note")
-                .onAppear {
-                    guard focusNoteOnAppear else { return }
-                    focusNoteOnAppear = false
-                    focused = true
-                }
-            if note.count > DoseLog.noteLimit - 50 {
-                Text("\(note.count)/\(DoseLog.noteLimit)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(note.count > DoseLog.noteLimit ? .red : Daybook.muted)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .daybookCard(fill: Daybook.surface, raised: false, radius: 20)
     }
 
     private static func format(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) }
@@ -615,9 +437,9 @@ struct DoseSheet: View {
                 let scheduled = slot.time?.date(on: slot.dayKey) ?? .now
                 takenAt = slot.dayKey == store.todayKey ? .now : min(scheduled, .now)
             }
-        case .extra(let day):
+        case .extra(let day, let chosen):
             let choices = store.journal.protocolPeptides
-            let onlyPeptide = choices.count == 1 ? choices.first : nil
+            let onlyPeptide = choices.first { $0.id == chosen } ?? (choices.count == 1 ? choices.first : nil)
             peptideID = onlyPeptide?.id
             amountText = day == store.todayKey ? onlyPeptide?.amount.map(Self.format) ?? "" : ""
             unit = onlyPeptide?.unit ?? .mg

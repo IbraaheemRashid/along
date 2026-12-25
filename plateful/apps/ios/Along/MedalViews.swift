@@ -46,7 +46,7 @@ private struct MedalSummary: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(collection.isSample ? "SAMPLE MEDALS" : "MEDALS")
+                    Text.caps(collection.isSample ? "Sample medals" : "Medals")
                         .font(.caption2.bold()).tracking(1)
                     Spacer(minLength: 4)
                     Text("\(collection.earned.count) of \(collection.items.count)")
@@ -67,7 +67,7 @@ private struct MedalSummary: View {
         }
         .multilineTextAlignment(.leading)
         .padding(16)
-        .daybookCard(fill: Daybook.sage)
+        .daybookCard(fill: Daybook.tint)
         .accessibilityElement(children: .combine)
     }
 }
@@ -120,8 +120,6 @@ struct MedalCollectionView: View {
                 }
                 Text("Journal days include check-ins, notes and doses marked taken or skipped. Each day counts once. Breaks never reset progress. Medals reflect your saved entries.")
                     .font(.footnote).foregroundStyle(Daybook.muted)
-                ProtocolAdherenceCard(adherence: ProtocolAdherence(peptides: store.journal.protocolPeptides,
-                                                                  logs: store.journal.protocolLogs, todayKey: store.todayKey))
             }
             .padding(20)
         }
@@ -178,7 +176,7 @@ struct MedalDetail: View {
                             Label(pinned ? "Unpin from Today" : "Pin to Today", systemImage: pinned ? "pin.slash" : "pin.fill")
                                 .font(.headline).foregroundStyle(Daybook.onCobalt)
                                 .padding(.horizontal, 20).frame(minHeight: 46)
-                                .background(Daybook.cobalt, in: Capsule())
+                                .background(Daybook.action, in: Capsule())
                         }
                         .buttonStyle(SetupPressStyle())
                         .accessibilityIdentifier("medals.pin")
@@ -220,7 +218,7 @@ struct MedalCelebration: View {
                     .animation(.spring(duration: 0.6, bounce: 0.38), value: revealed)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title.uppercased()).tracking(1).font(.caption.bold()).foregroundStyle(Daybook.cobalt)
+                Text.caps(title).tracking(1).font(.caption.bold()).foregroundStyle(Daybook.cobalt)
                 Text(names).font(.headline).foregroundStyle(Daybook.ink)
             }
         }

@@ -195,7 +195,7 @@ struct JournalBackup: Codable, Equatable {
             JournalValidation.text(value, limit: limit, required: required)
         }
         guard validDate(exportedAt), exportedAt <= now.addingTimeInterval(300), validDate(content.startDate),
-              validText(content.name, limit: 30), validText(content.companionName, limit: 24),
+              validText(content.name, limit: JournalValidation.nameLimit), validText(content.companionName, limit: 24),
               content.unlockedAccessories.contains(.leaf), content.unlockedAccessories.contains(content.accessory),
               content.checkIns.count <= Self.maximumRecords, content.weights.count <= Self.maximumRecords,
               content.milestones.count <= Self.maximumRecords, (content.routineDays?.count ?? 0) <= Self.maximumRecords else { throw Failure.invalidArchive }
@@ -259,8 +259,9 @@ struct JournalBackup: Codable, Equatable {
         for vial in vials {
             guard unique(vial.id), vial.isValid(now: now), vial.remainingUpdatedAt.map(validDate) ?? true else { throw Failure.invalidArchive }
         }
-        let mixedIDs = Set(vials.filter { $0.mixedKey != nil }.map(\.id))
-        guard doseLogs.allSatisfy({ $0.vialID.map(mixedIDs.contains) ?? true }) else { throw Failure.invalidArchive }
+        // Sealed vials count: a dose can be linked to any vial that was on hand that day.
+        let vialIDs = Set(vials.map(\.id))
+        guard doseLogs.allSatisfy({ $0.vialID.map(vialIDs.contains) ?? true }) else { throw Failure.invalidArchive }
         for bottle in bottles {
             guard unique(bottle.id), bottle.isValid(now: now), bottle.remainingUpdatedAt.map(validDate) ?? true else { throw Failure.invalidArchive }
         }

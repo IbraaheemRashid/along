@@ -57,10 +57,16 @@ extension JournalStore {
                 answers[log.peptideID, default: [:]][log.dayKey, default: []].insert(time.minutes)
             }
         }
+        // Last night's reminder may still be on the Lock Screen, or snoozed past midnight.
+        let recent = [ProtocolSchedule.key(day, adding: -1), day].compactMap { $0 }
+        let open = recent.flatMap { slots(on: $0) }.filter { !$0.isExtra && $0.log == nil }
         return journal.protocolPeptides.compactMap { peptide in
             guard var source = peptide.reminderSource else { return nil }
             source.id = "\(reminderProfile)_\(source.id)"
             source.answeredMinutes = answers[peptide.id] ?? [:]
+            for slot in open where slot.peptide.id == peptide.id {
+                if let time = slot.time { source.openMinutes[slot.dayKey, default: []].insert(time.minutes) }
+            }
             return source
         }
     }

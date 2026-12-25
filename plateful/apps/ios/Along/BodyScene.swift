@@ -79,9 +79,116 @@ enum BodyAsset {
                                                  dataOffset: 0, dataStride: 12)
             let element = SCNGeometryElement(data: indices, primitiveType: .triangles,
                                              primitiveCount: Int(indexCount) / 3, bytesPerIndex: 4)
+            guard name == "body" else { continue }      // areas are painted on, see BodyZone
             meshes[name] = SCNGeometry(sources: [positionSource, normalSource], elements: [element])
         }
         return offset == data.count ? meshes : nil
+    }
+}
+
+/// The tappable shapes on the body, in metres, matching tools/body-model/body3d.py.
+/// They are painted in the skin's shader, so their edges stay smooth at any zoom.
+struct BodyZone {
+    enum Shape {
+        case ellipsoid(center: SIMD3<Float>, radii: SIMD3<Float>)
+        /// One quarter of the ring around the navel.
+        case quadrant(x: Float, y: Float)
+    }
+    let area: String
+    /// Spot ids in this zone start with this.
+    let prefix: String
+    let shape: Shape
+
+    static let navel = SIMD2<Float>(0, 1.085)
+    static let ring = SIMD2<Float>(0.105, 0.095)
+
+    static let all: [BodyZone] = {
+        let sided: [(String, SIMD3<Float>, SIMD3<Float>)] = [
+            ("delt", [0.22, 1.32, -0.012], [0.04, 0.05, 0.075]),
+            ("tricep", [0.238, 1.19, -0.058], [0.045, 0.075, 0.035]),
+            ("flank", [0.135, 1.06, -0.02], [0.04, 0.045, 0.06]),
+            ("ventroglute", [0.165, 0.925, 0.012], [0.038, 0.048, 0.05]),
+            ("dorsoglute", [0.095, 0.975, -0.13], [0.055, 0.04, 0.05]),
+            ("thigh", [0.15, 0.68, 0.05], [0.04, 0.1, 0.06])
+        ]
+        var zones: [BodyZone] = []
+        for (side, sign) in [("left", Float(1)), ("right", Float(-1))] {
+            for (region, center, radii) in sided {
+                zones.append(BodyZone(area: "\(region).\(side)", prefix: "\(region).\(side).",
+                                      shape: .ellipsoid(center: SIMD3(center.x * sign, center.y, center.z), radii: radii)))
+            }
+        }
+        for (vertical, y) in [("upper", Float(1)), ("lower", Float(-1))] {
+            for (side, x) in [("left", Float(1)), ("right", Float(-1))] {
+                zones.append(BodyZone(area: "abdomen", prefix: "abdomen.\(side).\(vertical).", shape: .quadrant(x: x, y: y)))
+            }
+        }
+        return zones
+    }()
+
+    /// Below 1 is inside the shape.
+    func distance(to p: SIMD3<Float>) -> Float {
+        switch shape {
+        case .ellipsoid(let center, let radii): return simd_length((p - center) / radii)
+        case .quadrant(let x, let y):
+            let d = SIMD2(p.x, p.y) - Self.navel
+            guard p.z > 0.02, d.x * x >= 0, d.y * y >= 0 else { return .infinity }
+            return simd_length(d / Self.ring)
+        }
+    }
+
+    /// Paints every zone: pale when unused, deeper cobalt with more logs, and a thin white edge.
+    static func shader() -> String {
+        func f(_ value: Float) -> String { String(format: "%.4f", value) }
+        func value(_ name: String, _ index: Int) -> String { "\(name)\(index / 4).\(["x", "y", "z", "w"][index % 4])" }
+        var arguments = "", body = ""
+        for group in 0..<4 { arguments += "float4 heat\(group);\nfloat4 glow\(group);\n" }
+        for (index, zone) in all.enumerated() {
+            let heat = value("heat", index), glow = value("glow", index)
+            switch zone.shape {
+            case .ellipsoid(let c, let r):
+                body += """
+                m = length((p - float3(\(f(c.x)), \(f(c.y)), \(f(c.z)))) / float3(\(f(r.x)), \(f(r.y)), \(f(r.z))));
+                w = clamp(fwidth(m), 0.0005, 0.2);
+                inside = 1.0 - smoothstep(1.0 - w, 1.0 + w, m);
+                rim = smoothstep(0.93 - w, 0.93 + w, m);
+                tone = mix(mix(pale, strong, \(heat)), edge, rim);
+                skin = mix(skin, tone, inside * \(glow));
+
+                """
+            case .quadrant(let x, let y):
+                body += """
+                inside = ring * step(0.0, d.x * \(f(x))) * step(0.0, d.y * \(f(y)));
+                tone = mix(mix(pale, strong, \(heat)), edge, ringRim);
+                skin = mix(skin, tone, inside * \(glow));
+
+                """
+            }
+        }
+        return """
+        #pragma arguments
+        \(arguments)
+        #pragma body
+        float3 p = (scn_node.inverseModelViewTransform * float4(_surface.position, 1.0)).xyz;
+        float3 facing = (scn_node.inverseModelViewTransform * float4(_surface.normal, 0.0)).xyz;
+        float3 skin = _surface.diffuse.rgb;
+        float3 pale = float3(0.560, 0.660, 0.930);
+        float3 strong = float3(0.020, 0.070, 0.640);
+        float3 edge = float3(1.0, 1.0, 1.0);
+        float m, w, inside, rim;
+        float3 tone;
+        float2 d = p.xy - float2(\(f(navel.x)), \(f(navel.y)));
+        float rr = length(d / float2(\(f(ring.x)), \(f(ring.y))));
+        float hole = length(d);
+        float2 gap = abs(d);
+        float wr = clamp(fwidth(rr), 0.0005, 0.2), wh = clamp(fwidth(hole), 0.0001, 0.02);
+        float ring = smoothstep(0.30, 0.42, facing.z) * step(0.02, p.z)
+            * (1.0 - smoothstep(1.0 - wr, 1.0 + wr, rr)) * smoothstep(0.032 - wh, 0.032 + wh, hole)
+            * smoothstep(0.0036 - wh, 0.0036 + wh, gap.x) * smoothstep(0.0036 - wh, 0.0036 + wh, gap.y);
+        float ringRim = max(smoothstep(0.95 - wr, 0.95 + wr, rr), 1.0 - smoothstep(0.0352 - wh, 0.0352 + wh, hole));
+        \(body)
+        _surface.diffuse.rgb = skin;
+        """
     }
 }
 
@@ -111,8 +218,7 @@ final class BodySceneModel {
     let scene = SCNScene()
     private let bodyRoot = SCNNode()
     private let cameraNode = SCNNode()
-    @ObservationIgnored private var areaNodes: [String: [SCNNode]] = [:]
-    @ObservationIgnored private var meshArea: [String: String] = [:]
+    @ObservationIgnored private var skin: SCNMaterial?
     @ObservationIgnored private(set) var areas: [String: BodySiteManifest.Area] = [:]
     @ObservationIgnored weak var view: SCNView?
     @ObservationIgnored private var dragStartYaw: Double?
@@ -128,22 +234,13 @@ final class BodySceneModel {
 
         let body = SCNNode(geometry: meshes["body"])
         body.name = "body"
-        body.geometry?.firstMaterial = Self.skinMaterial()
+        let skin = Self.skinMaterial()
+        skin.shaderModifiers = [.surface: BodyZone.shader()]
+        body.geometry?.firstMaterial = skin
         bodyRoot.addChildNode(body)
-
-        for zone in manifest.zones {
-            let color = UIColor(red: zone.color[0], green: zone.color[1], blue: zone.color[2], alpha: 1)
-            for (name, material, order) in [(zone.mesh, Self.zoneMaterial(color), 10), (zone.rim, Self.rimMaterial(), 11)] {
-                guard let geometry = meshes[name] else { continue }
-                geometry.firstMaterial = material
-                let node = SCNNode(geometry: geometry)
-                node.name = name
-                node.renderingOrder = order
-                bodyRoot.addChildNode(node)
-                areaNodes[zone.area, default: []].append(node)
-                meshArea[name] = zone.area
-            }
-        }
+        self.skin = skin
+        shade(SpotHeat())
+        highlight(area: nil)
         isAvailable = true
     }
 
@@ -174,36 +271,42 @@ final class BodySceneModel {
             }
             scene.rootNode.addChildNode(node)
         }
-        light(.ambient, 420, from: nil)
-        light(.directional, 820, from: SCNVector3(-1.3, 2.6, 2.6))   // key, upper left front
-        light(.directional, 260, from: SCNVector3(1.6, 1.2, 2.0))    // fill
-        light(.directional, 340, from: SCNVector3(0.0, 2.2, -2.4))   // rim from behind
+        light(.ambient, 470, from: nil)
+        light(.directional, 470, from: SCNVector3(-1.5, 2.4, 2.2))   // key, upper left front
+        light(.directional, 90, from: SCNVector3(1.8, 0.9, 1.8))     // fill
+        light(.directional, 420, from: SCNVector3(1.6, 1.8, -2.0))   // edges, from behind
+        light(.directional, 260, from: SCNVector3(-1.8, 1.4, -1.8))
     }
 
+    /// A cool porcelain figure: nobody's skin, and quiet enough for the areas to read.
     private static func skinMaterial() -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .blinn
-        m.diffuse.contents = UIColor(white: 0.9, alpha: 1)
-        m.specular.contents = UIColor(white: 0.28, alpha: 1)
-        m.shininess = 0.32
+        m.diffuse.contents = UIColor(red: 0.90, green: 0.915, blue: 0.965, alpha: 1)
+        m.specular.contents = UIColor(white: 0.16, alpha: 1)
+        m.shininess = 0.22
         return m
     }
 
-    private static func zoneMaterial(_ color: UIColor) -> SCNMaterial {
-        let m = SCNMaterial()
-        m.lightingModel = .lambert
-        m.diffuse.contents = color
-        m.emission.contents = color.withAlphaComponent(0.18)
-        m.transparency = 0.9
-        return m
+    /// Shades each zone by how often it appears in the person's own logs.
+    func shade(_ heat: SpotHeat) {
+        let totals = BodyZone.all.map { zone in
+            heat.counts.reduce(0) { $0 + ($1.key.id.hasPrefix(zone.prefix) ? $1.value : 0) }
+        }
+        let most = Double(max(totals.max() ?? 0, 1))
+        setZoneValues("heat", totals.map { $0 == 0 ? 0 : Float(0.3 + 0.7 * Double($0) / most) })
     }
 
-    private static func rimMaterial() -> SCNMaterial {
-        let m = SCNMaterial()
-        m.lightingModel = .constant
-        m.diffuse.contents = UIColor.white
-        m.transparency = 0.8
-        return m
+    /// Fades every zone except the one being looked at. Nil shows them all.
+    private func highlight(area: String?) {
+        setZoneValues("glow", BodyZone.all.map { area == nil || $0.area == area ? 1 : 0.16 })
+    }
+
+    private func setZoneValues(_ name: String, _ values: [Float]) {
+        for group in 0..<4 {
+            let v = Array(values[(group * 4)..<(group * 4 + 4)])
+            skin?.setValue(NSValue(scnVector4: SCNVector4(v[0], v[1], v[2], v[3])), forKey: "\(name)\(group)")
+        }
     }
 
     // MARK: Spin
@@ -245,6 +348,14 @@ final class BodySceneModel {
         yaw = target
     }
 
+    /// Shows the other side, for people who can't or don't want to drag.
+    func turnAround() {
+        guard focusedArea == nil, !isAnimating else { return }
+        let facingFront = cos(yaw) >= 0
+        let target = Self.nearestAngle(to: facingFront ? .pi : 0, from: yaw)
+        animate { self.bodyRoot.eulerAngles.y = Float(target) } completion: { self.yaw = target }
+    }
+
     private func setYaw(_ value: Double) {
         yaw = value
         bodyRoot.eulerAngles.y = Float(value)
@@ -255,16 +366,12 @@ final class BodySceneModel {
     /// The area under a tap in the SceneKit view, if any.
     func area(at point: CGPoint) -> BodySiteManifest.Area? {
         guard let view else { return nil }
-        let hits = view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.all.rawValue, .ignoreHiddenNodes: true])
-        guard let first = hits.first else { return nil }
-        if let id = first.node.name.flatMap({ meshArea[$0] }) { return areas[id] }
-        // Decals float ~1 mm above the skin; accept one just behind the first hit.
-        for hit in hits.dropFirst().prefix(3) {
-            let a = first.worldCoordinates, b = hit.worldCoordinates
-            let distance = simd_distance(SIMD3<Float>(a.x, a.y, a.z), SIMD3<Float>(b.x, b.y, b.z))
-            if distance < 0.004, let id = hit.node.name.flatMap({ meshArea[$0] }) { return areas[id] }
-        }
-        return nil
+        guard let hit = view.hitTest(point, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue]).first else { return nil }
+        let local = SIMD3<Float>(Float(hit.localCoordinates.x), Float(hit.localCoordinates.y), Float(hit.localCoordinates.z))
+        // A little generous around the smaller shapes, so they are easy to tap.
+        let nearest = BodyZone.all.map { (zone: $0, distance: $0.distance(to: local)) }.min { $0.distance < $1.distance }
+        guard let nearest, nearest.distance < (nearest.zone.area == "abdomen" ? 1.1 : 1.4) else { return nil }
+        return areas[nearest.zone.area]
     }
 
     // MARK: Focus
@@ -286,9 +393,7 @@ final class BodySceneModel {
             self.bodyRoot.eulerAngles.y = Float(targetYaw)
             self.cameraNode.position = SCNVector3(center.x, center.y, 3)
             self.cameraNode.camera?.orthographicScale = area.halfHeight
-            for (id, nodes) in self.areaNodes {
-                nodes.forEach { $0.opacity = id == area.id ? 1 : 0.15 }
-            }
+            self.highlight(area: area.id)
         } completion: {
             self.yaw = targetYaw
             self.refreshSpotPoints()
@@ -306,7 +411,7 @@ final class BodySceneModel {
             self.bodyRoot.eulerAngles.y = Float(targetYaw)
             self.cameraNode.position = SCNVector3(Self.fullCenter.x, Self.fullCenter.y, 3)
             self.cameraNode.camera?.orthographicScale = Self.fullHalfHeight
-            for nodes in self.areaNodes.values { nodes.forEach { $0.opacity = 1 } }
+            self.highlight(area: nil)
         } completion: {
             self.yaw = targetYaw
         }
@@ -343,6 +448,39 @@ final class BodySceneModel {
         let p = Self.rotate(SIMD3(area.center[0], area.center[1], area.center[2]), by: yaw)
         let projected = view.projectPoint(SCNVector3(p.x, p.y, p.z))
         return CGPoint(x: CGFloat(projected.x), y: CGFloat(projected.y))
+    }
+
+    /// Where one spot sits in the whole-body view, or nil while it faces away.
+    func spotPoint(_ spot: InjectionSpot) -> CGPoint? {
+        _ = layoutRevision
+        guard let view, view.bounds.width > 0, focusedArea == nil, let raw = rawSpot(spot) else { return nil }
+        guard Self.rotate(SIMD3(raw.n[0], raw.n[1], raw.n[2]), by: yaw).z > 0.12 else { return nil }
+        let p = Self.rotate(SIMD3(raw.p[0], raw.p[1], raw.p[2]), by: yaw)
+        let projected = view.projectPoint(SCNVector3(p.x, p.y, p.z))
+        return CGPoint(x: CGFloat(projected.x), y: CGFloat(projected.y))
+    }
+
+    private func rawSpot(_ spot: InjectionSpot) -> BodySiteManifest.Area.Spot? {
+        areas[spot.areaID]?.spots.first { $0.id == spot.id }
+    }
+
+    /// Turns the whole body to the side that shows these spots best, newest first.
+    func face(_ spots: [InjectionSpot], animated: Bool) {
+        guard focusedArea == nil, !isAnimating, !spots.isEmpty else { return }
+        let views: [Double] = [0, .pi, .pi / 5, -.pi / 5, .pi * 0.8, -.pi * 0.8, .pi / 2, -.pi / 2]
+        func score(_ angle: Double) -> Float {
+            spots.enumerated().reduce(0) { total, item in
+                guard let raw = rawSpot(item.element) else { return total }
+                let facing = Self.rotate(SIMD3(raw.n[0], raw.n[1], raw.n[2]), by: angle).z
+                return total + (facing > 0.3 ? 1 / Float(item.offset + 1) : 0)
+            }
+        }
+        // Straight on wins a tie, so the body only turns when it shows more.
+        let scores = views.map(score)
+        guard let best = scores.max(), let index = scores.firstIndex(where: { $0 > best - 0.01 }) else { return }
+        let target = Self.nearestAngle(to: views[index], from: yaw)
+        guard animated else { return setYaw(target) }
+        animate { self.bodyRoot.eulerAngles.y = Float(target) } completion: { self.yaw = target }
     }
 
     /// Re-projects the focused area's spots; call after the camera settles or the view resizes.
@@ -399,7 +537,9 @@ struct BodySceneView: UIViewRepresentable {
         view.isAccessibilityElement = false
         model.view = view
         view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:))))
-        view.addGestureRecognizer(UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:))))
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
         return view
     }
 
@@ -421,7 +561,7 @@ struct BodySceneView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: BodySceneView
         /// Recent drag samples, so a pause before lift does not coast.
         private var samples: [(time: TimeInterval, x: CGFloat)] = []
@@ -430,6 +570,13 @@ struct BodySceneView: UIViewRepresentable {
         @objc func tap(_ recognizer: UITapGestureRecognizer) {
             guard let view = recognizer.view else { return }
             if let area = parent.model.area(at: recognizer.location(in: view)) { parent.onTapArea(area) }
+        }
+
+        /// Only sideways drags spin the body, so a page that contains it still scrolls.
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
         }
 
         @objc func pan(_ recognizer: UIPanGestureRecognizer) {

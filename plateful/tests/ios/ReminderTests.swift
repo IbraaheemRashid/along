@@ -4,6 +4,7 @@ import Foundation
     var permission: ReminderPermission = .notDetermined
     var requestedPermission: ReminderPermission = .authorized
     var pending: Set<String> = []
+    var delivered: [String: Date] = [:]
     var requestCount = 0
     var replaceCount = 0
     var removeCount = 0
@@ -26,16 +27,19 @@ import Foundation
             holdNextReplace = false
             await withCheckedContinuation { inFlightReplace = $0 }
         }
-        pending = pending.filter { !ReminderStore.isAlongReminder($0) }
+        pending = pending.filter { !ReminderStore.isPlannedReminder($0) }
         if pretendSuccessWithoutScheduling { return }
         for schedule in schedules {
             pending.insert(schedule.id)
             if failAfterFirstSchedule { throw Failure.expected }
         }
     }
+    func remove(_ ids: Set<String>) async { pending.subtract(ids) }
+    func clearDelivered(where isDone: (String, Date) -> Bool) async { delivered = delivered.filter { !isDone($0.key, $0.value) } }
     func removeAllAlongReminders() async {
         removeCount += 1
         pending = pending.filter { !ReminderStore.isAlongReminder($0) }
+        delivered = [:]
     }
 }
 
@@ -104,6 +108,54 @@ import Foundation
         expect(routed?.dayKey == "2026-01-01" && routed?.minutes == 480 && routed?.peptideID == id && routed?.profile == "device", "A dated tap carries its intended day and journal")
         expect(ReminderDestination(identifier: prefix + ".daily.480", deliveredAt: now, calendar: calendar)?.dayKey == "2026-01-02", "A recurring tap uses the delivery day")
         expect(ReminderDestination(identifier: ReminderPlanner.idPrefix + id.uuidString + ".daily.480", deliveredAt: now) == nil, "Legacy unowned notifications cannot cross journals")
+
+        // One name per dose, shared by reminders, snoozes and the widget
+        let dose = ReminderDestination(profile: "device", peptideID: id, minutes: 480, dayKey: "2026-01-05")
+        let muchLater = calendar.date(byAdding: .day, value: 3, to: now)!
+        expect(ReminderDestination(identifier: dose.identifier, deliveredAt: muchLater, calendar: calendar) == dose
+               && ReminderDestination(identifier: dose.snoozeIdentifier, deliveredAt: muchLater, calendar: calendar) == dose,
+               "A snoozed reminder still opens the dose it came from, days later")
+        expect(ReminderStore.isAlongReminder(dose.snoozeIdentifier) && !ReminderStore.isPlannedReminder(dose.snoozeIdentifier), "A snooze is Along's, but never counted as a planned reminder")
+        var waiting = DoseReminderSource(id: dose.sourceID, name: "BPC-157", amountText: "250 mcg", cadence: .daily, times: [.init(hour: 8, minute: 0)])
+        waiting.openMinutes = ["2026-01-05": [480]]
+        expect(dose.isWaiting(in: [waiting]) && !dose.isWaiting(in: []), "A snooze matters only while its peptide is on the plan")
+        waiting.openMinutes = ["2026-01-05": [540]]
+        expect(!dose.isWaiting(in: [waiting]), "A dose moved to another time no longer needs its old snooze")
+        waiting.openMinutes = [:]
+        expect(!dose.isWaiting(in: [waiting]), "Nor does an answered dose")
+
+        // What stays on the Lock Screen
+        do {
+            let morning = calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: 8))!
+            let other = ReminderDestination(profile: "device", peptideID: UUID(), minutes: 480, dayKey: "2026-01-05")
+            var second = DoseReminderSource(id: other.sourceID, name: "Tirzepatide", amountText: nil, cadence: .daily, times: [.init(hour: 8, minute: 0)])
+            second.openMinutes = ["2026-01-05": [480]]
+            func isDone(_ name: String, after wait: TimeInterval = 300, _ sources: [DoseReminderSource]) -> Bool {
+                ReminderDestination.isDone(name, deliveredAt: morning, sources: sources, now: morning.addingTimeInterval(wait), calendar: calendar)
+            }
+            expect(isDone(dose.identifier, [waiting, second]) && !isDone(other.identifier, [waiting, second]), "Logging one of two doses due together keeps the other's reminder")
+            expect(isDone(ReminderPlanner.idPrefix + dose.sourceID + ".daily.480", [waiting]) && !isDone(ReminderPlanner.idPrefix + other.sourceID + ".daily.480", [second]),
+                   "The same holds for a repeating reminder")
+            expect(!isDone(other.snoozeIdentifier, [waiting, second]), "A delivered snooze also waits for its dose")
+            expect(isDone(other.identifier, [waiting]) && isDone(other.identifier, after: 25 * 3600, [waiting, second]), "A removed peptide's reminder and yesterday's both clear")
+            let vaultDate = ReminderPlanner.batchPrefix + "vault.2026-01-05.d0"
+            expect(!isDone(vaultDate, []) && isDone(vaultDate, after: 24 * 3600, []), "Logging a dose leaves today's discard-date reminder")
+        }
+
+        // Hidden names
+        var discreet = preferences
+        discreet.isPrivate = true
+        discreet.vaultDates = true
+        let hiddenPlans = ReminderPlanner.schedules(for: discreet, sources: [daily, weekly], batchExpiries: [
+            BatchExpiryReminderSource(id: "batch-b", name: "BPC-157", expiryKey: "2026-01-10"),
+            BatchExpiryReminderSource(id: "vault.2026-01-10", name: "Vault", expiryKey: "2026-01-10", isVaultDate: true),
+        ], now: now, calendar: calendar)
+        let unsaved = ReminderPlanner.notSaved(answering: hiddenPlans[0].title)
+        let hidden = (hiddenPlans.map { $0.title + " " + $0.body } + [unsaved.title + " " + unsaved.body]).map { $0.lowercased() }
+        expect(hidden.count > 5 && !hidden.contains { text in ["bpc", "tirzepatide", "mcg", "mg", "dose", "vial", "batch", "vault", "discard", "peptide"].contains(where: text.contains) },
+               "Hidden reminders never say what they are about, even when logging fails")
+        expect(ReminderPlanner.notSaved(answering: "BPC-157").title == "That dose wasn’t logged", "A failed log is said plainly otherwise")
+        expect(try JSONDecoder().decode(ReminderPreferences.self, from: JSONEncoder().encode(discreet)) == discreet, "Hiding names persists")
 
         var futureDaily = daily
         futureDaily.startKey = "2026-01-08"
@@ -182,6 +234,17 @@ import Foundation
         expect(await store.save(preferences, sources: [], batchExpiries: [futureBatch]) && store.isScheduled && !store.statusText.contains("Add a peptide"), "Batch-only reminders report as scheduled")
         expect(await store.save(preferences, sources: [daily, weekly]) && fake.requestCount == 1, "A second save with authorization does not ask again")
 
+        let owned = ReminderDestination(profile: "device", peptideID: UUID(), minutes: 480, dayKey: "2099-01-05")
+        var snoozed = DoseReminderSource(id: owned.sourceID, name: "BPC-157", amountText: nil, cadence: .daily, times: [.init(hour: 8, minute: 0)])
+        snoozed.openMinutes = ["2099-01-05": [480]]
+        fake.pending.insert(owned.snoozeIdentifier)
+        _ = await store.sync(sources: [snoozed])
+        expect(fake.pending.contains(owned.snoozeIdentifier) && store.isScheduled, "Replanning keeps a snooze that is still waiting")
+        snoozed.openMinutes = [:]
+        _ = await store.sync(sources: [snoozed])
+        expect(!fake.pending.contains(owned.snoozeIdentifier) && store.isScheduled, "Logging the dose clears its snooze")
+        expect(await store.save(preferences, sources: [daily, weekly]), "Back to the usual plan")
+
         fake.holdNextReplace = true
         let earlierProfile = Task { await store.sync(sources: [daily]) }
         while fake.inFlightReplace == nil { await Task.yield() }
@@ -203,8 +266,20 @@ import Foundation
         expect(!(await store.save(preferences, sources: [daily])) && fake.requestCount == requestCount, "Denied permission routes to Settings without repeated prompts")
         expect(await store.save(ReminderPreferences()) && fake.requestCount == requestCount, "Turning off never asks permission")
         expect(!store.preferences.isEnabled && fake.pending.isEmpty, "Off removes only Along reminders and updates preferences")
+        var namesHidden = store.suggestedPreferences()
+        namesHidden.isPrivate = true
+        expect(await store.save(namesHidden) && store.preferences.isPrivate && !store.preferences.isEnabled && fake.requestCount == requestCount,
+               "Names can be hidden from widgets and Siri with reminders off, without asking for notifications")
+        expect(await store.save(ReminderPreferences()) && !store.preferences.isPrivate, "And shown again")
         fake.permission = .quiet
         expect(await store.save(preferences, sources: [daily]) && store.isScheduled && store.statusText.contains("quietly"), "Quiet authorization remains useful and is disclosed accurately")
+        let clock = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        let todayKey = String(format: "%04d-%02d-%02d", clock.year!, clock.month!, clock.day!)
+        let pair = (0..<2).map { _ in ReminderDestination(profile: "device", peptideID: UUID(), minutes: 0, dayKey: todayKey) }
+        var due = pair.map { DoseReminderSource(id: $0.sourceID, name: "X", amountText: nil, cadence: .daily, times: [.init(hour: 0, minute: 0)]) }
+        due[1].openMinutes = [todayKey: [0]]
+        fake.delivered = [pair[0].identifier: .now, pair[1].identifier: .now]
+        expect(await store.sync(sources: due) && Set(fake.delivered.keys) == [pair[1].identifier], "Re-planning after a log clears that dose's notification and no other")
         fake.pending.insert("unrelated.notification")
         expect(await store.reset() && !store.hasSavedPreferences && fake.pending == ["unrelated.notification"], "Deletion clears reminder preferences and Along requests without touching unrelated notifications")
 

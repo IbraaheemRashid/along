@@ -47,6 +47,14 @@ import Foundation
         let completedDestination = try decoded.restoring(into: destination, now: now)
         expect(completedDestination.hasOnboarded && completedDestination.isDesignPreview == false, "Import preserves the destination's existing access flags")
 
+        for text in ["Late \u{1F937}\u{200D}\u{2640}\u{FE0F}", "\u{2764}\u{FE0F}\u{200D}\u{1F525}", "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}"] {
+            var noted = original
+            noted.name = text; noted.checkIns[0].note = text
+            let copy = try JournalBackup.decode(JournalBackup.make(from: noted, now: now, timeZone: zone).encoded(now: now), now: now)
+            expect(copy.content.name == text && copy.content.checkIns[0].note == text && SetupDraft.validCompound(text), "Joined emoji and words are ordinary text")
+        }
+        expect(!JournalValidation.text("A\u{7}", limit: 30) && !SetupDraft.validCompound("A\nB"), "Control codes are still refused")
+
         let raw = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         let payload = raw["content"] as! [String: Any]
         expect(payload["hasOnboarded"] == nil && payload["isDesignPreview"] == nil && payload["entitlements"] == nil && payload["token"] == nil, "Export format contains no access flags or credentials")

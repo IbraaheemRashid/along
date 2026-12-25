@@ -86,6 +86,16 @@ extension JournalStore {
         }
     }
 
+    /// What one tap records: the time, the usual amount, and the vial when there
+    /// is only one it could have come from.
+    func quickEntry(for slot: DoseSlot, status: DoseLog.Status = .taken, at moment: Date = .now) -> (log: DoseLog, vial: VaultVial?) {
+        var log = DoseLog(peptideID: slot.peptide.id, dayKey: slot.dayKey, scheduledTime: slot.time,
+                          status: status, takenAt: moment, amount: slot.peptide.amount, unit: slot.peptide.unit)
+        let vial = status == .taken ? journal.obviousVial(for: slot.peptide, on: slot.dayKey) : nil
+        log.vialID = vial?.id
+        return (log, vial)
+    }
+
     /// One-tap answer to a scheduled slot, using the protocol's own amount.
     @discardableResult func logDose(_ slot: DoseSlot, status: DoseLog.Status = .taken, at moment: Date = .now) -> Bool {
         var log = slot.log ?? DoseLog(peptideID: slot.peptide.id, dayKey: slot.dayKey, scheduledTime: slot.time, takenAt: moment,
@@ -95,7 +105,8 @@ extension JournalStore {
         return saveDose(log)
     }
 
-    @discardableResult func saveDose(_ log: DoseLog) -> Bool {
+    /// `restoring` is for Undo: the record goes back as it was, even if its vial has been mixed or finished since.
+    @discardableResult func saveDose(_ log: DoseLog, restoring: Bool = false) -> Bool {
         var item = log
         item.note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let tracked = peptide(item.peptideID) else { error = "This peptide is no longer in your protocol."; return false }
@@ -107,7 +118,7 @@ extension JournalStore {
         } else if let id = item.vialID {
             let previous = journal.protocolLogs.first { $0.id == item.id }
             let unchanged = previous?.vialID == id && previous?.dayKey == item.dayKey && previous?.peptideID == item.peptideID
-            guard vial(id) != nil, unchanged || journal.linkableVials(for: tracked, on: item.dayKey).contains(where: { $0.id == id }) else {
+            guard vial(id) != nil, restoring || unchanged || journal.linkableVials(for: tracked, on: item.dayKey).contains(where: { $0.id == id }) else {
                 error = "Choose a vial for this peptide and date, or remove the link."
                 return false
             }

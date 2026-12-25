@@ -22,6 +22,8 @@ struct JournalBackupDocument: FileDocument {
 struct JournalBackupView: View {
     let journal: () -> Journal
     let replace: (Journal) -> Bool
+    /// A plain-text copy for reading or sharing. It can't be restored.
+    var readableCopy: String?
     /// Set when pushed onto an existing NavigationStack. As a sheet the view
     /// brings its own stack and a Done button.
     var isPushed = false
@@ -32,7 +34,17 @@ struct JournalBackupView: View {
     @State private var isReading = false
     @State private var pending: JournalBackup?
     @State private var confirmRestore = false
-    @State private var message: String?
+    @State private var outcome: Outcome?
+
+    /// What just happened, as an alert's title and detail.
+    private struct Outcome {
+        var title: String, detail: String
+        static let saved = Outcome(title: "Backup saved", detail: "The file isn’t encrypted, so keep it somewhere private.")
+        static let notSaved = Outcome(title: "The backup wasn’t saved", detail: "Your journal is unchanged. Please try again.")
+        static let unreadable = Outcome(title: "This file can’t be restored", detail: "Choose an Along backup smaller than 5 MB, from this version or an earlier one. Your journal is unchanged.")
+        static let notRestored = Outcome(title: "Your journal wasn’t restored", detail: "The records you had are still here. Please try again.")
+        static let restored = Outcome(title: "Journal restored", detail: "Your membership is unchanged.")
+    }
 
     var body: some View {
         if isPushed {
@@ -44,57 +56,20 @@ struct JournalBackupView: View {
     }
 
     private var content: some View {
-        Form {
-            Section {
-                Label("Keep a copy of your protocol", systemImage: "externaldrive")
-                    .font(.system(.title3, weight: .bold))
-                    .foregroundStyle(Daybook.ink)
-                Text("Save a backup you can restore in Along. This is separate from the readable export.")
-                    .foregroundStyle(Daybook.muted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if let pending { restorePreview(pending) }
+                else if isEmpty(journal()) { restoreFirst }
+                else { backUp; restore }
+                Text("A backup is a file that isn’t encrypted. It holds your protocol, doses, sites, notes, Vault, weigh-ins and preferences, so keep it somewhere only you can open. Your membership and sign-in are never included. Deleting data in Along doesn’t remove copies you saved elsewhere.")
+                    .font(.footnote).foregroundStyle(Daybook.muted)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
             }
-            Section("Your private information") {
-                Text("The backup is an unencrypted JSON file. It contains your peptide protocol, dose logs, pin sites, notes, Vault inventory, optional weight records and preferences. Anyone who can open the file can read it.")
-                Text("Choose a trusted place in Files. If you choose a cloud provider, that provider will store your copy. Along does not enable automatic cloud or device backup here.")
-                Text("Membership, sign-in credentials and payment information are not included. Deleting data in Along will not remove copies you saved elsewhere.")
-            }
-            .font(.subheadline)
-            .foregroundStyle(Daybook.ink)
-            Section("Save a backup") {
-                recordCounts(journal())
-                Button { exportBackup() } label: {
-                    Label("Save backup to Files", systemImage: "square.and.arrow.up")
-                }.accessibilityIdentifier("backup.export").disabled(isReading)
-            }
-            Section("Restore a backup") {
-                Text("Restoring replaces this device’s protocol, dose history, Vault and preferences. It does not combine two backups. Save a backup of your current data first if you want to keep it.")
-                    .font(.subheadline)
-                    .foregroundStyle(Daybook.muted)
-                Button { pending = nil; showImporter = true } label: {
-                    Label("Choose backup file", systemImage: "square.and.arrow.down")
-                }.accessibilityIdentifier("backup.import").disabled(isReading)
-                if isReading { ProgressView("Checking backup…") }
-            }
-            if let pending {
-                Section("Backup ready to restore") {
-                    LabeledContent("Saved", value: pending.exportedAt.formatted(date: .abbreviated, time: .shortened))
-                    LabeledContent("Peptides", value: "\(pending.content.peptides?.count ?? 0)")
-                    LabeledContent("Dose logs", value: "\(pending.content.doseLogs?.count ?? 0)")
-                    LabeledContent("Vault items", value: "\((pending.content.vaultVials?.count ?? 0) + (pending.content.bacWaterBottles?.count ?? 0))")
-                    LabeledContent("Notes", value: "\(pending.content.notes?.count ?? 0)")
-                    LabeledContent("Weight records", value: "\(pending.content.weights.count)")
-                    if pending.content.hasSampleData {
-                        Label("Contains fictional sample records", systemImage: "exclamationmark.circle").font(.subheadline)
-                    }
-                    Text("Your current journal will be replaced. Membership and purchase status stay unchanged.").font(.subheadline)
-                    Button("Replace current journal", role: .destructive) { confirmRestore = true }
-                        .accessibilityIdentifier("backup.restore.confirm")
-                    Button("Keep current journal", role: .cancel) { self.pending = nil }
-                        .accessibilityIdentifier("backup.restore.cancel")
-                }.accessibilityIdentifier("backup.preview")
-            }
+            .padding(20)
+            .frame(maxWidth: 640).frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
-        .background(Daybook.paper.ignoresSafeArea())
+        .scrollIndicators(.hidden)
+        .appBackground()
         .tint(Daybook.cobalt)
         .navigationTitle("Backup & restore").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -108,9 +83,9 @@ struct JournalBackupView: View {
         .fileExporter(isPresented: $showExporter, document: document, contentType: .json,
                       defaultFilename: filename) { result in
             switch result {
-            case .success: message = "Your backup was saved to the location you chose. Keep it somewhere private."
+            case .success: outcome = .saved
             case .failure(let error):
-                if !isCancellation(error) { message = "The backup could not be saved. Your journal is unchanged. Please try again." }
+                if !isCancellation(error) { outcome = .notSaved }
             }
             document = nil
         }
@@ -124,37 +99,106 @@ struct JournalBackupView: View {
                     do {
                         let backup = try await Task.detached(priority: .userInitiated) { try JournalBackup.read(from: url) }.value
                         pending = backup
-                    } catch { message = importError }
+                    } catch { outcome = .unreadable }
                 }
             case .failure(let error):
-                if !isCancellation(error) { message = importError }
+                if !isCancellation(error) { outcome = .unreadable }
             }
         }
-        .confirmationDialog("Replace your current journal?", isPresented: $confirmRestore, titleVisibility: .visible) {
-            Button("Replace journal", role: .destructive) { restoreBackup() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This replaces the records and preferences on this device. It cannot be undone without another backup. Your membership is unchanged.")
-        }
-        .alert("Backup & restore", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) { message = nil }
-        } message: { Text(message ?? "") }
+        .alert(outcome?.title ?? "", isPresented: Binding(get: { outcome != nil }, set: { if !$0 { outcome = nil } })) {
+            Button("OK", role: .cancel) { outcome = nil }
+        } message: { Text(outcome?.detail ?? "") }
     }
 
-    @ViewBuilder private func recordCounts(_ value: Journal) -> some View {
-        LabeledContent("Peptides", value: "\(value.protocolPeptides.count)")
-        LabeledContent("Dose logs", value: "\(value.protocolLogs.count)")
-        LabeledContent("Vault items", value: "\(value.vault.count + value.bottles.count)")
-        LabeledContent("Notes", value: "\(value.journalNotes.count)")
-        LabeledContent("Weight records", value: "\(value.weights.count)")
+    private var backUp: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Save a backup").font(.title3.weight(.bold)).foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+                Text("One file with everything in your journal.").font(.subheadline).foregroundStyle(Daybook.muted)
+            }
+            JournalContents(journal: journal())
+            SetupPrimaryButton(title: "Save to Files", symbol: "square.and.arrow.down", enabled: !isReading, identifier: "backup.export") { exportBackup() }
+            if let readableCopy {
+                ShareLink(item: readableCopy, preview: SharePreview("Along journal", image: SharedFile.picture)) {
+                    Text("Share a readable copy instead").font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("backup.readable")
+                .padding(.top, -8)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(18)
+        .daybookCard()
     }
+
+    private func isEmpty(_ journal: Journal) -> Bool {
+        journal.protocolPeptides.isEmpty && journal.protocolLogs.isEmpty && journal.vault.isEmpty && journal.bottles.isEmpty
+            && journal.journalNotes.isEmpty && journal.weights.isEmpty
+    }
+
+    /// With nothing to save yet, bringing a journal back is the reason to be here.
+    private var restoreFirst: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Bring your journal back").font(.title3.weight(.bold)).foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+                Text("Choose the backup file you saved from Along. You’ll see what’s in it before anything changes.")
+                    .font(.subheadline).foregroundStyle(Daybook.muted)
+            }
+            SetupPrimaryButton(title: isReading ? "Checking backup…" : "Choose backup file", symbol: "folder.fill", enabled: !isReading,
+                               identifier: "backup.import") { pending = nil; showImporter = true }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(18)
+        .daybookCard()
+    }
+
+    private var restore: some View {
+        SettingsGroup(title: "Have a backup already?", footer: "Restoring replaces the journal on this iPhone. It doesn’t combine the two.") {
+            SettingsButton(title: isReading ? "Checking backup…" : "Restore from a file", symbol: "arrow.counterclockwise", first: true,
+                           identifier: "backup.import") { pending = nil; showImporter = true }
+                .disabled(isReading)
+        }
+    }
+
+    private func restorePreview(_ backup: JournalBackup) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Ready to restore").font(.title3.weight(.bold)).foregroundStyle(Daybook.ink).accessibilityAddTraits(.isHeader)
+                Text("Saved \(backup.exportedAt.formatted(date: .abbreviated, time: .shortened))").font(.subheadline).foregroundStyle(Daybook.muted)
+            }
+            JournalContents(peptides: backup.content.peptides?.count ?? 0, doses: backup.content.doseLogs?.count ?? 0,
+                            vault: (backup.content.vaultVials?.count ?? 0) + (backup.content.bacWaterBottles?.count ?? 0),
+                            notes: backup.content.notes?.count ?? 0, weights: backup.content.weights.count)
+            if backup.content.hasSampleData {
+                Label("Contains fictional sample records", systemImage: "exclamationmark.triangle.fill").labelStyle(TightLabelStyle())
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Daybook.caution)
+            }
+            Text("This replaces the journal on this iPhone. Your membership stays as it is.")
+                .font(.subheadline).foregroundStyle(Daybook.ink)
+            SetupPrimaryButton(title: "Replace current journal", identifier: "backup.restore.confirm") { confirmRestore = true }
+                .confirmationDialog("Replace your current journal?", isPresented: $confirmRestore, titleVisibility: .visible) {
+                    Button("Replace journal", role: .destructive) { restoreBackup() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The records and preferences on this iPhone now are replaced. Without another backup, this can’t be undone.")
+                }
+            Button("Keep current journal") { pending = nil }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.cobalt)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("backup.restore.cancel")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(18)
+        .daybookCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("backup.preview")
+    }
+
     private var filename: String {
         let formatter = DateFormatter(); formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"
         return "Along-backup-\(formatter.string(from: .now))"
-    }
-    private var importError: String {
-        "This file could not be restored. Choose a valid Along backup smaller than 5 MB from a supported version. Your current journal is unchanged."
     }
     private func isCancellation(_ error: Error) -> Bool {
         let error = error as NSError
@@ -165,7 +209,7 @@ struct JournalBackupView: View {
             document = JournalBackupDocument(data: try JournalBackup.make(from: journal()).encoded())
             showExporter = true
         } catch {
-            message = "A backup could not be prepared. Your journal is unchanged. Please try again."
+            outcome = .notSaved
         }
     }
     private func restoreBackup() {
@@ -174,11 +218,45 @@ struct JournalBackupView: View {
             // Read destination flags at confirmation, not when the picker opened.
             let replacement = try pending.restoring(into: journal())
             guard replace(replacement) else {
-                message = "The restored journal could not be saved. Your current journal has been kept. Please try again."
+                outcome = .notRestored
                 return
             }
             self.pending = nil
-            message = "Your journal was restored. Your membership is unchanged."
-        } catch { message = importError }
+            outcome = .restored
+        } catch { outcome = .unreadable }
+    }
+}
+
+/// How much a journal or backup holds, at a glance.
+private struct JournalContents: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var items: [(count: Int, name: String)]
+
+    init(peptides: Int, doses: Int, vault: Int, notes: Int, weights: Int) {
+        items = [(peptides, peptides == 1 ? "peptide" : "peptides"), (doses, doses == 1 ? "dose" : "doses"), (vault, "in Vault"),
+                 (notes, notes == 1 ? "note" : "notes"), (weights, weights == 1 ? "weigh-in" : "weigh-ins")]
+    }
+    init(journal: Journal) {
+        self.init(peptides: journal.protocolPeptides.count, doses: journal.protocolLogs.count,
+                  vault: journal.vault.count + journal.bottles.count, notes: journal.journalNotes.count, weights: journal.weights.count)
+    }
+
+    var body: some View {
+        let shown = items.filter { $0.count > 0 }
+        if shown.isEmpty {
+            Text("Nothing recorded yet.").font(.subheadline).foregroundStyle(Daybook.muted)
+        } else {
+            SetupFlowLayout(spacing: 8) {
+                ForEach(shown, id: \.name) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(item.count, format: .number).font(.body.weight(.bold)).monospacedDigit().foregroundStyle(Daybook.ink)
+                        Text(item.name).font(.subheadline).foregroundStyle(Daybook.muted)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Daybook.well.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 }

@@ -40,7 +40,7 @@ struct VaultDetails: Codable, Hashable {
 
     var isValid: Bool {
         validPrice && [lot, source, location, certificate].allSatisfy {
-            JournalValidation.text($0, limit: Self.limit) && $0.rangeOfCharacter(from: .controlCharacters) == nil
+            JournalValidation.text($0, limit: Self.limit) && !JournalValidation.hasControlCodes($0)
         }
     }
 
@@ -91,22 +91,39 @@ struct VaultVial: Codable, Identifiable, Equatable {
     var labelText: String { "\(labelNumber) \(labelUnit.title)" }
     var shortID: String { String(id.uuidString.prefix(6)) }
     var linkTitle: String {
-        var parts = [labelText + " label"]
-        if let lot = details?.lot, !lot.isEmpty { parts.append("Lot \(lot)") }
+        var parts = [lotTitle]
+        if details?.lot.isEmpty == false { parts.append(labelText) }
         if let mixedKey {
-            parts.append("Mixed " + DayIdentity.formatted(key: mixedKey, rawDate: .now, style: .dateTime.month(.abbreviated).day()))
+            parts.append("Mixed " + DayIdentity.short(key: mixedKey))
         }
-        parts.append("#\(shortID)")
         return parts.joined(separator: " · ")
     }
 
-    /// Compact label for the dose sheet chips.
-    var chipTitle: String {
+    /// Compact label for the dose sheet and toasts.
+    var chipTitle: String { lotTitle }
+
+    /// What the person can read on the vial itself: its lot, or its label amount.
+    var lotTitle: String {
         if let lot = details?.lot, !lot.isEmpty { return "Lot \(lot)" }
-        return "#\(shortID) · \(labelText)"
+        return "\(labelText) vial"
+    }
+
+    /// Where the vial stands, using only entered amounts and dates.
+    var stateLine: String {
+        switch state {
+        case .unmixed: return "Sealed, \(labelText)"
+        case .mixed: return remainingML.map { "\(Vault.ml($0)) ml left" } ?? "Mixed"
+        case .finished: return finishedKey.map { "Used up \(DayIdentity.short(key: $0))" } ?? "Used up"
+        }
     }
 
     var displayColor: PeptideColor { color ?? .default(for: Peptide.category(for: peptideName)) }
+
+    /// How full to draw the vial, from the person's own last entry. Nil while unmixed.
+    var fillFraction: Double? {
+        guard let total = bacWaterAddedML, total > 0 else { return nil }
+        return min(1, max(0, (remainingML ?? 0) / total))
+    }
 
     func isValid(now: Date = .now) -> Bool {
         let wasMixed = mixedKey != nil
@@ -343,6 +360,14 @@ extension Journal {
             && vial.peptideName.caseInsensitiveCompare(peptide.name) == .orderedSame)
     }
 
+    /// The vial to picture beside a peptide: the latest one mixed, or sealed stock.
+    func pictureVial(for peptide: TrackedPeptide) -> VaultVial? {
+        vault.filter { $0.state != .finished && matches($0, peptide: peptide) }.max {
+            ($0.state == .mixed ? 1 : 0, $0.mixedKey ?? $0.addedKey, $0.shortID)
+                < ($1.state == .mixed ? 1 : 0, $1.mixedKey ?? $1.addedKey, $1.shortID)
+        }
+    }
+
     /// Any vial the person could have used that day: sealed stock already on hand,
     /// mixed vials still open, and finished vials through their finish date.
     /// Linking never changes amounts.
@@ -353,10 +378,18 @@ extension Journal {
             if let mixed = vial.mixedKey { return mixed <= day }
             return vial.state == .unmixed
         }.sorted {
-            let left = ($0.state == .mixed ? 0 : $0.state == .unmixed ? 1 : 2, $0.mixedKey ?? $0.addedKey, $0.shortID)
-            let right = ($1.state == .mixed ? 0 : $1.state == .unmixed ? 1 : 2, $1.mixedKey ?? $1.addedKey, $1.shortID)
-            return left > right
+            let left = $0.state == .mixed ? 0 : $0.state == .unmixed ? 1 : 2
+            let right = $1.state == .mixed ? 0 : $1.state == .unmixed ? 1 : 2
+            if left != right { return left < right }
+            return ($0.mixedKey ?? $0.addedKey, $0.shortID) > ($1.mixedKey ?? $1.addedKey, $1.shortID)
         }
+    }
+
+    /// The vial to link without asking: the only open one, or the only one at all.
+    /// Two open vials are never guessed between.
+    func obviousVial(for peptide: TrackedPeptide, on day: String) -> VaultVial? {
+        let choices = linkableVials(for: peptide, on: day), open = choices.filter { $0.state == .mixed }
+        return open.count == 1 ? open[0] : choices.count == 1 ? choices[0] : nil
     }
 
     var vault: [VaultVial] { vaultVials ?? [] }
@@ -417,6 +450,8 @@ struct VaultActivity: Identifiable {
             append(id: item.id, name: "BAC water", color: nil, details: item.details, sample: item.isSample, added: item.addedKey,
                    opened: item.openedKey, opening: "Bottle opened", finished: item.finishedKey, history: item.history)
         }
-        return result.reversed().sorted { $0.dayKey > $1.dayKey }
+        // Within a day, whatever happened to a vial comes after the batch was added.
+        func rank(_ entry: Self) -> Int { entry.id.hasSuffix(".added") ? 0 : 1 }
+        return result.reversed().sorted { ($0.dayKey, rank($0)) > ($1.dayKey, rank($1)) }
     }
 }

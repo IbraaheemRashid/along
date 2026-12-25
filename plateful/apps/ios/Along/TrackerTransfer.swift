@@ -1,7 +1,7 @@
 import Foundation
 
 /// CSV is an exchange format, not a backup. A preview contains a staged
-/// journal, never an in-place mutation. No date ordering or units are guessed.
+/// journal, never an in-place mutation. No date ordering, time or units are guessed.
 enum TrackerTransfer {
     struct Problem: LocalizedError, Equatable {
         let message: String
@@ -10,11 +10,18 @@ enum TrackerTransfer {
     }
 
     struct Options: Equatable {
-        enum DateOrder: String, CaseIterable { case iso = "YYYY-MM-DD", day = "D/M/YYYY", month = "M/D/YYYY" }
+        /// `iso` until someone says which way round "1/2/2025" goes, or only one way fits the file.
+        enum DateOrder: String, CaseIterable { case iso, day, month }
         var order = DateOrder.iso
         var weightUnit: WeightUnit?
+        var doseUnit: DoseUnit?
+        /// For doses that only have a date.
+        var time: DoseTime?
         var confirmTaken = false
     }
+
+    /// What a file can leave open. Along asks about these instead of guessing.
+    enum Question: CaseIterable { case dates, taken, time, doseUnit, weightUnit }
 
     struct Preview {
         let original: Journal
@@ -22,6 +29,16 @@ enum TrackerTransfer {
         var issues = [String]()
         var ignored = [String]()
         var examples = [String]()
+        /// The date order that was used, chosen or implied by the file.
+        var order = Options.DateOrder.iso
+        /// A date from the file that reads both ways, to ask about in words.
+        var example: (text: String, dayFirst: String, monthFirst: String)?
+        /// Questions this file raises, answered or not.
+        var asks = Set<Question>()
+        /// Records still left out because a question has no answer.
+        var waiting = 0
+        /// Records the journal already has, as when an updated file is imported again.
+        var known = 0
         var doseCount: Int { result.protocolLogs.count - original.protocolLogs.count }
         var noteCount: Int { result.journalNotes.count - original.journalNotes.count }
         var weightCount: Int { result.weights.count - original.weights.count }
@@ -52,6 +69,7 @@ enum TrackerTransfer {
         ["notes", "note", "shotnotes", "comment"],
         ["type", "recordtype"]
     ]
+    private static let noteColumn = 9
     private static func key(_ text: String) -> String {
         text.lowercased().filter { $0.isLetter || $0.isNumber }
     }
@@ -64,30 +82,30 @@ enum TrackerTransfer {
         let keys = headers.map(key)
         let mapping = try aliases.enumerated().map { index, names -> Int? in
             let matches = keys.indices.filter { names.contains(keys[$0]) }
-            guard matches.count < 2 else { throw Problem("Keep only one \(fields[index]) column.") }
+            // Several note columns are fine: they are read together.
+            guard matches.count < 2 || index == noteColumn else { throw Problem("Keep only one \(fields[index]) column.") }
             return matches.first
         }
         guard mapping[0] != nil, [2, 7, 9].contains(where: { mapping[$0] != nil }) else {
             throw Problem("Include a Date column and at least one of Shot, Peptide, Weight or Notes.")
         }
-        let clocks = ["HH:mm:ssXXXXX", "HH:mm:ss", "HH:mm", "h:mm a"].map { pattern in
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.calendar = DayIdentity.calendar(in: zone)
-            formatter.timeZone = zone
-            formatter.isLenient = false
-            formatter.dateFormat = "yyyy-MM-dd " + pattern
-            return formatter
-        }
+        let calendar = DayIdentity.calendar(in: zone)
         var plan = Preview(original: journal, result: journal)
-        plan.ignored = headers.indices.filter { !mapping.contains($0) }.map { String(headers[$0].prefix(50)) }
+        let noteIndices = keys.indices.filter { aliases[noteColumn].contains(keys[$0]) }
+        plan.ignored = headers.indices.filter { !mapping.contains($0) && !noteIndices.contains($0) }.map { String(headers[$0].prefix(50)) }
+        plan.order = options.order
+        if plan.order == .iso, let column = mapping[0] {
+            plan.order = impliedOrder(rows.dropFirst().compactMap { $0.indices.contains(column) ? splitDateTime(clean($0[column])).date : nil }) ?? .iso
+        }
         let hasFeelingColumns = headers == fields + feelingFields
         let along = headers == fields || hasFeelingColumns
         if hasFeelingColumns { plan.ignored = [] }
-        var feelingDays = Set(journal.orderedFeelings.map(\.dayKey))
+        var feelingDays = Dictionary(journal.orderedFeelings.map { ($0.dayKey, $0) }, uniquingKeysWith: { first, _ in first })
         let today = DayIdentity.key(for: now, timeZone: zone) ?? ""
         var byName = Dictionary(grouping: journal.protocolPeptides, by: { $0.name.lowercased() })
-        var weights = Set(journal.weights.compactMap { $0.dateKey ?? DayIdentity.key(for: $0.date, timeZone: zone) })
+        var weights = Dictionary(journal.weights.compactMap { entry in
+            (entry.dateKey ?? DayIdentity.key(for: entry.date, timeZone: zone)).map { ($0, entry.kilograms) }
+        }, uniquingKeysWith: { first, _ in first })
         var notes = Set(journal.journalNotes.map { NoteKey(day: $0.dateKey, peptide: $0.peptideID, text: $0.text) })
         var doses = Set(journal.protocolLogs.map { DoseKey(id: $0.peptideID, date: $0.takenAt) })
         var newPeptides = [TrackedPeptide]()
@@ -100,16 +118,82 @@ enum TrackerTransfer {
             func issue(_ message: String) { plan.issues.append("Row \(rowNumber) · \(message)") }
             func example(_ value: String) { if plan.examples.count < 6 { plan.examples.append(value) } }
             guard row.count == headers.count else { issue("Wrong number of columns"); continue }
-            func cell(_ column: Int) -> String {
-                guard let i = mapping[column] else { return "" }
-                let raw = row[i]
-                let text = along && raw.hasPrefix("'") ? String(raw.dropFirst()) : raw
-                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            func text(at index: Int) -> String {
+                let raw = row[index]
+                return clean(along && raw.hasPrefix("'") ? String(raw.dropFirst()) : raw)
             }
+            func cell(_ column: Int) -> String { mapping[column].map(text(at:)) ?? "" }
             func header(_ column: Int) -> String { mapping[column].map { keys[$0] } ?? "" }
-            guard let date = dateKey(cell(0), order: options.order), date <= today,
-                  let day = DayIdentity.date(for: date, timeZone: zone) else { issue("Invalid or future date"); continue }
+            func units(_ names: String..., same: [String: String]) -> Set<String> {
+                Set(names.map { $0.lowercased() }.filter { !$0.isEmpty }.map { same[$0] ?? $0 })
+            }
+
+            // The date comes first: a row that can't be added raises no questions.
+            let stamp = splitDateTime(cell(0))
+            let time = cell(1).isEmpty ? stamp.time : cell(1)
+            let orders: [Options.DateOrder] = plan.order == .iso ? [.day, .month] : [plan.order]
+            guard let written = orders.compactMap({ dateKey(stamp.date, order: $0) }).min() else {
+                issue(cell(0).isEmpty ? "No date" : "Can’t read the date “\(cell(0).prefix(40))”")
+                continue
+            }
+            let clock = time.isEmpty ? nil : timestamp(day: written, time: time, calendar: calendar)
+            // A date cell with its own time zone names an instant, so its day is the day it was here.
+            let date = cell(1).isEmpty && hasOffset(time) ? clock.flatMap { DayIdentity.key(for: $0, timeZone: zone) } ?? written : written
+            guard date <= today, let day = DayIdentity.date(for: date, timeZone: zone) else { issue("\(stamp.date) hasn’t happened yet"); continue }
+            let shown = DayIdentity.formatted(key: date, rawDate: day)
+
             let type = cell(10).lowercased()
+            let name = cell(2)
+            let hasDose = type == "dose" || type == "shot" || (!["note", "check-in"].contains(type) && (!name.isEmpty || !cell(3).isEmpty))
+            // The name can carry the amount: "Example 2.5mg".
+            let shot = cell(3).isEmpty ? splitShot(name) : (name: name, amount: cell(3))
+            let amount = splitQuantity(shot.amount)
+            let amountUnits = units(amount.unit, cell(4), ["dosemg": "mg", "dosemcg": "mcg"][header(3)] ?? "", same: ["µg": "mcg", "μg": "mcg"])
+            let status: DoseLog.Status? = switch cell(5).lowercased() {
+            case "taken", "true", "1", "yes", "completed", "": .taken
+            case "skipped": .skipped
+            default: nil
+            }
+            let doseProblem: String? = if !hasDose { nil }
+                else if !JournalValidation.text(shot.name, limit: TrackedPeptide.nameLimit, required: true) || shot.name.contains(where: { $0.isNewline || $0 == "\t" }) {
+                    "Check the peptide’s name"
+                } else if status == nil { "Dose not marked taken or skipped" }
+                else if !time.isEmpty && clock == nil { "Can’t read the time “\(time.prefix(30))”" }
+                else { nil }
+            let weight = splitQuantity(cell(7))
+            let weightLabel = header(7).replacingOccurrences(of: "weight", with: "")
+            let weightUnits = units(weight.unit, cell(8), ["kg", "lb", "lbs"].contains(weightLabel) ? weightLabel : "", same: ["lbs": "lb"])
+
+            // Raise everything the row leaves open at once, so nobody answers one question at a time.
+            var raised = Set<Question>()
+            if let numeric = numericDate(stamp.date), !numeric.yearFirst {
+                raised.insert(.dates)
+                if plan.example == nil, numeric.first != numeric.second,
+                   let dayFirst = dateKey(stamp.date, order: .day), let monthFirst = dateKey(stamp.date, order: .month) {
+                    plan.example = (stamp.date, dayFirst, monthFirst)
+                }
+            }
+            if hasDose, doseProblem == nil {
+                if cell(5).isEmpty { raised.insert(.taken) }
+                if time.isEmpty { raised.insert(.time) }
+                if status == .taken, !shot.amount.isEmpty, amountUnits.isEmpty { raised.insert(.doseUnit) }
+            }
+            if !cell(7).isEmpty, weightUnits.isEmpty { raised.insert(.weightUnit) }
+            plan.asks.formUnion(raised)
+            let open = raised.filter { question in
+                switch question {
+                case .dates: plan.order == .iso
+                case .taken: !options.confirmTaken
+                case .time: options.time == nil
+                case .doseUnit: options.doseUnit == nil
+                case .weightUnit: options.weightUnit == nil
+                }
+            }
+            if open.contains(.dates) {
+                plan.waiting += max(1, (hasDose ? 1 : 0) + (cell(7).isEmpty ? 0 : 1))
+                continue
+            }
+
             if type == "check-in", hasFeelingColumns {
                 let extra = row.dropFirst(fields.count)
                 var item = FeelingEntry(dayKey: date, note: cell(9))
@@ -125,95 +209,85 @@ enum TrackerTransfer {
                 item.symptoms = symptoms
                 item.symptomFree = free == "yes"
                 guard item.isValid(now: now) else { issue("Check ratings and symptom severity"); continue }
-                guard feelingDays.insert(date).inserted else { issue("Check-in already recorded for this date"); continue }
+                if let kept = feelingDays[date] {
+                    let isSame = kept.ratings == item.ratings && kept.symptoms == item.symptoms && kept.symptomFree == item.symptomFree && kept.note == item.note
+                    if isSame { plan.known += 1 } else { issue("There’s already a different check-in for \(shown)") }
+                    continue
+                }
+                feelingDays[date] = item
                 if plan.result.feelings == nil { plan.result.feelings = [] }
                 plan.result.feelings?.append(item)
-                example("\(date) · \(item.summary.prefix(80))")
+                example("\(shown) · \(item.summary.prefix(80))")
                 continue
             }
             guard ["", "weight", "dose", "shot", "note"].contains(type) else { issue("Unsupported record type"); continue }
-            let name = cell(2)
-            let note = cell(9).replacingOccurrences(of: "\r\n", with: "\n")
-            let hasDose = type == "dose" || type == "shot" || (type != "note" && (!name.isEmpty || !cell(3).isEmpty))
-            if !cell(7).isEmpty {
-                let weight = splitQuantity(cell(7))
-                let labelled = header(7).replacingOccurrences(of: "weight", with: "")
-                let label = ["kg", "lb", "lbs"].contains(labelled) ? labelled : ""
-                let units = [weight.unit, cell(8), label].map { $0.lowercased() }.filter { !$0.isEmpty }
-                    .map { $0 == "lbs" ? "lb" : $0 }
-                let unit = units.isEmpty ? options.weightUnit : WeightUnit(rawValue: units[0])
-                if let unit, Set(units).count <= 1, let raw = Double(weight.amount), JournalValidation.weight(unit.kilograms(raw)) {
-                    if weights.insert(date).inserted {
-                        weightRows.append(WeightEntry(date: day, kilograms: unit.kilograms(raw), dateKey: date))
-                        example("\(date) · \(weight.amount) \(unit.rawValue)")
-                    } else { issue("Weight already recorded for this date") }
-                } else { issue("Check weight and specify kg or lb") }
+            let note = noteIndices.map(text(at:)).filter { !$0.isEmpty }.joined(separator: "\n").replacingOccurrences(of: "\r\n", with: "\n")
+            if open.contains(.weightUnit) {
+                plan.waiting += 1
+            } else if !cell(7).isEmpty {
+                let unit = weightUnits.first.map { WeightUnit(rawValue: $0) } ?? options.weightUnit
+                if let unit, weightUnits.count < 2, let raw = Double(weight.amount), JournalValidation.weight(unit.kilograms(raw)) {
+                    let kilograms = unit.kilograms(raw)
+                    if let kept = weights[date] {
+                        if abs(kept - kilograms) < 0.05 { plan.known += 1 }
+                        else { issue("One weigh-in is kept per day, so \(weight.amount) \(unit.rawValue) on \(shown) is left out") }
+                    } else {
+                        weights[date] = kilograms
+                        weightRows.append(WeightEntry(date: day, kilograms: kilograms, dateKey: date))
+                        example("\(shown) · \(weight.amount) \(unit.rawValue)")
+                    }
+                } else { issue("Check the weight and its unit") }
             }
             if hasDose {
+                if !open.isDisjoint(with: [.taken, .time, .doseUnit]) { plan.waiting += 1; continue }
                 do {
-                    var peptideName = name
-                    var amount = cell(3)
-                    guard name.utf8.count <= 512 else { throw Problem("Check peptide name") }
-                    if amount.isEmpty,
-                       let tail = name.range(of: #"\s+[0-9]+(?:\.[0-9]+)?\s*(?:mg|mcg|µg|μg|iu|ml|units)$"#,
-                                             options: [.regularExpression, .caseInsensitive]) {
-                        peptideName = String(name[..<tail.lowerBound])
-                        amount = String(name[tail]).trimmingCharacters(in: .whitespaces)
-                    }
-                    guard JournalValidation.text(peptideName, limit: TrackedPeptide.nameLimit, required: true),
-                          !peptideName.contains("\n"), !peptideName.contains("\t") else { throw Problem("Check peptide name") }
-                    let status: DoseLog.Status
-                    switch cell(5).lowercased() {
-                    case "taken", "true", "1", "yes", "completed": status = .taken
-                    case "skipped": status = .skipped
-                    case "" where options.confirmTaken: status = .taken
-                    case "": throw Problem("Confirm the missing status or add a Status column")
-                    default: throw Problem("Dose not marked taken or skipped")
-                    }
-                    guard let moment = timestamp(day: date, time: cell(1), clocks: clocks), moment <= now else {
-                        throw Problem("Use a valid past time, e.g. 14:30")
-                    }
+                    if let doseProblem { throw Problem(doseProblem) }
+                    let peptideName = shot.name
+                    guard let status, let moment = clock ?? options.time?.date(on: date, timeZone: zone) else { throw Problem("Invalid dose details") }
+                    guard moment <= now else { throw Problem("This dose hasn’t happened yet") }
                     let matches = byName[peptideName.lowercased()] ?? []
                     guard matches.count <= 1 else { throw Problem("More than one peptide matches this name") }
                     let tracked = matches.first ?? TrackedPeptide(name: peptideName, schedule: .unscheduled, startKey: date,
                                                                 isPaused: true, doseRemindersEnabled: false)
-                    var log = DoseLog(peptideID: tracked.id, dayKey: date, status: status, takenAt: moment, note: note)
-                    if !amount.isEmpty {
-                        let part = splitQuantity(amount)
-                        let label = ["dosemg": "mg", "dosemcg": "mcg"][header(3)] ?? ""
-                        let units = [part.unit, cell(4), label].map { $0.lowercased() }.filter { !$0.isEmpty }
-                            .map { ["µg", "μg"].contains($0) ? "mcg" : $0 }
-                        guard status == .taken, Set(units).count == 1, let unit = DoseUnit(rawValue: units[0]),
-                              let value = Double(part.amount), value > 0 else { throw Problem("Check dose amount, unit or status") }
+                    var log = DoseLog(peptideID: tracked.id, dayKey: date, status: status, takenAt: moment)
+                    // A skipped dose has no amount or site, whatever the plan was.
+                    if !shot.amount.isEmpty && status == .taken {
+                        guard amountUnits.count < 2, let unit = amountUnits.first.map({ DoseUnit(rawValue: $0) }) ?? options.doseUnit,
+                              let value = Double(amount.amount), value > 0 else { throw Problem("Check the dose amount and unit") }
                         log.amount = value
                         log.unit = unit
                     }
-                    if !cell(6).isEmpty {
-                        let token = key(cell(6))
-                        log.site = InjectionSite.allCases.first {
-                            [$0.title, $0.shortTitle, $0.rawValue, $0.title.components(separatedBy: ", ").reversed().joined()].map(key).contains(token)
+                    // Nothing about the dose is lost over a site or a note Along can't hold as it is.
+                    var remarks = [String]()
+                    var siteLine = ""
+                    if !cell(6).isEmpty && status == .taken {
+                        log.site = site(cell(6))
+                        if log.site == nil {
+                            siteLine = "\nSite: \(cell(6).prefix(60))"
+                            remarks.append("“\(cell(6).prefix(60))” isn’t on the body map, so it’s kept in the note")
                         }
-                        guard log.site != nil, status == .taken else { throw Problem("Unrecognised or conflicting site") }
                     }
+                    let room = DoseLog.noteLimit - siteLine.count
+                    if note.count > room { remarks.append("This note is long, so only the start of it fits") }
+                    log.note = ((note.count > room ? note.prefix(room - 1) + "…" : note) + siteLine).trimmingCharacters(in: .whitespacesAndNewlines)
                     guard log.isValid(now: now), tracked.isValid else { throw Problem("Invalid dose details") }
-                    guard doses.insert(DoseKey(id: tracked.id, date: moment)).inserted else {
-                        throw Problem("Dose already recorded for this peptide and minute")
-                    }
+                    guard doses.insert(DoseKey(id: tracked.id, date: moment)).inserted else { plan.known += 1; continue }
                     if matches.isEmpty {
                         byName[peptideName.lowercased()] = [tracked]
                         newPeptides.append(tracked)
                     }
                     newLogs.append(log)
-                    example("\(date) \(cell(1)) · \(peptideName) · \(log.amountText ?? status.rawValue)")
+                    remarks.forEach(issue)
+                    example("\(shown)\(time.isEmpty ? "" : ", \(time)") · \(peptideName) · \(log.amountText ?? status.rawValue)")
                 } catch { issue(error.localizedDescription) }
             } else if !note.isEmpty {
                 let matches = byName[name.lowercased()] ?? []
                 if !name.isEmpty && matches.count != 1 { issue("Note needs an existing peptide or a blank Peptide column"); continue }
                 let item = JournalNote(dateKey: date, text: note, peptideID: matches.first?.id)
                 guard item.isValid(now: now) else { issue("Check note length and characters"); continue }
-                guard notes.insert(NoteKey(day: date, peptide: item.peptideID, text: note)).inserted else { issue("Duplicate note"); continue }
+                guard notes.insert(NoteKey(day: date, peptide: item.peptideID, text: note)).inserted else { plan.known += 1; continue }
                 newNotes.append(item)
-                example("\(date) · \(note.prefix(60))")
+                example("\(shown) · \(note.prefix(60))")
             } else if cell(7).isEmpty { issue("No supported records") }
         }
         guard journal.protocolPeptides.count + newPeptides.count <= TrackedPeptide.limit,
@@ -222,6 +296,11 @@ enum TrackerTransfer {
               feelingDays.count <= JournalBackup.maximumRecords,
               journal.journalNotes.count + newNotes.count <= JournalNote.limit else {
             throw Problem("This import would exceed journal limits. Choose a smaller file.")
+        }
+        var colors = journal.protocolPeptides.map(\.displayColor)
+        for index in newPeptides.indices {
+            newPeptides[index].color = .distinct(for: newPeptides[index].category, among: colors)
+            colors.append(newPeptides[index].displayColor)
         }
         if !newPeptides.isEmpty { plan.result.peptides = journal.protocolPeptides + newPeptides }
         if !newLogs.isEmpty { plan.result.doseLogs = journal.protocolLogs + newLogs }
@@ -237,27 +316,112 @@ enum TrackerTransfer {
         init(id: UUID, date: Date) { self.id = id; minute = Int(floor(date.timeIntervalSince1970 / 60)) }
     }
 
-    private static func dateKey(_ value: String, order: Options.DateOrder) -> String? {
-        if DayIdentity.isValid(value) { return value }
-        let parts = value.split(separator: "/", omittingEmptySubsequences: false)
-        guard order != .iso, parts.count == 3, parts[2].count == 4, parts.allSatisfy({ $0.count <= 4 && $0.allSatisfy(\.isNumber) }),
-              let a = Int(parts[0]), let b = Int(parts[1]), let y = Int(parts[2]) else { return nil }
-        let result = String(format: "%04d-%02d-%02d", y, order == .day ? b : a, order == .day ? a : b)
-        return DayIdentity.isValid(result) ? result : nil
+    /// Trims a cell, and turns the non-breaking spaces iPhones put before "AM" into plain ones.
+    private static func clean(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{202f}", with: " ").replacingOccurrences(of: "\u{a0}", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func timestamp(day: String, time: String, clocks: [DateFormatter]) -> Date? {
+    private static let stampPattern = #/(.+?)(?:T|,?\s+(?:at\s+)?)(\d{1,2}:\d{2}.*)/#
+
+    /// The date cell may hold the time too: "2025-01-14 08:32", "1/14/2025, 8:32 AM", "Jan 14, 2025 at 8:32 AM".
+    private static func splitDateTime(_ cell: String) -> (date: String, time: String) {
+        guard cell.contains(":"), let match = cell.wholeMatch(of: stampPattern) else { return (cell, "") }
+        return (String(match.1), String(match.2))
+    }
+
+    private static func hasOffset(_ time: String) -> Bool { time.hasSuffix("Z") || time.contains { $0 == "+" || $0 == "-" } }
+
+    private static func numericDate(_ value: String) -> (first: Int, second: Int, year: Int, yearFirst: Bool)? {
+        let parts = value.split(omittingEmptySubsequences: false) { "/.-".contains($0) }
+        guard parts.count == 3, parts.allSatisfy({ (1...4).contains($0.count) && $0.allSatisfy(\.isNumber) }),
+              let a = Int(parts[0]), let b = Int(parts[1]), let c = Int(parts[2]) else { return nil }
+        if parts[0].count == 4 { return (b, c, a, true) }
+        guard [2, 4].contains(parts[2].count) else { return nil }
+        return (a, b, parts[2].count == 2 ? 2000 + c : c, false)
+    }
+
+    /// Day first or month first, when only one of them fits every date in the file.
+    private static func impliedOrder(_ dates: [String]) -> Options.DateOrder? {
+        let numeric = dates.compactMap(numericDate).filter { !$0.yearFirst }
+        let day = numeric.contains { $0.first > 12 }, month = numeric.contains { $0.second > 12 }
+        return day == month ? nil : day ? .day : .month
+    }
+
+    private static func dateKey(_ value: String, order: Options.DateOrder) -> String? {
+        if DayIdentity.isValid(value) { return value }
+        func make(_ year: Int, _ month: Int, _ day: Int) -> String? {
+            let result = String(format: "%04d-%02d-%02d", year, month, day)
+            return DayIdentity.isValid(result) ? result : nil
+        }
+        if let date = numericDate(value) {
+            if date.yearFirst { return make(date.year, date.first, date.second) }
+            guard order != .iso else { return nil }
+            return order == .day ? make(date.year, date.second, date.first) : make(date.year, date.first, date.second)
+        }
+        // "Jan 14, 2025" or "Tue 14 January 2025"
+        let words = value.lowercased().split { !$0.isLetter && !$0.isNumber }
+        let numbers = words.compactMap { Int($0.prefix { $0.isNumber }) }
+        guard numbers.count == 2, let year = numbers.first(where: { $0 > 31 }), let day = numbers.first(where: { $0 <= 31 }),
+              let month = words.lazy.compactMap({ word in months.firstIndex { word.hasPrefix($0) } }).first else { return nil }
+        return make(year, month + 1, day)
+    }
+    private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+    /// Other apps have their own names for the same places: "Stomach - Upper Left", "R thigh", "Buttock (left)".
+    private static func site(_ text: String) -> InjectionSite? {
+        let token = key(text)
+        if let exact = InjectionSite.allCases.first(where: { [$0.title, $0.shortTitle, $0.rawValue].map(key).contains(token) }) { return exact }
+        let words = Set(text.lowercased().split { !$0.isLetter }.map(String.init))
+        let left = !words.isDisjoint(with: ["left", "l"]), right = !words.isDisjoint(with: ["right", "r"])
+        // Without a side, or with both, it can't be placed.
+        guard left != right else { return nil }
+        let places: [(Set<String>, InjectionSite, InjectionSite)] = [
+            (["abdomen", "abdominal", "stomach", "belly", "tummy"], .abdomenLeft, .abdomenRight),
+            (["thigh", "leg", "quad"], .thighLeft, .thighRight),
+            (["arm", "deltoid", "delt", "triceps"], .armLeft, .armRight),
+            (["glute", "buttock", "buttocks", "butt"], .gluteLeft, .gluteRight)
+        ]
+        let found = places.filter { !words.isDisjoint(with: $0.0) }
+        return found.count == 1 ? (left ? found[0].1 : found[0].2) : nil
+    }
+
+    private static let clockPattern = #/(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*(?:([ap])\.?m?\.?)?\s*(?:(z)|([+-])(\d{2}):?(\d{2}))?/#.ignoresCase()
+
+    /// "14:30", "2:30 PM", "14:30:05", "14:30:05+01:00", or a full date and time when travel moved the day.
+    private static func timestamp(day: String, time: String, calendar: Calendar) -> Date? {
         guard !time.isEmpty, time.utf8.count <= 30 else { return nil }
         if time.contains("T") { return ISO8601DateFormatter().date(from: time) }
-        for clock in clocks {
-            if let date = clock.date(from: "\(day) \(time)") { return date }
+        guard let match = time.wholeMatch(of: clockPattern)?.output, var hour = Int(match.1), let minute = Int(match.2), minute < 60 else { return nil }
+        if let half = match.4 {
+            guard (1...12).contains(hour) else { return nil }
+            hour = hour % 12 + (half.lowercased() == "p" ? 12 : 0)
         }
-        return nil
+        let second = match.3.flatMap { Int($0) } ?? 0
+        let date = day.split(separator: "-").compactMap { Int($0) }
+        guard hour < 24, second < 60, date.count == 3 else { return nil }
+        var calendar = calendar
+        if match.5 != nil { calendar.timeZone = TimeZone(secondsFromGMT: 0)! }
+        if let sign = match.6, let hours = match.7.flatMap({ Int($0) }), let minutes = match.8.flatMap({ Int($0) }) {
+            guard hours <= 14, minutes < 60, let zone = TimeZone(secondsFromGMT: (hours * 60 + minutes) * (sign == "-" ? -60 : 60)) else { return nil }
+            calendar.timeZone = zone
+        }
+        return calendar.date(from: DateComponents(year: date[0], month: date[1], day: date[2], hour: hour, minute: minute, second: second))
     }
 
     private static func splitQuantity(_ value: String) -> (amount: String, unit: String) {
-        let amount = value.prefix { $0.isNumber || $0 == "." }
-        return (String(amount), String(value.dropFirst(amount.count)).trimmingCharacters(in: .whitespaces))
+        let amount = value.prefix { $0.isNumber || $0 == "." || $0 == "," }
+        let unit = String(value.dropFirst(amount.count)).trimmingCharacters(in: .whitespaces)
+        // "2,5" is a decimal comma; "1,000" could be either, so it stays unreadable.
+        let digits = amount.split(separator: ",", omittingEmptySubsequences: false)
+        let decimal = digits.count == 2 && (1...2).contains(digits[1].count) && !amount.contains(".")
+        return (decimal ? digits.joined(separator: ".") : String(amount), unit)
+    }
+
+    private static func splitShot(_ name: String) -> (name: String, amount: String) {
+        guard name.utf8.count <= 512, let tail = name.range(of: #"\s+[0-9]+(?:[.,][0-9]+)?\s*(?:mg|mcg|µg|μg|iu|ml|units)$"#,
+                                                            options: [.regularExpression, .caseInsensitive]) else { return (name, "") }
+        return (String(name[..<tail.lowerBound]), String(name[tail]).trimmingCharacters(in: .whitespaces))
     }
 
     // A bounded RFC 4180 reader. Quoted commas, quotes, CRLF and multiline notes
@@ -279,12 +443,15 @@ enum TrackerTransfer {
                 row = []
             }
         }
+        // Many spreadsheets save "CSV" with semicolons or tabs instead.
+        let heading = value.prefix { !$0.isNewline }
+        let separator: Character = heading.contains(",") ? "," : heading.contains(";") ? ";" : heading.contains("\t") ? "\t" : ","
         var start = true
         while let c = chars.next() {
             if start { start = false; if c == "\u{feff}" { continue } }
             if quoted {
                 if c == "\"" { quoted = false; closed = true } else { field.append(c) }
-            } else if c == "," || c.isNewline {
+            } else if c == separator || c.isNewline {
                 try finish(c.isNewline)
             } else if c == "\"" && (closed || field.isEmpty) {
                 if closed { field.append("\"") }

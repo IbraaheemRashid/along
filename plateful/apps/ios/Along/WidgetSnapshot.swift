@@ -3,173 +3,158 @@ import Foundation
 import WidgetKit
 #endif
 
-/// One scheduled dose row shown in the Home Screen widget.
-struct AlongWidgetDose: Codable, Equatable, Hashable, Identifiable, Sendable {
+/// One planned dose as the widget knows it. A private widget never receives the
+/// name, amount or colour at all, so they can't leak from its storage.
+struct AlongWidgetDose: Codable, Equatable, Identifiable, Sendable {
+    struct Tint: Codable, Equatable, Sendable { var red: Double, green: Double, blue: Double }
+
+    /// `ReminderDestination.identifier`: enough for the app to find this dose again.
     var id: String
-    var name: String
+    var name: String?
     var amount: String?
-    var timeLabel: String
-    var isLogged: Bool
+    var tint: Tint?
+    var at: Date
+    var recordedAt: Date?
+    var isSkipped = false
+
+    var isRecorded: Bool { recordedAt != nil }
 }
 
-/// Lightweight, privacy-aware snapshot written by Along and read by AlongWidgetExtension.
+struct AlongWidgetDay: Codable, Equatable, Sendable {
+    var key: String
+    var doses: [AlongWidgetDose]
+}
+
+/// The next two weeks of someone's plan, written by the app and read by the
+/// widget. Carrying the days ahead keeps it right after midnight without opening
+/// the app.
 struct AlongWidgetSnapshot: Codable, Equatable, Sendable {
-    var updatedAt: Date
-    var dayKey: String
-    var recordedToday: Int
-    var scheduledToday: Int
-    var nextDoseName: String?
-    var nextDoseAmount: String?
-    var nextDoseTime: Date?
-    var nextDoseDayLabel: String?
-    var upcomingToday: [AlongWidgetDose]
-    var isSample: Bool
+    static let horizon = 14
 
-    var progressFraction: Double? {
-        guard scheduledToday > 0 else { return nil }
-        return min(1, Double(recordedToday) / Double(scheduledToday))
+    var days: [AlongWidgetDay]
+    var isPrivate = false
+    var isSample = false
+
+    func moment(at now: Date, calendar: Calendar = .current) -> AlongWidgetMoment {
+        let todayKey = Self.key(for: now, calendar: calendar)
+        guard let index = days.firstIndex(where: { $0.key == todayKey }) else {
+            return AlongWidgetMoment(phase: .unknown, isPrivate: isPrivate, isSample: isSample)
+        }
+        let today = days[index].doses
+        let later = days[(index + 1)...]
+        let waiting = today.first { !$0.isRecorded }
+        let next = waiting ?? later.lazy.compactMap(\.doses.first).first
+        var moment = AlongWidgetMoment(phase: .due, today: today, next: next, isPrivate: isPrivate, isSample: isSample)
+        if waiting == nil {
+            moment.phase = !today.isEmpty ? .done : next != nil ? .rest : .noPlan
+            moment.nextDay = next.map { Self.dayName($0.at, from: now, calendar: calendar) }
+        }
+        moment.upcoming = Array(later.flatMap(\.doses).prefix(4)).map { ($0, Self.dayName($0.at, from: now, calendar: calendar)) }
+            .map(AlongWidgetMoment.Upcoming.init)
+        return moment
     }
 
-    var isAllRecordedToday: Bool {
-        scheduledToday > 0 && recordedToday >= scheduledToday
+    /// The moments when the widget has something new to say on its own.
+    func changes(after now: Date, days count: Int = 6, calendar: Calendar = .current) -> [Date] {
+        let start = calendar.startOfDay(for: now)
+        return [now] + (1...count).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
-    private static func civilDayKey(for date: Date, calendar: Calendar) -> String {
+    static func key(for date: Date, calendar: Calendar) -> String {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = calendar.timeZone
         let parts = gregorian.dateComponents([.year, .month, .day], from: date)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else { return "" }
-        return String(format: "%04d-%02d-%02d", year, month, day)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    /// Reconciles a persisted snapshot against the current clock so midnight rollover
-    /// never shows yesterday's "Done" or past doses on a fresh calendar day.
-    func resolved(for now: Date, calendar: Calendar = .current) -> AlongWidgetSnapshot {
-        let todayKey = Self.civilDayKey(for: now, calendar: calendar)
-        guard !dayKey.isEmpty, dayKey != todayKey else { return self }
-        var copy = self
-        copy.dayKey = ""
-        copy.recordedToday = 0
-        copy.scheduledToday = 0
-        copy.upcomingToday = []
-        if let nextTime = copy.nextDoseTime {
-            if nextTime <= now {
-                copy.nextDoseName = nil
-                copy.nextDoseAmount = nil
-                copy.nextDoseTime = nil
-                copy.nextDoseDayLabel = nil
-            } else {
-                let nextKey = Self.civilDayKey(for: nextTime, calendar: calendar)
-                if nextKey == todayKey {
-                    copy.nextDoseDayLabel = "Today"
-                } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
-                          nextKey == Self.civilDayKey(for: tomorrow, calendar: calendar) {
-                    copy.nextDoseDayLabel = "Tomorrow"
-                }
-            }
+    static func dayName(_ date: Date, from now: Date, calendar: Calendar) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        var style = Date.FormatStyle(timeZone: calendar.timeZone)
+        switch days {
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        case 2..<7: style = style.weekday(.wide)
+        default: style = style.weekday(.abbreviated).day().month(.abbreviated)
         }
-        return copy
+        return date.formatted(style)
     }
 
-    /// Compares user-visible content ignoring `updatedAt` so repeated syncs do not
-    /// trigger redundant WidgetKit timeline reloads.
-    func hasSameContent(as other: AlongWidgetSnapshot) -> Bool {
-        dayKey == other.dayKey
-            && recordedToday == other.recordedToday
-            && scheduledToday == other.scheduledToday
-            && nextDoseName == other.nextDoseName
-            && nextDoseAmount == other.nextDoseAmount
-            && nextDoseTime == other.nextDoseTime
-            && nextDoseDayLabel == other.nextDoseDayLabel
-            && upcomingToday == other.upcomingToday
-            && isSample == other.isSample
-    }
-
-    static func empty(now: Date = .now) -> AlongWidgetSnapshot {
-        AlongWidgetSnapshot(
-            updatedAt: now,
-            dayKey: "",
-            recordedToday: 0,
-            scheduledToday: 0,
-            nextDoseName: nil,
-            nextDoseAmount: nil,
-            nextDoseTime: nil,
-            nextDoseDayLabel: nil,
-            upcomingToday: [],
-            isSample: false
-        )
-    }
-
-    /// Fictional sample data used strictly for WidgetKit gallery previews and placeholders.
-    /// Uses neutral non-prescriptive placeholder labels with no numeric doses.
-    static func placeholder(now: Date = .now, calendar: Calendar = .current) -> AlongWidgetSnapshot {
-        let evening = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: now) ?? now.addingTimeInterval(3600)
-        let morning = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: now) ?? now
-        let night = calendar.date(bySettingHour: 21, minute: 0, second: 0, of: now) ?? evening.addingTimeInterval(3600)
-        let morningText = morning.formatted(date: .omitted, time: .shortened)
-        let eveningText = evening.formatted(date: .omitted, time: .shortened)
-        let nightText = night.formatted(date: .omitted, time: .shortened)
-        return AlongWidgetSnapshot(
-            updatedAt: now,
-            dayKey: "",
-            recordedToday: 1,
-            scheduledToday: 3,
-            nextDoseName: "Example protocol",
-            nextDoseAmount: nil,
-            nextDoseTime: evening,
-            nextDoseDayLabel: "Today",
-            upcomingToday: [
-                AlongWidgetDose(id: "sample-1", name: "Morning entry", amount: nil, timeLabel: morningText, isLogged: true),
-                AlongWidgetDose(id: "sample-2", name: "Example protocol", amount: nil, timeLabel: eveningText, isLogged: false),
-                AlongWidgetDose(id: "sample-3", name: "Evening entry", amount: nil, timeLabel: nightText, isLogged: false),
-            ],
-            isSample: true
-        )
+    /// Made-up entries for the widget gallery, with no amounts and no real peptide.
+    static func example(now: Date = .now, calendar: Calendar = .current) -> AlongWidgetSnapshot {
+        let start = calendar.startOfDay(for: now)
+        func dose(_ id: Int, _ name: String, _ hour: Int, _ tint: AlongWidgetDose.Tint, recorded: Bool = false) -> AlongWidgetDose {
+            let at = calendar.date(byAdding: .hour, value: hour, to: start) ?? now
+            return AlongWidgetDose(id: "example.\(id)", name: name, tint: tint, at: at, recordedAt: recorded ? at : nil)
+        }
+        return AlongWidgetSnapshot(days: [AlongWidgetDay(key: key(for: now, calendar: calendar), doses: [
+            dose(1, "Morning dose", 8, .init(red: 0.059, green: 0.569, blue: 0.392), recorded: true),
+            dose(2, "Evening dose", 20, .init(red: 0.165, green: 0.502, blue: 1)),
+            dose(3, "Night dose", 22, .init(red: 0.988, green: 0.29, blue: 0.549)),
+        ])], isSample: true)
     }
 }
 
-/// Shared UserDefaults bridge between Along and AlongWidgetExtension.
-/// Falls back cleanly to `.standard` in unsigned simulator builds where the App Group
-/// container is unavailable.
+/// What the widget says at one point in time.
+struct AlongWidgetMoment {
+    enum Phase { case unknown, noPlan, due, done, rest }
+    struct Upcoming: Identifiable {
+        var dose: AlongWidgetDose
+        var day: String
+        var id: String { dose.id }
+        init(_ pair: (AlongWidgetDose, String)) { (dose, day) = pair }
+    }
+
+    var phase: Phase
+    var today: [AlongWidgetDose] = []
+    /// The first dose today without a record, or the first one on a later day.
+    var next: AlongWidgetDose?
+    /// Nil while the next dose is today.
+    var nextDay: String?
+    var upcoming: [Upcoming] = []
+    var isPrivate = false
+    var isSample = false
+
+    var recorded: Int { today.filter(\.isRecorded).count }
+    var fraction: Double? { today.isEmpty ? nil : Double(recorded) / Double(today.count) }
+}
+
+/// The App Group storage both sides can open. Unsigned simulator builds have no
+/// group container, so they fall back to the app's own defaults.
 enum AlongWidgetStore {
     static let appGroupID = "group.dev.along.prototype"
-    static let snapshotKey = "along.widget.snapshot.v1"
+    static let snapshotKey = "along.widget.snapshot.v2"
+    private static let retiredKey = "along.widget.snapshot.v1"
 
-    private static let syncQueue = DispatchQueue(label: "dev.along.widget.sync", qos: .utility)
+    private static let queue = DispatchQueue(label: "dev.along.widget.sync", qos: .utility)
 
-    static var defaults: UserDefaults {
-        UserDefaults(suiteName: appGroupID) ?? .standard
-    }
+    static var defaults: UserDefaults { UserDefaults(suiteName: appGroupID) ?? .standard }
 
     static func load() -> AlongWidgetSnapshot? {
-        guard let data = defaults.data(forKey: snapshotKey) else { return nil }
-        return try? JSONDecoder().decode(AlongWidgetSnapshot.self, from: data)
+        defaults.data(forKey: snapshotKey).flatMap { try? JSONDecoder().decode(AlongWidgetSnapshot.self, from: $0) }
     }
 
-    static func save(_ snapshot: AlongWidgetSnapshot) {
-        if let existing = load(), existing.hasSameContent(as: snapshot) {
-            return
+    /// Writes on a background queue. `wait` is for a dose logged from the widget,
+    /// which redraws the moment that action returns.
+    static func save(_ snapshot: AlongWidgetSnapshot, wait: Bool = false) {
+        let write = {
+            guard load() != snapshot, let data = try? JSONEncoder().encode(snapshot) else { return }
+            defaults.removeObject(forKey: retiredKey)
+            defaults.set(data, forKey: snapshotKey)
+            reload()
         }
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        defaults.set(data, forKey: snapshotKey)
-        reloadTimelines()
+        if wait { queue.sync(execute: write) } else { queue.async(execute: write) }
     }
 
     static func clear() {
-        syncQueue.async {
+        queue.async {
+            defaults.removeObject(forKey: retiredKey)
             guard defaults.object(forKey: snapshotKey) != nil else { return }
             defaults.removeObject(forKey: snapshotKey)
-            reloadTimelines()
+            reload()
         }
     }
 
-    fileprivate static func saveAsync(_ snapshot: AlongWidgetSnapshot) {
-        syncQueue.async {
-            save(snapshot)
-        }
-    }
-
-    private static func reloadTimelines() {
+    private static func reload() {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
@@ -178,73 +163,26 @@ enum AlongWidgetStore {
 
 #if !WIDGET_EXTENSION
 extension AlongWidgetSnapshot {
-    static func build(from journal: Journal, referenceDate: Date = .now, timeZone: TimeZone = .current) -> AlongWidgetSnapshot {
-        let dayKey = DayIdentity.key(for: referenceDate, timeZone: timeZone) ?? ""
+    init(journal: Journal, profile: String, isPrivate: Bool, now: Date = .now, timeZone: TimeZone = .current) {
+        let today = DayIdentity.key(for: now, timeZone: timeZone) ?? ""
+        let recent = journal.protocolLogs.filter { $0.dayKey >= today }
         let peptides = journal.protocolPeptides
-        let logs = journal.protocolLogs
-
-        let todaySlots = dayKey.isEmpty
-            ? []
-            : ProtocolSchedule.slots(on: dayKey, peptides: peptides, logs: logs).filter { !$0.isExtra }
-        let scheduledToday = todaySlots.count
-        let recordedToday = todaySlots.filter { $0.log != nil }.count
-
-        let next = ProtocolSchedule.nextDose(after: referenceDate, peptides: peptides, logs: logs, timeZone: timeZone)
-        let nextDoseDayLabel: String? = next.map { item in
-            if item.slot.dayKey == dayKey {
-                return "Today"
-            }
-            if !dayKey.isEmpty, ProtocolSchedule.key(dayKey, adding: 1) == item.slot.dayKey {
-                return "Tomorrow"
-            }
-            return DayIdentity.formatted(
-                key: item.slot.dayKey,
-                rawDate: item.at,
-                style: .dateTime.weekday(.abbreviated).month(.abbreviated).day()
-            )
+        days = (0..<Self.horizon).compactMap { offset in
+            guard let key = ProtocolSchedule.key(today, adding: offset) else { return nil }
+            let slots = ProtocolSchedule.slots(on: key, peptides: peptides, logs: recent)
+            return AlongWidgetDay(key: key, doses: slots.compactMap { slot in
+                guard let time = slot.time, let at = time.date(on: key, timeZone: timeZone) else { return nil }
+                let tint = slot.peptide.displayColor.rgb
+                return AlongWidgetDose(
+                    id: ReminderDestination(profile: profile, peptideID: slot.peptide.id, minutes: time.minutes, dayKey: key).identifier,
+                    name: isPrivate ? nil : slot.peptide.name,
+                    amount: isPrivate ? nil : slot.log?.amountText ?? slot.peptide.amountText,
+                    tint: isPrivate ? nil : .init(red: tint.red, green: tint.green, blue: tint.blue),
+                    at: at, recordedAt: slot.log?.takenAt, isSkipped: slot.isSkipped)
+            }.sorted { $0.at < $1.at })
         }
-
-        // Keep up to 3 doses for today. When more than 3 are scheduled, favour
-        // remaining unlogged slots first while preserving chronological order.
-        let selectedIndices: [Int]
-        if todaySlots.count <= 3 {
-            selectedIndices = Array(todaySlots.indices)
-        } else {
-            let unlogged = todaySlots.indices.filter { todaySlots[$0].log == nil }
-            let logged = todaySlots.indices.filter { todaySlots[$0].log != nil }
-            selectedIndices = Array((unlogged + logged).prefix(3)).sorted()
-        }
-
-        let upcomingToday = selectedIndices.map { index -> AlongWidgetDose in
-            let slot = todaySlots[index]
-            return AlongWidgetDose(
-                id: slot.id,
-                name: slot.peptide.name,
-                amount: slot.log?.amountText ?? slot.peptide.amountText,
-                timeLabel: slot.time?.text ?? "",
-                isLogged: slot.log != nil
-            )
-        }
-
-        return AlongWidgetSnapshot(
-            updatedAt: referenceDate,
-            dayKey: dayKey,
-            recordedToday: recordedToday,
-            scheduledToday: scheduledToday,
-            nextDoseName: next?.slot.peptide.name,
-            nextDoseAmount: next?.slot.peptide.amountText,
-            nextDoseTime: next?.at,
-            nextDoseDayLabel: nextDoseDayLabel,
-            upcomingToday: upcomingToday,
-            isSample: journal.hasSampleData || journal.isDesignPreview == true
-        )
-    }
-}
-
-extension AlongWidgetStore {
-    static func sync(journal: Journal, referenceDate: Date = .now, timeZone: TimeZone = .current) {
-        let snapshot = AlongWidgetSnapshot.build(from: journal, referenceDate: referenceDate, timeZone: timeZone)
-        saveAsync(snapshot)
+        self.isPrivate = isPrivate
+        isSample = journal.hasSampleData || journal.isDesignPreview == true
     }
 }
 #endif

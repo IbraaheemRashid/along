@@ -154,6 +154,12 @@ struct DoseSchedule: Codable, Equatable {
     }
 
     var timesSummary: String { sortedTimes.map(\.text).joined(separator: " · ") }
+
+    /// The whole plan in one line: "Every day at 8:00 and 20:00".
+    var sentence: String {
+        guard kind != .unscheduled, !times.isEmpty else { return "No schedule yet" }
+        return "\(summary) at \(sortedTimes.map(\.text).formatted(.list(type: .and)))"
+    }
 }
 
 /// A colour the person picks for a peptide so they can recognise it at a glance.
@@ -164,24 +170,63 @@ enum PeptideColor: String, Codable, CaseIterable, Identifiable {
 
     var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 
-    /// sRGB components. The first six (and graphite) are the category tints the
-    /// app used before colours were editable, so existing peptides look the same.
+    /// sRGB components, strong enough to carry a white monogram. Only the raw
+    /// value is stored, so retuning a tint never changes anyone's record.
+    /// Chosen so any two stay apart with red-green colour blindness too.
     var rgb: (red: Double, green: Double, blue: Double) {
         switch self {
-        case .blue: (0.42, 0.62, 0.93)
-        case .green: (0.36, 0.72, 0.56)
-        case .pink: (0.93, 0.55, 0.62)
-        case .purple: (0.66, 0.55, 0.85)
-        case .orange: (0.93, 0.65, 0.36)
-        case .indigo: (0.45, 0.52, 0.85)
-        case .teal: (0.13, 0.64, 0.70)
-        case .red: (0.87, 0.30, 0.29)
-        case .yellow: (0.84, 0.70, 0.10)
-        case .graphite: (0.6, 0.6, 0.65)
+        case .blue: (0.165, 0.502, 1.000)
+        case .green: (0.059, 0.569, 0.392)
+        case .pink: (0.988, 0.290, 0.549)
+        case .purple: (0.486, 0.184, 0.816)
+        case .orange: (0.894, 0.333, 0.110)
+        case .indigo: (0.200, 0.188, 0.604)
+        case .teal: (0.000, 0.596, 0.690)
+        case .red: (0.659, 0.059, 0.173)
+        case .yellow: (0.800, 0.600, 0.000)
+        case .graphite: (0.322, 0.353, 0.400)
         }
     }
 
-    var color: Color { Color(red: rgb.red, green: rgb.green, blue: rgb.blue) }
+    /// The same colours, lifted for dots, bars and grids on a dark card.
+    private var darkRGB: (red: Double, green: Double, blue: Double) {
+        switch self {
+        case .blue: (0.333, 0.627, 1.000)
+        case .green: (0.078, 0.627, 0.443)
+        case .pink: (1.000, 0.455, 0.667)
+        case .purple: (0.573, 0.278, 0.902)
+        case .orange: (0.925, 0.396, 0.188)
+        case .indigo: (0.240, 0.298, 0.720)
+        case .teal: (0.122, 0.714, 0.812)
+        case .red: (0.769, 0.149, 0.247)
+        case .yellow: (0.878, 0.690, 0.125)
+        case .graphite: (0.447, 0.482, 0.533)
+        }
+    }
+
+    /// For marks: dots, bars and grid squares.
+    var color: Color { Self.adaptive(rgb, darkRGB) }
+
+    /// For caps and labels that carry white lettering. The deepest colours lift
+    /// a little in the dark; the rest stay as they are so the lettering reads.
+    var cap: Color {
+        switch self {
+        case .indigo, .red, .graphite, .purple: Self.adaptive(rgb, darkRGB)
+        default: Self.adaptive(rgb, rgb)
+        }
+    }
+
+    private typealias Components = (red: Double, green: Double, blue: Double)
+    private static func adaptive(_ light: Components, _ dark: Components) -> Color {
+        #if canImport(UIKit)
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.red, green: c.green, blue: c.blue, alpha: 1)
+        })
+        #else
+        Color(red: light.red, green: light.green, blue: light.blue)
+        #endif
+    }
 
     /// The colour a peptide shows until the person picks one.
     static func `default`(for category: String) -> PeptideColor {
@@ -194,6 +239,13 @@ enum PeptideColor: String, Codable, CaseIterable, Identifiable {
         case "Cognitive", "Sleep": .indigo
         default: .graphite
         }
+    }
+
+    /// Colour is how people tell peptides apart, so a second one from the same
+    /// category takes the next free colour. Nil when the category's own is free.
+    static func distinct(for category: String, among used: [PeptideColor]) -> PeptideColor? {
+        guard used.contains(.default(for: category)) else { return nil }
+        return allCases.first { !used.contains($0) }
     }
 }
 
@@ -363,6 +415,47 @@ struct DoseSlot: Identifiable, Equatable {
     var isTaken: Bool { log?.status == .taken }
     var isSkipped: Bool { log?.status == .skipped }
     var isExtra: Bool { time == nil }
+
+    /// Whether "taken now" is a fair thing to save from one tap. The morning after, only the
+    /// person knows when they took last night's dose. One answered soon after midnight still counts.
+    func canLogAsNow(_ now: Date = .now, timeZone: TimeZone = .current) -> Bool {
+        if dayKey == DayIdentity.key(for: now, timeZone: timeZone) { return true }
+        guard let planned = time?.date(on: dayKey, timeZone: timeZone) else { return false }
+        return (0..<3 * 3600).contains(now.timeIntervalSince(planned))
+    }
+}
+
+/// How one peptide's day looks in a grid. A past day without a record is
+/// unknown, never a miss.
+enum PeptideDayState: Equatable {
+    case none, planned, logged, partial(Double), skipped, noRecord, onBreak
+
+    /// `logs` only needs to hold that day's records for the peptide.
+    init(_ peptide: TrackedPeptide, on key: String, logs: [DoseLog], today: String) {
+        let slots = ProtocolSchedule.slots(on: key, peptides: [peptide], logs: logs)
+        let scheduled = slots.filter { !$0.isExtra }
+        guard !scheduled.isEmpty else {
+            self = slots.contains(where: \.isTaken) ? .logged : peptide.plannedBreak(on: key) != nil ? .onBreak : .none
+            return
+        }
+        let taken = scheduled.filter(\.isTaken).count
+        if taken == scheduled.count { self = .logged }
+        else if taken > 0 { self = .partial(Double(taken) / Double(scheduled.count)) }
+        else if scheduled.allSatisfy(\.isSkipped) { self = .skipped }
+        else { self = key >= today ? .planned : .noRecord }
+    }
+
+    var spoken: String {
+        switch self {
+        case .none: "nothing scheduled"
+        case .planned: "planned"
+        case .logged: "logged"
+        case .partial: "partly logged"
+        case .skipped: "skipped"
+        case .noRecord: "no record"
+        case .onBreak: "planned break"
+        }
+    }
 }
 
 struct Adherence: Equatable {
@@ -464,6 +557,30 @@ enum ProtocolSchedule {
             }
         }
         return nil
+    }
+
+    /// "Today at 8:00 AM", "Tomorrow at …", a weekday inside the week, then the date.
+    static func phrase(_ next: (slot: DoseSlot, at: Date), today: String) -> String {
+        let day: String
+        switch days(from: today, to: next.slot.dayKey) ?? .max {
+        case 0: day = "Today"
+        case 1: day = "Tomorrow"
+        case 2..<7: day = DayIdentity.formatted(key: next.slot.dayKey, rawDate: next.at, style: .dateTime.weekday(.wide))
+        default: day = DayIdentity.formatted(key: next.slot.dayKey, rawDate: next.at, style: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
+        return "\(day) at \(next.at.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// Where a peptide is in its plan: today's dose for as long as it has no record, then the next one.
+    static func nextLine(for peptide: TrackedPeptide, logs: [DoseLog], now: Date, timeZone: TimeZone = .current) -> String? {
+        guard !peptide.isPaused, peptide.schedule.kind != .unscheduled,
+              let today = DayIdentity.key(for: now, timeZone: timeZone) else { return nil }
+        let open = slots(on: today, peptides: [peptide], logs: logs).first { slot in
+            guard !slot.isExtra, slot.log == nil, let at = slot.time?.date(on: today, timeZone: timeZone) else { return false }
+            return at < now
+        }
+        if let time = open?.time { return "Today at \(time.text), not logged yet" }
+        return nextDose(after: now, peptides: [peptide], logs: logs, timeZone: timeZone).map { "Next: \(phrase($0, today: today))" }
     }
 
     /// The most recent site used for this peptide, to support rotation tracking.
@@ -655,7 +772,8 @@ struct WeeklyProtocolSummary: Equatable {
         endKey = end
 
         if DayIdentity.isValid(start) && DayIdentity.isValid(end) {
-            let startText = DayIdentity.formatted(key: start, rawDate: .distantPast, style: .dateTime.month(.abbreviated).day())
+            let short = Date.FormatStyle.dateTime.month(.abbreviated).day()
+            let startText = DayIdentity.formatted(key: start, rawDate: .distantPast, style: start.prefix(4) == end.prefix(4) ? short : short.year())
             let endText = DayIdentity.formatted(key: end, rawDate: .distantPast, style: .dateTime.month(.abbreviated).day().year())
             dateRangeLabel = "\(startText) – \(endText)"
         } else {
@@ -830,8 +948,12 @@ extension SetupDraft {
     /// The person's own setup answers as a starting protocol. Amounts stay
     /// empty: only the person can enter a dose.
     func initialPeptides(startKey: String) -> [TrackedPeptide] {
-        compounds.prefix(TrackedPeptide.limit).map { name in
-            TrackedPeptide(name: name, schedule: schedule(for: name), startKey: startKey)
+        var used: [PeptideColor] = []
+        return compounds.prefix(TrackedPeptide.limit).map { name in
+            var peptide = TrackedPeptide(name: name, schedule: schedule(for: name), startKey: startKey)
+            peptide.color = .distinct(for: peptide.category, among: used)
+            used.append(peptide.displayColor)
+            return peptide
         }
     }
 }

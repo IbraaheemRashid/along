@@ -69,7 +69,7 @@ import UserNotifications
         let state = await client.state()
         guard revision == stateRevision, !isBusy else { return }
         permission = state.permission
-        scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
+        scheduledIDs = state.pendingIDs.filter(Self.isPlannedReminder)
         hasRefreshed = true
     }
 
@@ -118,7 +118,7 @@ import UserNotifications
             await client.removeAllAlongReminders()
             let state = await client.state()
             permission = state.permission
-            scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
+            scheduledIDs = state.pendingIDs.filter(Self.isPlannedReminder)
             hasRefreshed = true
             guard scheduledIDs.isEmpty else { message = "Reminders couldn’t be removed. Please try turning them off again."; return false }
             persist(requested)
@@ -129,7 +129,7 @@ import UserNotifications
         if state.permission == .notDetermined {
             guard allowPrompt else {
                 permission = state.permission
-                scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
+                scheduledIDs = state.pendingIDs.filter(Self.isPlannedReminder)
                 hasRefreshed = true
                 return false
             }
@@ -140,7 +140,7 @@ import UserNotifications
         permission = state.permission
         hasRefreshed = true
         guard state.permission.canSchedule else {
-            scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
+            scheduledIDs = state.pendingIDs.filter(Self.isPlannedReminder)
             message = "Notifications are off. You can allow them in iOS Settings, then return here and save your choices."
             return false
         }
@@ -157,8 +157,15 @@ import UserNotifications
         do {
             try await client.replace(with: schedules)
             state = await client.state()
+            let settled = state.pendingIDs.filter { id in
+                id.hasPrefix(ReminderPlanner.snoozePrefix)
+                    && ReminderDestination(identifier: id, deliveredAt: .now)?.isWaiting(in: self.sources) != true
+            }
+            if !settled.isEmpty { await client.remove(settled) }
+            let current = self.sources
+            await client.clearDelivered { ReminderDestination.isDone($0, deliveredAt: $1, sources: current) }
             permission = state.permission
-            scheduledIDs = state.pendingIDs.filter(Self.isAlongReminder)
+            scheduledIDs = state.pendingIDs.filter(Self.isPlannedReminder)
             guard scheduledIDs == Set(schedules.map(\.id)), state.permission.canSchedule else {
                 throw ReminderSchedulingError.incomplete
             }
@@ -169,7 +176,7 @@ import UserNotifications
             // Scheduling several requests is not atomic. Never leave an unknown
             // partial set active or claim the previous schedule still works.
             await client.removeAllAlongReminders()
-            scheduledIDs = (await client.state()).pendingIDs.filter(Self.isAlongReminder)
+            scheduledIDs = (await client.state()).pendingIDs.filter(Self.isPlannedReminder)
             message = "Your reminders couldn’t be scheduled. Please save again to retry. Your protocol is unchanged."
             return false
         }
@@ -196,9 +203,13 @@ import UserNotifications
         readablePreferences = true
     }
 
-    static func isAlongReminder(_ id: String) -> Bool {
+    static func isPlannedReminder(_ id: String) -> Bool {
         id.hasPrefix(ReminderPlanner.idPrefix) || id.hasPrefix(ReminderPlanner.batchPrefix)
             || ReminderPlanner.legacyIDs.contains(id)
+    }
+    /// Everything Along has asked iOS to deliver, including snoozes.
+    static func isAlongReminder(_ id: String) -> Bool {
+        isPlannedReminder(id) || id.hasPrefix(ReminderPlanner.snoozePrefix)
     }
 }
 
@@ -226,24 +237,37 @@ private enum ReminderSchedulingError: Error { case incomplete }
         try await center.requestAuthorization(options: [.alert, .sound])
     }
     func replace(with schedules: [ReminderSchedule]) async throws {
-        await removeAllAlongReminders()
+        await removePending(where: ReminderStore.isPlannedReminder)
         for schedule in schedules {
             let content = UNMutableNotificationContent()
             content.title = schedule.title
             content.body = schedule.body
             content.sound = .default
             content.threadIdentifier = "along.reminders"
+            if schedule.isDose { content.categoryIdentifier = ReminderPlanner.doseCategory }
             let trigger = UNCalendarNotificationTrigger(dateMatching: schedule.dateComponents, repeats: schedule.repeats)
             guard trigger.nextTriggerDate() != nil else { throw ReminderSchedulingError.incomplete }
             try await center.add(UNNotificationRequest(identifier: schedule.id, content: content, trigger: trigger))
         }
     }
+    func remove(_ ids: Set<String>) async {
+        center.removePendingNotificationRequests(withIdentifiers: Array(ids))
+        center.removeDeliveredNotifications(withIdentifiers: Array(ids))
+    }
     func removeAllAlongReminders() async {
-        let pending = await center.pendingNotificationRequests()
-        let ours = pending.map(\.identifier).filter(ReminderStore.isAlongReminder)
+        await removePending(where: ReminderStore.isAlongReminder)
+        await clearDelivered { _, _ in true }
+    }
+    func clearDelivered(where isDone: (String, Date) -> Bool) async {
+        let done = await center.deliveredNotifications().filter {
+            ReminderStore.isAlongReminder($0.request.identifier) && isDone($0.request.identifier, $0.date)
+        }
+        center.removeDeliveredNotifications(withIdentifiers: done.map(\.request.identifier))
+    }
+
+    private func removePending(where matches: (String) -> Bool) async {
+        let ours = await center.pendingNotificationRequests().map(\.identifier).filter(matches)
         center.removePendingNotificationRequests(withIdentifiers: ours + ReminderPlanner.legacyIDs)
-        let delivered = await center.deliveredNotifications().map { $0.request.identifier }.filter(ReminderStore.isAlongReminder)
-        center.removeDeliveredNotifications(withIdentifiers: delivered)
     }
 }
 
@@ -251,5 +275,7 @@ private enum ReminderSchedulingError: Error { case incomplete }
     func state() async -> ReminderSystemState { ReminderSystemState(permission: .notDetermined, pendingIDs: []) }
     func requestPermission() async throws -> Bool { false }
     func replace(with schedules: [ReminderSchedule]) async throws {}
+    func remove(_ ids: Set<String>) async {}
+    func clearDelivered(where isDone: (String, Date) -> Bool) async {}
     func removeAllAlongReminders() async {}
 }

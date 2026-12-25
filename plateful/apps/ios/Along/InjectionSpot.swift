@@ -111,6 +111,11 @@ struct InjectionSpot: Hashable, Identifiable, Comparable {
         return "\(base) #\(index)"
     }
 
+    /// For sentences: "lower left abdomen, spot 3", "right ventroglute, spot 2".
+    var phrase: String {
+        "\([quadrant?.rawValue, side.rawValue, region.title.lowercased()].compactMap { $0 }.joined(separator: " ")), spot \(index)"
+    }
+
     /// Nearest of the original eight sites, so older views, exports and heat
     /// maps keep working for logs that carry an exact spot.
     var legacySite: InjectionSite {

@@ -190,14 +190,24 @@ extension JournalStore {
         return replace(item)
     }
 
-    @discardableResult func removeVial(_ id: UUID) -> Bool {
+    @discardableResult func removeVial(_ id: UUID) -> Bool { removeVials([id]) }
+
+    /// Dose records stay; only their link to a deleted vial goes.
+    @discardableResult func removeVials(_ ids: Set<UUID>) -> Bool {
         updateJournal { value in
-            value.vaultVials?.removeAll { $0.id == id }
+            value.vaultVials?.removeAll { ids.contains($0.id) }
             if var logs = value.doseLogs {
-                for index in logs.indices where logs[index].vialID == id { logs[index].vialID = nil }
+                for index in logs.indices where logs[index].vialID.map(ids.contains) == true { logs[index].vialID = nil }
                 value.doseLogs = logs
             }
         }
+    }
+
+    /// Takes back an accidental "Finished" as if it never happened, unlike
+    /// Restore, which keeps both steps in the vial's history.
+    @discardableResult func undoFinish(_ previous: VaultVial) -> Bool {
+        guard previous.state != .finished, vial(previous.id)?.state == .finished else { return false }
+        return replace(previous)
     }
 
     private func replace(_ item: VaultVial) -> Bool {
@@ -276,8 +286,15 @@ extension JournalStore {
         return replace(item)
     }
 
-    @discardableResult func removeBottle(_ id: UUID) -> Bool {
-        updateJournal { $0.bacWaterBottles?.removeAll { $0.id == id } }
+    @discardableResult func removeBottle(_ id: UUID) -> Bool { removeBottles([id]) }
+
+    @discardableResult func removeBottles(_ ids: Set<UUID>) -> Bool {
+        updateJournal { $0.bacWaterBottles?.removeAll { ids.contains($0.id) } }
+    }
+
+    @discardableResult func undoFinish(_ previous: BacWaterBottle) -> Bool {
+        guard previous.state != .finished, bottle(previous.id)?.state == .finished else { return false }
+        return replace(previous)
     }
 
     private func replace(_ item: BacWaterBottle) -> Bool {

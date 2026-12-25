@@ -4,6 +4,7 @@ import Foundation
 /// no automatic deduction, and the schema 3 backup.
 @main struct VaultTests {
     @MainActor static func main() async throws {
+        JournalStore.checksBackups = true
         var checks = 0
         func expect(_ condition: Bool, _ name: String) { precondition(condition, name); checks += 1 }
         func rejects(_ name: String, _ action: () throws -> Void) {
@@ -146,7 +147,15 @@ import Foundation
         expect(store.restoreVial(first) && store.vial(first)?.state == .mixed && store.vial(first)?.remainingML == 1.2, "Restoring a used-up vial returns it to mixed with its last entry")
         let second = store.journal.vault[1].id
         expect(store.finishVial(second) && store.restoreVial(second) && store.vial(second)?.state == .unmixed, "Restoring an unmixed vial returns it to not mixed")
+        if let open = store.vial(first) {
+            expect(store.finishVial(first) && store.undoFinish(open) && store.vial(first) == open, "Undoing an accidental finish leaves no trace in the history")
+            expect(!store.undoFinish(open), "Only a finished vial can be taken back")
+        }
         expect(store.removeVial(second) && store.vial(second) == nil && store.journal.vault.count == 2, "A vial can be removed")
+        let spare = store.journal.vault
+        expect(store.addVials(peptideID: peptide.id, count: 3, labelAmount: 10, unit: .mg, addedKey: today), "Three identical vials are added")
+        let added = Set(store.journal.vault.map(\.id)).subtracting(spare.map(\.id))
+        expect(added.count == 3 && store.removeVials(added) && store.journal.vault == spare, "A sealed group added by mistake can be removed at once")
 
         // Bottles
         expect(!store.addBottles(count: 1, sizeML: 0, addedKey: today), "A bottle needs a size")
@@ -301,6 +310,12 @@ import Foundation
         let vialEvents = beforeRestore.filter { $0.containerID == vialID }
         expect(!vialEvents.isEmpty && vialEvents.allSatisfy { $0.matches("Lot ABC") && $0.matches($0.shortID) && $0.isVial && $0.name == "Test" },
                "Activity retains searchable lot and ID without putting them in the title")
+        var sameDay = shelf.journal
+        for index in sameDay.vaultVials?.indices ?? 0..<0 { sameDay.vaultVials?[index].addedKey = yesterday }
+        let oneDay = VaultActivity.entries(in: sameDay).filter { $0.dayKey == yesterday && $0.isVial }
+        let lastEvent = oneDay.lastIndex { !$0.id.hasSuffix(".added") }, firstAdded = oneDay.firstIndex { $0.id.hasSuffix(".added") }
+        expect(lastEvent != nil && firstAdded != nil && lastEvent! < firstAdded!,
+               "Newest first within a day too: mixing or finishing a vial sits above adding it")
         expect(beforeRestore.contains { $0.containerID == bottleID && !$0.isVial && $0.cost != nil && $0.matches("bottle added") },
                "Bottle purchases link to their own container")
         var months = shelf.journal
@@ -364,8 +379,8 @@ import Foundation
         extra.vialID = linkedID
         expect(store.journal.linkableVials(for: peptide, on: today).contains { $0.id == linkedID }, "Sealed stock already on hand can be linked")
         expect(store.saveDose(extra) && store.journal.protocolLogs.last?.vialID == linkedID, "Can link a sealed vial")
-        let sealedStock = store.journal.vault
-        expect(store.journal.vault == sealedStock, "Linking a sealed vial never changes amounts")
+        let sealedCopy = try JournalBackup.decode(JournalBackup.make(from: store.journal, now: now).encoded(now: now), now: now).restoring(into: Journal(), now: now)
+        expect(sealedCopy.protocolLogs.last?.vialID == linkedID && sealedCopy.vault == store.journal.vault, "A dose linked to a sealed vial survives a backup")
         store.error = nil
         expect(store.mixVial(linkedID, bacWaterAddedML: 2, mixedKey: today, discardByKey: tomorrow), "Mix retains lot")
         expect(store.vial(linkedID)?.details?.lot == "L-1", "Batch fields are normalized")
@@ -405,12 +420,23 @@ import Foundation
         expect(store.saveDose(extra) && store.removeVial(linkedID) && store.journal.protocolLogs.last?.vialID == nil && store.journal.protocolLogs.last?.id == extra.id, "Deletion clears only the reference")
         _ = try JournalBackup.make(from: store.journal, now: now)
 
+        // Undo puts a removed record back as it was, even when its vial was mixed on a later day.
+        expect(store.addVials(peptideID: peptide.id, count: 1, labelAmount: 5, unit: .mg, addedKey: yesterday), "A sealed vial from yesterday")
+        var earlier = DoseLog(peptideID: peptide.id, dayKey: yesterday, takenAt: now.addingTimeInterval(-86_400), amount: 250, unit: .mcg)
+        earlier.vialID = store.journal.vault.last!.id
+        expect(store.saveDose(earlier) && store.mixVial(earlier.vialID!, bacWaterAddedML: 2, mixedKey: today, discardByKey: tomorrow), "Logged while sealed, then mixed a day later")
+        expect(store.removeDose(earlier.id) && !store.saveDose(earlier) && store.saveDose(earlier, restoring: true) && store.journal.protocolLogs.last == earlier, "Undo restores a record whose vial has been mixed since")
+
         // MARK: Sample data
         let sample = Journal.sample(now: now)
         expect(sample.vault.filter { $0.state == .mixed }.count == 2 && sample.vault.filter { $0.state == .unmixed }.count == 5
                && sample.vault.filter { $0.state == .finished }.count == 4, "The sample has 2 mixed, 5 unmixed and 4 used-up vials")
         expect(sample.bottles.filter { $0.state == .open }.count == 1 && sample.bottles.filter { $0.state == .unopened }.count == 2, "The sample has 1 open and 2 unopened bottles")
         expect(!sample.journalNotes.isEmpty && sample.weights.count >= 2, "The sample has standalone notes and a weight trend")
+        let sampleLinks = sample.protocolLogs.compactMap { log in log.vialID.flatMap { id in sample.vault.first { $0.id == id } }.map { (log, $0) } }
+        expect(!sampleLinks.isEmpty && sampleLinks.allSatisfy { log, vial in
+            log.isSample && log.status == .taken && vial.peptideID == log.peptideID && (vial.mixedKey ?? "~") <= log.dayKey && log.dayKey <= (vial.finishedKey ?? "~")
+        }, "Sample doses only link to the sample vial that was open that day")
         expect(sample.vault.allSatisfy(\.isSample) && sample.bottles.allSatisfy(\.isSample) && sample.journalNotes.allSatisfy(\.isSample), "Every sample Vault record and note is labelled")
         expect(sample.vault.allSatisfy { $0.isValid(now: now) } && sample.bottles.allSatisfy { $0.isValid(now: now) } && sample.journalNotes.allSatisfy { $0.isValid(now: now) }, "Sample Vault records are valid")
         expect(sample.protocolLogs.filter { $0.status == .taken }.allSatisfy { $0.spot != nil && $0.site == $0.spot?.legacySite }, "Sample doses carry an exact spot for the 3D heat map")
