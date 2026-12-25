@@ -34,6 +34,8 @@ struct SettingsLine<Accessory: View>: View {
     var destructive = false
     /// Stays at the end of the row even when large text moves the rest below.
     var endSymbol: String? = nil
+    /// Kept on one line: wrapping puts a hyphen into an email address that isn't part of it.
+    var isAddress = false
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
@@ -52,6 +54,7 @@ struct SettingsLine<Accessory: View>: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title).font(.body.weight(.medium)).foregroundStyle(destructive ? Color.red : Daybook.ink)
+                                .lineLimit(isAddress ? 1 : nil).truncationMode(.middle).minimumScaleFactor(isAddress ? 0.7 : 1)
                             if let detail {
                                 Text(detail).font(.footnote).foregroundStyle(Daybook.muted)
                             }

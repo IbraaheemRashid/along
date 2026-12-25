@@ -145,7 +145,7 @@ struct SettingsView: View {
                              symbol: "icloud.fill", identifier: "settings.account") { AccountDetailView() }
                     .accessibilityValue(user.email ?? "")
             } else {
-                SettingsButton(title: "Sign in", detail: auth.isConfigured ? "Back up and restore on another iPhone" : "Unavailable in this build",
+                SettingsButton(title: "Sign in", detail: auth.isConfigured ? "Opens your account’s journal. This one stays on this iPhone." : "Unavailable in this build",
                                symbol: "icloud.fill", chevron: auth.isConfigured, identifier: "settings.sign-in") { sheet = .signIn }
                     .disabled(!auth.isConfigured)
             }
@@ -346,7 +346,7 @@ private struct AccountDetailView: View {
             VStack(alignment: .leading, spacing: 24) {
                 SettingsGroup(title: "Cloud backup") {
                     SettingsLine(title: auth.user?.email ?? auth.user?.displayName ?? "Signed in", detail: cloudSyncDetail(cloudSync, auth),
-                                 symbol: "icloud.fill", first: true) { EmptyView() }
+                                 symbol: "icloud.fill", first: true, isAddress: true) { EmptyView() }
                     if cloudSync.conflict != nil {
                         AccountBackupChoice()
                     } else if cloudSync.message != nil {

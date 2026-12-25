@@ -88,6 +88,8 @@ def run(name, simulator, tests):
     reasons = {}
     for line, test, reason in re.findall(r"AlongUITests\.swift:(\d+): error: -\[AlongUITests\.AlongUITests (\w+)\] : (.*)", text):
         reasons.setdefault(test, f"line {line}: {reason[:200]}")
+    for test, reason in re.findall(r"-\[AlongUITests\.AlongUITests (\w+)\] : Test skipped - (.*)", text):
+        reasons.setdefault(test, reason[:200])
     return {test: (*ended.get(test, ("failed", 0.0)), reasons.get(test, "" if test in ended else "never finished")) for test in tests}
 
 
@@ -117,8 +119,8 @@ def main():
     for test in failed:
         print(f"{'FAIL' if test in broken else 'passed on a second try'}  {test}  {results[test][2]}")
     skipped = sorted(test for test, outcome in results.items() if outcome[0] == "skipped")
-    if skipped:
-        print("skipped, needs a local service:", ", ".join(skipped))
+    for test in skipped:
+        print(f"skipped  {test}  {results[test][2]}")
     good = len(results) - len(broken) - len(skipped)
     print(f"{'FAIL' if broken else 'PASS'}: {good} of {len(results) - len(skipped)} app tests in {(time.time() - started) / 60:.1f} minutes")
     sys.exit(1 if broken else 0)

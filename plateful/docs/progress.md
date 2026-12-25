@@ -44,7 +44,7 @@ Branch `hanzalah/app-store-polish`, from `main` at `0634c61`. Setup, the paywall
 Results on 24 December, Xcode 27.2, iPhone 18 Pro simulators on iOS 27.2:
 
 - `bash scripts/check.sh` passed on the final code. The web build was skipped because the `apps/web` dependencies aren't installed on this Mac.
-- `python3 scripts/check-ui.py` passed 52 of 52 tests in 9.3 minutes, with the two account tests skipped. Later changes were one notification's wording, two expressions on the peptide page that Xcode 26.3 couldn't compile, and the delete account button, which the keyboard had covered. The tests for those pages were repeated after each change.
+- `python3 scripts/check-ui.py` passed 52 of 52 tests in 9.3 minutes, with the two account tests skipped. Later changes were small: one notification's wording, two expressions on the peptide page that Xcode 26.3 couldn't compile, the delete account button, which the keyboard had covered, the Sign in row's wording, and email addresses staying on one line. The tests for those pages were repeated after each change.
 - `testAccountCheckoutBackupAndDeletion` and `testReturningAccountCanRecoverPasswordAndSignIn` passed on 25 December against the local Firebase emulators.
 - The app and widget type-check without errors in the Release configuration. No archive was made.
 
