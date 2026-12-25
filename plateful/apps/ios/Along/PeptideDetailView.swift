@@ -175,16 +175,33 @@ struct PeptideDetailView: View {
         }
     }
 
+    private struct SiteUse { var title: String, count = 0, last = Date.distantPast }
+
+    /// Latest first. Written in steps because Xcode 26.3 gives up on it as one expression.
+    private func siteUses(_ taken: [DoseLog]) -> [SiteUse] {
+        var uses: [String: SiteUse] = [:]
+        for log in taken {
+            guard let title = log.site?.title ?? log.spot?.title else { continue }
+            var use = uses[title] ?? SiteUse(title: title)
+            use.count += 1
+            use.last = max(use.last, log.takenAt)
+            uses[title] = use
+        }
+        return uses.values.sorted { first, second in
+            if first.last != second.last { return first.last > second.last }
+            return first.title > second.title
+        }
+    }
+
     @ViewBuilder private func sites(_ taken: [DoseLog]) -> some View {
-        let used = Dictionary(grouping: taken.filter { $0.site != nil || $0.spot != nil }) { $0.site?.title ?? $0.spot?.title ?? "" }
-            .map { (title: $0.key, count: $0.value.count, last: $0.value.map(\.takenAt).max() ?? .distantPast) }
-            .sorted { ($0.last, $0.title) > ($1.last, $1.title) }
+        let used = siteUses(taken)
         if !used.isEmpty {
             let most = used.map(\.count).max() ?? 1
             VStack(alignment: .leading, spacing: 10) {
                 AppSectionTitle(title: "Sites used", trailing: "Latest first")
                 VStack(spacing: 14) {
                     ForEach(used.prefix(5), id: \.title) { item in
+                        let share = CGFloat(item.count) / CGFloat(most)
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Daybook.ink)
@@ -194,7 +211,7 @@ struct PeptideDetailView: View {
                             }
                             GeometryReader { proxy in
                                 Capsule().fill(Daybook.well)
-                                Capsule().fill(Daybook.cobalt).frame(width: max(8, proxy.size.width * Double(item.count) / Double(most)))
+                                Capsule().fill(Daybook.cobalt).frame(width: max(8, proxy.size.width * share))
                             }
                             .frame(height: 7)
                         }
@@ -208,9 +225,18 @@ struct PeptideDetailView: View {
 
     // MARK: Vials and notes
 
+    /// Mixed vials first, then the oldest.
+    private func vialsOnHand(for peptide: TrackedPeptide) -> [VaultVial] {
+        let vials = store.journal.vault.filter { $0.state != .finished && store.journal.matches($0, peptide: peptide) }
+        return vials.sorted { first, second in
+            let isMixed = first.state == .mixed
+            if isMixed != (second.state == .mixed) { return isMixed }
+            return first.addedKey < second.addedKey
+        }
+    }
+
     @ViewBuilder private func vials(_ peptide: TrackedPeptide) -> some View {
-        let onHand = store.journal.vault.filter { $0.state != .finished && store.journal.matches($0, peptide: peptide) }
-            .sorted { ($0.state == .mixed ? 0 : 1, $0.addedKey) < ($1.state == .mixed ? 0 : 1, $1.addedKey) }
+        let onHand = vialsOnHand(for: peptide)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 AppSectionTitle(title: "Vials on hand", trailing: onHand.isEmpty ? nil : "\(onHand.count)")

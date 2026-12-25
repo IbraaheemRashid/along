@@ -163,6 +163,8 @@ struct FactLine: View {
     var title: String
     var value: String
     var first = false
+    /// Kept on one line: wrapping puts a hyphen into an email address that isn't part of it.
+    var isAddress = false
     var identifier: String?
 
     var body: some View {
@@ -174,6 +176,7 @@ struct FactLine: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Text(value).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Daybook.ink)
                     .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                    .lineLimit(isAddress ? 1 : nil).truncationMode(.middle).minimumScaleFactor(isAddress ? 0.7 : 1)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }

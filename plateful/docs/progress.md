@@ -44,13 +44,13 @@ Branch `hanzalah/app-store-polish`, from `main` at `0634c61`. Setup, the paywall
 Results on 24 December, Xcode 27.2, iPhone 18 Pro simulators on iOS 27.2:
 
 - `bash scripts/check.sh` passed on the final code. The web build was skipped because the `apps/web` dependencies aren't installed on this Mac.
-- `python3 scripts/check-ui.py` passed 52 of 52 tests in 9.3 minutes, with two skipped (below). The only app change after that run was the wording of the notification shown when Log dose can't save. The reminder checks and eight UI tests were repeated after it.
+- `python3 scripts/check-ui.py` passed 52 of 52 tests in 9.3 minutes, with the two account tests skipped. Later changes were one notification's wording, two expressions on the peptide page that Xcode 26.3 couldn't compile, and the delete account button, which the keyboard had covered. The tests for those pages were repeated after each change.
+- `testAccountCheckoutBackupAndDeletion` and `testReturningAccountCanRecoverPasswordAndSignIn` passed on 25 December against the local Firebase emulators.
 - The app and widget type-check without errors in the Release configuration. No archive was made.
 
 **Not verified here**
 
 - Live sign-in, cloud backup, purchases, restore and Universal Links. These still need the account setup described below and in `docs/accounts-and-billing-setup.md`.
-- `testAccountCheckoutBackupAndDeletion` and `testReturningAccountCanRecoverPasswordAndSignIn`, which need the local Firebase emulators.
 - A physical iPhone, including the widget on a real Lock Screen.
 - `docs/screenshots`, `docs/iphone-walkthrough.md` and `docs/native-components.html` still show the earlier design.
 - Xcode 26.3 on this Mac. `.github/workflows/ios-walkthrough.yml` builds with it on pull requests. This work was built here with Xcode 27.2.

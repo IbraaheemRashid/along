@@ -37,7 +37,7 @@ bash scripts/dev-api.sh
 bash scripts/dev-web.sh
 ```
 
-The scripts use an installed Node 22.18+ binary or the bundled Codex Node runtime. Web dependencies need to have been installed in `apps/web`; the lockfile records the versions. Native tests require Xcode. `check-ui.py` runs every UI test across four simulators at once and prints pass or fail; add test names to run only those. Xcode’s Test action works too. UI tests use an isolated review directory; they do not reset the normal journal or credentials. The Debug launch argument `--setup-step <screen>` opens setup in that isolated directory.
+The scripts use an installed Node 22.18+ binary or the bundled Codex Node runtime. Web dependencies need to have been installed in `apps/web`; the lockfile records the versions. Native tests require Xcode. `check-ui.py` runs every UI test across four simulators at once and prints pass or fail; add test names to run only those. Two account tests are skipped unless the local Firebase emulators are running (needs Java): `npx --yes firebase-tools@14.22.0 emulators:start --only auth,firestore --project demo-along-uitest --config firebase.walkthrough.json`. Xcode’s Test action works too. UI tests use an isolated review directory; they do not reset the normal journal or credentials. The Debug launch argument `--setup-step <screen>` opens setup in that isolated directory.
 
 To regenerate the small Xcode project after adding Swift files:
 

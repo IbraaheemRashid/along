@@ -510,7 +510,7 @@ struct AccountDeletionView: View {
                          : "This permanently removes your account, its cloud backup and this account’s journal on this iPhone.")
                         .font(.body).foregroundStyle(Daybook.ink)
                     FormCard {
-                        if let email = auth.user?.email { FactLine(title: "Account", value: email, first: true) }
+                        if let email = auth.user?.email { FactLine(title: "Account", value: email, first: true, isAddress: true) }
                         FactLine(title: "Membership", value: "Cancel in your Apple Account", first: auth.user?.email == nil)
                     }
                     if !pending {
@@ -520,34 +520,13 @@ struct AccountDeletionView: View {
                     if needsPassword {
                         AlongFormField(text: $password, kind: .password, placeholder: "Account password", identifier: "account.delete.password")
                     }
-                    Button(role: .destructive) {
-                        // Typing the password is already a deliberate step. Without one, ask again.
-                        if needsPassword { delete() } else { confirmFinalDelete = true }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if auth.isBusy { ProgressView().tint(.white) }
-                            Text(auth.isBusy ? "Deleting account…" : pending ? "Finish deleting account" : "Permanently delete account")
-                        }
-                        .font(.body.weight(.semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(Color(red: 0.78, green: 0.13, blue: 0.15), in: Capsule())
-                    }
-                    .buttonStyle(SetupPressStyle())
-                    .disabled(auth.isBusy || (needsPassword && password.isEmpty))
-                    .opacity(needsPassword && password.isEmpty ? 0.45 : 1)
-                    .accessibilityIdentifier("account.delete.confirm")
-                    .confirmationDialog("Permanently delete this account?", isPresented: $confirmFinalDelete, titleVisibility: .visible) {
-                        Button("Delete account", role: .destructive) { delete() }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("This removes your account, its cloud backup and this account’s journal on this iPhone. It can’t be undone.")
-                    }
                     if let message = auth.message { Text(message).font(.footnote).foregroundStyle(Daybook.ink) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(20)
                 .frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { deleteButton.alongActionBar() }
             .appBackground()
             .navigationTitle("Delete account").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -558,6 +537,32 @@ struct AccountDeletionView: View {
                 }
             }
             .interactiveDismissDisabled(auth.isBusy)
+        }
+    }
+
+    private var deleteButton: some View {
+        Button(role: .destructive) {
+            // Typing the password is already a deliberate step. Without one, ask again.
+            if needsPassword { delete() } else { confirmFinalDelete = true }
+        } label: {
+            HStack(spacing: 8) {
+                if auth.isBusy { ProgressView().tint(.white) }
+                Text(auth.isBusy ? "Deleting account…" : pending ? "Finish deleting account" : "Permanently delete account")
+            }
+            .font(.body.weight(.semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(Color(red: 0.78, green: 0.13, blue: 0.15), in: Capsule())
+        }
+        .buttonStyle(SetupPressStyle())
+        .disabled(auth.isBusy || (needsPassword && password.isEmpty))
+        .opacity(needsPassword && password.isEmpty ? 0.45 : 1)
+        .accessibilityIdentifier("account.delete.confirm")
+        .confirmationDialog("Permanently delete this account?", isPresented: $confirmFinalDelete, titleVisibility: .visible) {
+            Button("Delete account", role: .destructive) { delete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your account, its cloud backup and this account’s journal on this iPhone. It can’t be undone.")
         }
     }
 
